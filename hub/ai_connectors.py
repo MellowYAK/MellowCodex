@@ -17,12 +17,6 @@ def catalog():
 
     from .i18n import t
     from .remote_config import PUBLIC
-    for item in result['items']:
-        if item['id'] != 'chatgpt':
-            item['description'] = t('connectors.mcp_description', 'he')
-            item['transports'].append({'id':'mcp','name':'MCP','implemented':True,
-                                       'requires':t('connectors.mcp_requirement','he')})
-            item['connection_state']='not_checked'
     result['items'].append({'id':'custom','name':t('connectors.other','he'),'mark':'AI',
         'description':t('connectors.mcp_description','he'),'connection_state':'not_checked',
         'transports':[{'id':'mcp','name':'MCP','implemented':True,'requires':t('connectors.mcp_requirement','he')}]})

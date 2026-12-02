@@ -211,7 +211,7 @@ async def _chat(engine,messages,catalog,task_id,settings,protocol_correction='',
     if not page.get('path') or page.get('screenshot_observation_id')!=page['id']:
         raise ObservationError('UI-TARS needs a coherent current screenshot; no input sent')
     path=Path(page['path']).resolve()
-    if not path.is_relative_to(Path(ARTIFACTS).resolve()):raise ObservationError('Screenshot is outside authoritative task artifacts')
+    if not path.is_relative_to((Path(ARTIFACTS)/task['id']).resolve()):raise ObservationError('Screenshot is outside authoritative task artifacts')
     # First user is current request; historical continuity pairs precede current tool calls.
     first_user=next((str(m.get('content','')) for m in messages if m.get('role')=='user'),'')
     first_call=next((i for i,m in enumerate(messages) if m.get('tool_calls')),len(messages))

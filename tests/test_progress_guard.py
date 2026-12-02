@@ -21,6 +21,7 @@ def test_runner_returns_successful_read_loop_to_director(tmp_path,monkeypatch):
     from hub.engine import Engine
     from hub.model_settings import ModelSettings
     monkeypatch.setattr('hub.model_settings.load_settings',lambda:ModelSettings())
+    monkeypatch.setattr('hub.owner_policy_adapter.check_native_action',lambda *args,**kwargs:None)
     store=Store(tmp_path/'db.sqlite3')
     (tmp_path/'note.txt').write_text('source evidence')
     task=store.create('Read note.txt and return its content',str(tmp_path),'inspect','read-loop-fixture')

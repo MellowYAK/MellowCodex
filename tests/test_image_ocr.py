@@ -25,6 +25,7 @@ def test_existing_image_ocr_does_not_query_desktop(tmp_path, monkeypatch):
     runner = ToolRunner.__new__(ToolRunner)
     runner.desktop = LockedDesktop(); runner.application_targets = {}
     monkeypatch.setattr(tools, 'ARTIFACTS', tmp_path / 'artifacts')
+    monkeypatch.setattr('hub.owner_policy_adapter.check_native_action',lambda *args,**kwargs:None)
     source = tmp_path / 'image.jpg'
     source.write_bytes(b'fixture')
     monkeypatch.setattr(ocr, 'read_image', lambda path, folder: {'text': 'file OCR', 'path': str(path)})
@@ -36,6 +37,7 @@ def test_read_file_allows_own_evidence_but_not_other_tasks(tmp_path,monkeypatch)
     import asyncio
     import hub.tools as tools
     from types import SimpleNamespace
+    monkeypatch.setattr('hub.owner_policy_adapter.check_native_action',lambda *args,**kwargs:None)
     runner=ToolRunner.__new__(ToolRunner)
     runner.desktop=SimpleNamespace(stopped=False);runner.application_targets={}
     root=tmp_path/'evidence';workspace=tmp_path/'workspace';workspace.mkdir()

@@ -62,10 +62,10 @@ def test_preserve_original_language_without_credentials():
     assert "REDACTED" in plan.model_dump_json()
 
 
-def test_adapter_does_not_promote_old_generic_done_to_verified_plan():
+def test_unverified_generic_code_action_does_not_mark_task_or_plan_done():
     board=seeded("Modify code and test",task_mode="code")
     action={"tool":"context_search","state":"complete","result":{"items":[1]}}
-    assert progress(board,[action],task_state="done")["done"]  # existing known gap
+    assert not progress(board,[action],task_state="done")["done"]
     plan=adapt_board(board,"t")
     assert plan.status is TaskLifecycle.CREATED
     assert plan.completion_criteria[0].expected["final_goal_verified"] is True

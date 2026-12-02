@@ -145,24 +145,29 @@ def test_mcp_mode_changes_share_http_and_persist(tmp_path):
     from hub.context.api import router
     from hub.context.tools import register_mcp
     svc,p,_=service(tmp_path);app=FastAPI();app.include_router(router(lambda:svc));client=TestClient(app);funcs={}
+    from hub.bridge_transcript import BridgeTranscript
+    from hub.mcp_observation import record_observation
+    chat=svc.conversations.create(p['id'])['id']
     class MCP:
         def tool(self,**kw):
             def register(fn):funcs[fn.__name__]=fn;return fn
             return register
     async def local(path,data=None,timeout=15):
+        if path.endswith('/mcp-observation'):
+            return record_observation(svc.conversations,BridgeTranscript(svc.conversations.store),path.split('/')[3],data)
         response=client.get(path) if data is None else client.post(path,json=data)
         assert response.status_code==200
         return response.json()
     register_mcp(MCP(),local,None,None)
     async def run():
-        await funcs['project_index_settings'](p['id'],False,'fast')
-        await funcs['context_refresh'](p['id'])
-        assert (await funcs['project_index_status'](p['id']))['mode']=='fast'
-        hit=(await funcs['context_search'](p['id'],'total'))['results'][0]
+        await funcs['project_index_settings'](p['id'],chat,False,'fast')
+        await funcs['context_refresh'](p['id'],chat)
+        assert (await funcs['project_index_status'](p['id'],chat))['mode']=='fast'
+        hit=(await funcs['context_search'](p['id'],chat,'total'))['results'][0]
         assert hit['ref'].startswith('fast/')
-        assert (await funcs['context_expand'](p['id'],path=hit['path']))['path']==hit['path']
-        assert (await funcs['context_related'](p['id'],path=hit['path']))['symbols']
-        await funcs['project_index_settings'](p['id'],False,'apc_baseline')
+        assert (await funcs['context_expand'](p['id'],chat,path=hit['path']))['path']==hit['path']
+        assert (await funcs['context_related'](p['id'],chat,path=hit['path']))['symbols']
+        await funcs['project_index_settings'](p['id'],chat,False,'apc_baseline')
         assert client.get('/api/project-index/'+p['id']).json()['mode']=='apc_baseline'
     asyncio.run(run())
 
@@ -639,9 +644,11 @@ def test_repeated_search_stays_on_search_roots_not_recursive_dependencies():
     assert result['tool_calls'][0]['function']=={'name':'context_expand','arguments':{'ref':'fast/api:h','start':1,'lines':80}}
 
 
-def test_source_revision_keeps_previous_draft_as_unverified_data():
+def test_source_revision_keeps_previous_draft_as_unverified_data(monkeypatch):
     import json
     from hub.context.exploration import synthesis_request
+    from hub.model_settings import ModelSettings
+    monkeypatch.setattr('hub.model_settings.load_settings',lambda:ModelSettings(context_tokens=8192,response_tokens=512))
     actions=[{'tool':'project_context','result':{'mode':'fast'}}]
     actions += [{'tool':'context_expand','result':{'path':f'{i}.py','ref':f'fast/{i}:h','start':1,'end':2,'text':'def run(): pass'}} for i in range(6)]
     task={'goal':'Read-only: investigate a feature'}

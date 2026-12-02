@@ -16,6 +16,7 @@ def test_native_submit_payload_and_review_controls():
     requests=[]
     window.request=lambda method,path,body,callback,error_callback=None:requests.append((method,path,body))
     window.goal.setPlainText('צור קובץ בדיקה')
+    window.local_inference_opt_in.setChecked(True)
     window.check_path.setText('proof.txt')
     window.check_contains.setText('שלום')
     QTest.mouseClick(window.submit,Qt.LeftButton)

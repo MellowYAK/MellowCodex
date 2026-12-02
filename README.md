@@ -1,3 +1,12 @@
+## 0.28.0 — domain-connected MCP and task recovery — 2026-12-02
+
+Source release: pyproject.toml and hub.__version__ are both 0.28.0. This release includes the accumulated approved source changes, task recovery fixes, service lifecycle handling, diagnostics, and regression coverage. Full suite: 1,362 passed in 285.08 seconds with pytest -q --tb=short; no failures.
+
+Both ChatGPT MCP connections were freshly acknowledged over the new domain: MellowCodex at https://server.mellowyak.com/mcp and MellowGuard at https://server.mellowyak.com/guard/mcp. OAuth was accepted at each connector's last call, and both external round trips were verified. DNS/network inspection and forwarded HTTP returned operational evidence. The overall local health summary remains unverified because the separate authenticated Guard supervisor probe returned an MCPError ExceptionGroup and SSH-authentication evidence is stale; neither establishes an outage. The model is intentionally unloaded.
+
+The installed Hub package interpreter reported version 0.28.0. This Git publication updates source only; it does not restart or deploy services.
+
+
 ## 0.27.0 - Verified running source snapshot (2026-11-14)
 
 Published the complete current MellowCodex application source tree (not merely one recent patch), source tests, bundled skills, pinned dependency lock and portable SHA256-verified external-tools downloader. Included adaptive bounded context reservation (16K input/output configuration), deterministic SelfDevelop required-tool completion, one-call owner-gated Skill Shop install/run and native safe computer shutdown routing. Deployed live updates `3a28f7a1c4d741a581b7bcd2dd12e0c8` and `f42e6a76caf34c118f2ef64c62249459` were `ACTIVE_VERIFIED`; four real owner-approved skill runs and three isolated install benchmarks passed. The 2026-11-14 16:49 post-boot report showed all ten local services operational and both external MCP paths acknowledged, **but Guard supervisor_healthy=false**. Detailed timings, testing and portability limits: [release notes](docs/RELEASE-NOTES-0.27.0-2026-11-14.md) and [install guide](docs/INSTALL-REPRODUCIBLE-0.27.0.md). External Guard binaries, owner credentials, model weights and local machine state are not distributed. A clean-machine install has not been independently tested.

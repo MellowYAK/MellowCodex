@@ -48,6 +48,8 @@ def test_model_timeout_retains_preflight_without_secret(tmp_path,monkeypatch):
   def __init__(self,**kwargs):pass
   async def __aenter__(self):return self
   async def __aexit__(self,*args):pass
+  async def get(self,*args,**kwargs):
+   return type('Response',(),{'raise_for_status':lambda self:None,'json':lambda self:{'models':[]}})()
   async def post(self,*args,**kwargs):raise httpx.ReadTimeout('SECRET_TOKEN')
  monkeypatch.setattr('hub.engine.httpx.AsyncClient',Client)
  store=Store(tmp_path/'hub.sqlite3');task=store.create('test',str(tmp_path),'browser','timeout')

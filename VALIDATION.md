@@ -1,3 +1,14 @@
+## 2026-12-02 — 0.28.0 source and integration verification
+
+Version metadata is 0.28.0 in both pyproject.toml and hub.__version__; the installed Hub package interpreter also returned 0.28.0. Full suite: 1,362 passed in 285.08 seconds with pytest -q --tb=short; no failures. Executed using the repository-local Windows venv, which was provisioned with the declared optional Qt test dependencies.
+
+Fresh system health evidence: MellowCodex and MellowGuard external connectors each reported operational, OAuth accepted_at_last_call, and external round trip verified. DNS/network diagnostics completed; forwarded HTTP returned 200. The combined local result is unverified because the Guard authenticated supervisor probe returned ExceptionGroup (MCPError) and SSH authentication evidence is stale. The report still classified Guard and its gateway operational; the model was intentionally unloaded. No service restart or deployment was performed for this Git publication.
+
+
+## 2026-11-26 — service lifecycle candidate
+
+43 focused tests passed in 3.48s in the isolated Windows source copy E:\AI\artifacts\codex-lifecycle-repair-20261126. PowerShell parser passed. Prior shutdown record 39aa03a50e466f3ef8d23a269dd1d720 verified owned services stopped, desktop closed, then Windows rejected non-forced power request with exit 1271. This change does not alter Windows power policy or claim physical shutdown fixed. Live pair restart pending.
+
 ## 2026-11-14 - 0.27.0 source snapshot
 
 The current source includes a new owner-gated Skill Shops one-call fast path; candidate test suites `tests/test_skill_fast_paths.py` (3), `tests/test_skill_shops_lifecycle.py` (3) and `tests/test_skill_shops.py` (4) passed. Running installed `system_resource_snapshot` 4 times via authenticated HTTP returned 200/exit 0 and wall times 2029.63, 341.24, 332.63 and 335.40 ms. Three isolated temporary fast installs returned test-pass and 110.66, 105.65 and 106.14 ms. No power actions were run during benchmarks. See the dated release notes for limitations and Guard supervision caveat.

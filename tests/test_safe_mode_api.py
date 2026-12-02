@@ -21,7 +21,7 @@ class SafeModeAPITests(unittest.TestCase):
         data=response.json()
         self.assertEqual(data['safe']['version'],'0.26.0')
         self.assertTrue(data['safe']['verified'])
-        self.assertEqual(data['production_version'],'0.26.0')
+        self.assertEqual(data['production_version'],'0.28.0')
         self.assertIn('runtime',data)
     def test_promotion_requires_correct_explicit_confirmation(self):
         req={'request_id':'f'*32,'confirmation':'IMPLICIT'}

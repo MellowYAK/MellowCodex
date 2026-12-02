@@ -6,8 +6,8 @@ from pathlib import Path
 @lru_cache(maxsize=3)
 def catalog(language='en'):
     root=Path(__file__).parent/'locales'
-    base=json.loads((root/'ru.json').read_text(encoding='utf-8'))
-    if language in ('en','he'):
+    base=json.loads((root/'en.json').read_text(encoding='utf-8'))
+    if language in ('he','ru'):
         base.update(json.loads((root/(language+'.json')).read_text(encoding='utf-8')))
     return base
 
