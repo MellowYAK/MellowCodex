@@ -2,13 +2,14 @@
 import subprocess,threading,uuid,os
 from pathlib import Path
 from .shell_commands import prepare
+from .project_storage import child_env
 
 class Terminals:
     def __init__(self):self.sessions={}
     def start(self,task,folder,command,shell='powershell'):
         script,argv=prepare(folder,command,shell)
         log=script.with_suffix('.log');out=log.open('wb')
-        try:p=subprocess.Popen(argv,cwd=task['workspace'],stdin=subprocess.PIPE,stdout=out,stderr=subprocess.STDOUT,creationflags=0x08000000 if os.name=='nt' else 0)
+        try:p=subprocess.Popen(argv,cwd=task['workspace'],env=child_env(task),stdin=subprocess.PIPE,stdout=out,stderr=subprocess.STDOUT,creationflags=0x08000000 if os.name=='nt' else 0)
         finally:out.close()
         sid=uuid.uuid4().hex
         self.sessions[sid]={'process':p,'log':log,'task_id':task['id'],'shell':shell}

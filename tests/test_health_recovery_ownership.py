@@ -4,10 +4,10 @@ import pytest
 from hub import service_health as h
 
 def test_missing_accepting_pid_retries_observation_only():
- probe=Mock(side_effect=[(True,set()),(True,{10})])
- with patch.object(h,'active_tasks',return_value=[]),patch.object(h,'config',return_value={}),patch.object(h,'inventory',return_value={'gateway':[{'pid':10,'owned':True}]}),patch.object(h,'port_identity',probe),patch.object(h.time,'sleep'):
+ probe=Mock(side_effect=[(True,set()),(True,{10}),(True,{10})])
+ with patch.object(h,'active_tasks',return_value=[]),patch.object(h,'config',return_value={}),patch.object(h,'inventory',return_value={'hub':[{'pid':10,'owned':True}],'gateway':[{'pid':10,'owned':True}]}),patch.object(h,'port_identity',probe),patch.object(h.time,'sleep'):
   assert h.preflight('Stop','gateway')['accepted']
- assert probe.call_count==2
+ assert probe.call_count==3
 
 def test_foreign_accepting_pid_never_retried_or_adopted():
  probe=Mock(return_value=(True,{99}))

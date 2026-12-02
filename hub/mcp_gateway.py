@@ -28,6 +28,47 @@ mcp=MCPServer('Local Agent',instructions='Use the local agent for the human-auth
 class LocalStateConflict(RuntimeError):
     """A true downstream HTTP 409 conflict, not invalid MCP arguments."""
 
+    def __init__(self, message, blocker=None):
+        super().__init__(message)
+        self.blocker = blocker
+
+
+def _task_blocker(detail):
+    """Recognize only the existing, typed task preflight conflict."""
+    try:
+        value = json.loads(detail) if isinstance(detail, str) else detail
+    except (TypeError, ValueError):
+        return None
+    if (not isinstance(value, dict)
+            or value.get('code') not in ('normal_direct_blocked', 'selfdevelop_blocked')
+            or not isinstance(value.get('blocking_task_id'), str)
+            or not re.fullmatch('[a-f0-9]{32}', value['blocking_task_id'])
+            or type(value.get('revision')) is not int or value['revision'] < 0
+            or not isinstance(value.get('state'), str)
+            or not isinstance(value.get('required_action'), str)):
+        return None
+    return value
+
+
+def _normal_direct_conflict(exc, chat_id):
+    result = {'state':'blocked','status_code':409,'chat_id':chat_id,
+              'model_inference':False,'error':str(exc),
+              'next_action':'Read the current chat mode and existing task; do not replay.'}
+    blocker = exc.blocker
+    if blocker and blocker.get('code') == 'normal_direct_blocked':
+        task_id = blocker['blocking_task_id']
+        result.update(code=blocker['code'], blocking_task_id=task_id,
+                      blocking_state=blocker['state'], blocking_revision=blocker['revision'],
+                      blocker=blocker, automatic_replay_permitted=False,
+                      next_action=blocker['required_action'],
+                      inspect_calls=[{'tool':'get_task','arguments':{'task_id':task_id}},
+                                     {'tool':'get_action_log','arguments':{'task_id':task_id}}])
+        if blocker['state'] == 'waiting_review' and not blocker.get('pending_action_id'):
+            result['review_target'] = {'tool':'task_review','task_id':task_id,
+                                       'expected_revision':blocker['revision'],
+                                       'requires_evidence_review':True}
+    return result
+
 def ident(value):
     if not re.fullmatch('[a-f0-9]{32}',value):raise ValueError('Invalid identifier')
     return value
@@ -39,13 +80,15 @@ async def local(path,data=None,timeout=15):
     if response.status_code == 409:
         try: detail=response.json().get('detail','State conflict')
         except (ValueError,AttributeError): detail=response.text[:300]
-        # Report the exact SelfDevelop preflight blocker without turning it into
-        # an opaque MCP exception. All other conflicts remain hard failures.
-        if path.startswith('/api/selfdevelop/') and path.endswith('/step'):
-            try: blocker=json.loads(detail) if isinstance(detail,str) else detail
-            except (TypeError,ValueError): blocker=None
-            if isinstance(blocker,dict) and blocker.get('code')=='selfdevelop_blocked':
-                return {'state':'blocked','status_code':409,**blocker}
+        blocker = _task_blocker(detail)
+        # Preserve complete structured identity on task admission conflicts.
+        # Keep the original SelfDevelop step response contract.
+        if blocker and blocker['code']=='selfdevelop_blocked' and re.fullmatch(
+                r'/api/selfdevelop/[a-f0-9]{32}/(?:step|command)', path):
+            return {'state':'blocked','status_code':409,**blocker}
+        if blocker and blocker['code']=='normal_direct_blocked' and re.fullmatch(
+                r'/api/chats/[a-f0-9]{32}/direct-(?:command|action)', path):
+            raise LocalStateConflict(blocker['reason'], blocker=blocker)
         raise LocalStateConflict(str(detail)[:300])
     if not response.is_success:
         raise ValueError(f'Local agent returned HTTP {response.status_code}: {response.text[:300]}')
@@ -179,14 +222,19 @@ async def skill_fast_run(chat_id:str,name:str,arguments:dict)->dict:
     return await local('/api/skill-shops/fast-run',dict(chat_id=ident(chat_id),name=name,arguments=arguments),timeout=100)
 
 @mcp.tool(annotations=WRITE)
-async def submit_task(chat_id:str,request:str,request_id:str,mode:Literal['inspect','code','desktop','browser']='desktop',ctx:Context=None,user_message:str|None=None,attachments:list[dict]|None=None)->dict:
-    """For status/סטטוס/статус in ANY chat, perform a fresh FULL system health check and return a compact result immediately without local model inference. Add other tasks INSIDE the existing chat: keep the same chat_id for this external conversation. Do not create a chat for every task or bypass a busy/uncertain task by creating another chat. Wait up to 20 seconds; if active you MUST poll get_task until terminal before reporting completion. Reuse request_id on retries. user_message is the original human-facing request in the user language, kept separate from technical execution instructions. attachments contains existing uploaded file_id references, never invented paths."""
+async def submit_task(chat_id:str,request:str,request_id:str,mode:Literal['inspect','code','desktop','browser']='desktop',ctx:Context=None,user_message:str|None=None,attachments:list[dict]|None=None,use_local_model:bool=False)->dict:
+    """For status/סטטוס/статус in ANY chat, perform a fresh FULL system health check and return a compact result immediately without local model inference. For direct computer work use direct_command; local inference requires explicit use_local_model=true. Add other tasks INSIDE the existing chat: keep the same chat_id for this external conversation. Do not create a chat for every task or bypass a busy/uncertain task by creating another chat. Wait up to 20 seconds; if active you MUST poll get_task until terminal before reporting completion. Reuse request_id on retries. user_message is the original human-facing request in the user language, kept separate from technical execution instructions. attachments contains existing uploaded file_id references, never invented paths."""
     if not 8<=len(request_id)<=200:raise ValueError('request_id must contain 8–200 characters')
     if not request.strip() or len(request)>30000:raise ValueError('Request must contain 1–30000 characters')
     from .system_health import is_status_request
+    ident(chat_id)
+    if not use_local_model and not (not attachments and is_status_request(request)):
+        return await local('/api/chats/'+ident(chat_id)+'/direct-required',
+                           dict(text=request,request_id=request_id,mode=mode,source='mcp',user_message=user_message,
+                                attachments=attachments or [],use_local_model=False))
 
     try:
-        task=await local('/api/chats/'+ident(chat_id)+'/messages',{'text':request,'request_id':request_id,'mode':mode,'user_message':user_message,'source':'mcp','attachments':attachments or []},timeout=70 if not attachments and is_status_request(request) else 15)
+        task=await local('/api/chats/'+ident(chat_id)+'/messages',{'text':request,'request_id':request_id,'mode':mode,'user_message':user_message,'source':'mcp','attachments':attachments or [],'use_local_model':use_local_model},timeout=70 if not attachments and is_status_request(request) else 15)
     except LocalStateConflict as exc:
         return {'state':'blocked','status_code':409,'chat_id':chat_id,'error':str(exc),
                 'next_action':'Inspect the recorded pending action; reconcile after the executor has ended. No task was submitted.'}
@@ -200,6 +248,32 @@ async def submit_task(chat_id:str,request:str,request_id:str,mode:Literal['inspe
                 'source':'shared_service_health_snapshot','model_inference':False,
                 'next_action':'Report this fresh service status; separate probe failures from actual outages.'}
     return await wait_for_task(task['id'],ctx=ctx) if ctx else await wait_for_task(task['id'])
+
+@mcp.tool(annotations=WRITE)
+async def direct_command(chat_id:str,request_id:str,instruction:str,command:str,shell:Literal['powershell','cmd']='powershell',timeout:int=60)->dict:
+    """Execute one exact director-authored command in the current normal chat. No local model, no rewriting, no automatic elevation. Existing OwnerBroker and runner scope apply. Use stable request_id; poll and review actual effects before next task. Active SelfDevelop chats must use selfdevelop_command. Never replay uncertain writes."""
+    try:
+        task=await local('/api/chats/'+ident(chat_id)+'/direct-command',
+                         dict(request_id=request_id,instruction=instruction,command=command,shell=shell,timeout=timeout))
+    except LocalStateConflict as exc:
+        return _normal_direct_conflict(exc, chat_id)
+    return await wait_for_task(task['id'])
+
+@mcp.tool(annotations=READ)
+async def direct_request_audit(chat_id:str,after:int=0)->dict:
+    """Read durable blocked direct-MCP requests and reasons, paginated by sequence. No inference."""
+    if after<0:raise ValueError('Invalid audit cursor')
+    return await local('/api/chats/'+ident(chat_id)+'/request-audit?after='+str(after))
+
+@mcp.tool(annotations=WRITE)
+async def direct_action(chat_id:str,request_id:str,instruction:str,tool:str,arguments:dict)->dict:
+    """Direct MCP hands/eyes: execute ONE exact native tool without a local model. Allowed: list_files/read_file/write_file, list_windows/session_status/window_inspect/window_act/focus_window/observe_screen/capture_screenshot/desktop_action, app_find/app_open/app_close, browser_navigate/browser_observe/browser_act/browser_tabs/browser_select_tab/browser_close_tabs, files_list/file_copy/file_share. Use explicit paths, fresh observed handles and IDs, and existing owner permissions. For shell use direct_command. No inference fallback. Poll and review returned evidence; do not replay uncertain effects."""
+    try:
+        task=await local('/api/chats/'+ident(chat_id)+'/direct-action',
+                         dict(request_id=request_id,instruction=instruction,tool=tool,arguments=arguments))
+    except LocalStateConflict as exc:
+        return _normal_direct_conflict(exc, chat_id)
+    return await wait_for_task(task['id'])
 
 async def wait_for_task(task_id, timeout=20, ctx=None):
     deadline=time.monotonic()+timeout
@@ -221,6 +295,12 @@ async def wait_for_task(task_id, timeout=20, ctx=None):
             last_notification=time.monotonic()
         active=result['task']['state'] in ('queued','running','verifying')
         result['next_action']='Call wait_task for continued observation with progress. Execution is active: report status.execution, never guess completion.' if active else 'Report the actual result; retrieve returned file IDs with get_file.'
+        if result['task']['state']=='waiting_review':
+            result['review_target']={'task_id':task_id,'expected_revision':result['task']['revision'],
+                                     'requires_evidence_review':True}
+            result['next_action']=('Read get_action_log for this exact task. After evidence review use '
+                                   'task_review in normal mode or selfdevelop_review in SelfDevelop mode. '
+                                   'Do not submit another task or replay the existing action.')
         if (result['task'].get('result') or '').startswith('Execution is incomplete: successful reads'):
             result['next_action']='Execution is incomplete. Review the recorded evidence and provide one focused corrected step in the SAME chat. Do not approve completion or repeat redundant reads. Supply a verified file_id when a requested image is missing.'
         if result.get('memory_review_next_action'):

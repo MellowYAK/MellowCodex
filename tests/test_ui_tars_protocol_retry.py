@@ -15,7 +15,7 @@ def test_alias_cannot_run_arbitrary_tool_or_unknown_ref():
         with pytest.raises(ObservationError):u.translate('browser_act',args,page(),(100,100))
 def test_protocol_retry_is_bounded_and_counts_usage(monkeypatch):
     calls=[]
-    async def fake(*args):
+    async def fake(*args,**kwargs):
         calls.append(args)
         if len(calls)==1:raise u.ActionProtocolError('bad',dict(prompt_eval_count=3,eval_count=2))
         return {'role':'assistant'},dict(prompt_eval_count=5,eval_count=1)
@@ -25,7 +25,7 @@ def test_protocol_retry_is_bounded_and_counts_usage(monkeypatch):
     assert len(calls)==2 and metrics['prompt_eval_count']==8 and metrics['eval_count']==3
 def test_second_protocol_failure_stops_without_third_attempt(monkeypatch):
     calls=[]
-    async def fake(*args):
+    async def fake(*args,**kwargs):
         calls.append(args);raise u.ActionProtocolError('bad',{})
     monkeypatch.setattr(u,'_chat',fake)
     engine=SimpleNamespace(store=SimpleNamespace(event=lambda *args:None))

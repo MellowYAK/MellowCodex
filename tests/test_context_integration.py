@@ -9,6 +9,8 @@ from hub.context.runtime import prepare
 from hub.context import ProjectContext
 from hub.store import Store
 from hub.conversations import Conversations
+from hub.bridge_transcript import BridgeTranscript
+from hub.mcp_observation import record_observation
 
 def service(tmp_path):
     root=tmp_path/'project';root.mkdir();(root/'a.py').write_text('def total(): return 42\n')
@@ -18,22 +20,25 @@ def service(tmp_path):
 
 def test_http_and_mcp_share_annotations_and_hash_handles(tmp_path):
     svc,p,store=service(tmp_path);app=FastAPI();app.include_router(router(lambda:svc));client=TestClient(app)
+    chat=Conversations(store).create(p['id'])['id']
     funcs={}
     class MCP:
         def tool(self,**kw):
             def register(fn):funcs[fn.__name__]=fn;return fn
             return register
     async def local(path,data,timeout=15):
+        if path.endswith('/mcp-observation'):
+            return record_observation(Conversations(store),BridgeTranscript(store),path.split('/')[3],data)
         response=client.post(path,json=data);assert response.status_code==200;return response.json()
     register_mcp(MCP(),local,None,None)
     async def run():
-        await funcs['context_refresh'](p['id'])
-        saved=await funcs['context_annotate'](p['id'],'a.py',aliases=['סכום'],must_not_break=['signature'])
+        await funcs['context_refresh'](p['id'],chat)
+        saved=await funcs['context_annotate'](p['id'],chat,'a.py',aliases=['סכום'],must_not_break=['signature'])
         assert saved['saved']
         data=client.post('/api/context/search',json={'project_id':p['id'],'query':'סכום'}).json()
         ref=data['results'][0]['ref']
-        assert '42' in (await funcs['context_expand'](p['id'],ref))['text']
-        assert (await funcs['project_context'](p['id']))['annotations'][0]['payload']['must_not_break']==['signature']
+        assert '42' in (await funcs['context_expand'](p['id'],chat,ref))['text']
+        assert (await funcs['project_context'](p['id'],chat))['annotations'][0]['payload']['must_not_break']==['signature']
     asyncio.run(run())
     assert client.post('/api/context/search',json={'project_id':p['id'],'limit':999}).status_code==422
 

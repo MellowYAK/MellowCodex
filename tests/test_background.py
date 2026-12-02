@@ -7,12 +7,13 @@ from hub.errors import DesktopUnavailable
 
 def test_lock_defers_without_sending_input(tmp_path,monkeypatch):
     monkeypatch.setattr('hub.tools.session_status',lambda:{'interactive':False,'locked':True})
+    monkeypatch.setattr('hub.owner_policy_adapter.check_native_action',lambda *args,**kwargs:None)
     runner=ToolRunner()
     monkeypatch.setattr(runner.desktop,'focus',lambda *a:pytest.fail('input must not run'))
     task={'id':'locked-test','workspace':str(tmp_path),'mode':'desktop'}
     with pytest.raises(DesktopUnavailable):
-        asyncio.run(runner.execute(task,'focus_window',{'hwnd':1}))
-    result=asyncio.run(runner.execute(task,'write_file',{'path':'background.txt','content':'works while locked'}))
+        asyncio.run(runner.execute(task,'focus_window',{'hwnd':1},action_id='locked-focus'))
+    result=asyncio.run(runner.execute(task,'write_file',{'path':'background.txt','content':'works while locked'},action_id='background-write'))
     assert (tmp_path/'background.txt').read_text()=='works while locked'
 
 def test_deferred_action_is_durable_and_resumes(tmp_path,monkeypatch):
@@ -21,7 +22,7 @@ def test_deferred_action_is_durable_and_resumes(tmp_path,monkeypatch):
         task=store.create('Desktop test',str(tmp_path),'desktop','desktop-test')
         engine=Engine(store)
         monkeypatch.setattr('hub.tools.session_status',lambda:{'interactive':False})
-        async def chat(*args):
+        async def chat(*args,**kwargs):
             return {'role':'assistant','content':'','tool_calls':[{'function':{'name':'focus_window','arguments':{'hwnd':1}}}]},{}
         engine.chat=chat
         await engine.run(task['id'])

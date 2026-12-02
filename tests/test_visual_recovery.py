@@ -11,6 +11,7 @@ def test_review_requires_explicit_boolean_evidence():
     assert parse_review({'text':'{"visual_verification":{"passed":"true"}}'})['passed'] is None
 
 def test_accessibility_and_image_share_observation_id(monkeypatch,tmp_path):
+    monkeypatch.setattr('hub.owner_policy_adapter.check_native_action',lambda *args,**kwargs:None)
     runner=ToolRunner()
     runner.desktop.user=SimpleNamespace(GetForegroundWindow=lambda:42)
     def capture(hwnd,folder):
@@ -45,7 +46,8 @@ def test_shared_screenshot_is_not_attached_twice(tmp_path):
     assert additional_evidence_image(original,[])==original
 
 
-def test_window_fallback_is_not_reported_as_full_desktop():
+def test_window_fallback_is_not_reported_as_full_desktop(monkeypatch):
+    monkeypatch.setattr('hub.owner_policy_adapter.check_native_action',lambda *args,**kwargs:None)
     runner=ToolRunner();runner.desktop.capture=lambda folder:{'backend':'foreground-window-printwindow'}
     with pytest.raises(ObservationError,match='No partial image'):
         asyncio.run(runner.execute({'id':'capture-test','mode':'desktop'},'capture_screenshot',{'scope':'desktop','share_with_chatgpt':True}))

@@ -55,6 +55,7 @@ def test_large_file_paging_keeps_exact_text(tmp_path,monkeypatch):
  import asyncio
  import hub.tools as tools
  from hub.model_context import compact_result
+ monkeypatch.setattr('hub.owner_policy_adapter.check_native_action',lambda *args,**kwargs:None)
  import json
  monkeypatch.setattr(tools,'ARTIFACTS',tmp_path/'artifacts')
  path=tmp_path/'source.txt';text='line source evidence\n'*400;path.write_text(text,encoding='utf-8')

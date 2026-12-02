@@ -5,11 +5,11 @@ from hub.bridge_controller import BridgeController
 
 def test_mcp_wait_returns_completion(monkeypatch):
     states=iter(['running','waiting_review'])
-    async def status(_):return {'task':{'state':next(states)},'recent_actions':[]}
+    async def status(_):return {'task':{'state':next(states),'revision':1},'recent_actions':[]}
     monkeypatch.setattr(gateway,'get_task',status)
     result=asyncio.run(gateway.wait_for_task('task',2))
     assert result['task']['state']=='waiting_review'
-    assert 'get_file' in result['next_action']
+    assert 'get_action_log' in result['next_action']
 
 def test_mcp_wait_does_not_claim_timeout_is_success(monkeypatch):
     async def status(_):return {'task':{'state':'queued'}}
@@ -47,7 +47,7 @@ def test_progress_reports_stage_changes(monkeypatch):
     states=iter([('queued',1),('running',2),('waiting_review',3)])
     async def status(_):
         state,seq=next(states)
-        return {'task':{'state':state},'status':{'event_seq':seq,'text':state}}
+        return {'task':{'state':state,'revision':seq},'status':{'event_seq':seq,'text':state}}
     class Context:
         def __init__(self):self.messages=[]
         async def report_progress(self,n,message):self.messages.append((n,message))
@@ -57,7 +57,7 @@ def test_progress_reports_stage_changes(monkeypatch):
     assert ctx.messages==[(1,'queued'),(2,'running'),(3,'waiting_review')]
 
 def test_progress_failure_does_not_fail_task(monkeypatch):
-    async def status(_):return {'task':{'state':'waiting_review'}}
+    async def status(_):return {'task':{'state':'waiting_review','revision':1}}
     class Context:
         async def report_progress(self,*args,**kwargs):raise RuntimeError('disconnected')
     monkeypatch.setattr(gateway,'get_task',status)
