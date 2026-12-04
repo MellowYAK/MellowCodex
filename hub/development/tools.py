@@ -18,7 +18,12 @@ def register_mcp(mcp,local,read,write):
     @mcp.tool(annotations=write)
     async def selfdevelop_start(objective:str,conversation_key:str,transport:str='mcp'):
         """Start MellowCodex SelfDevelop on explicit user request to repair/improve the agent itself. Retain one conversation_key and returned chat_id. External GPT is director; local executor waits for bounded instructions and returns evidence for review. No autonomous next step. Session creation does not deploy anything. Explicit selfdevelop_prepare_update/activate_update/status tools use Mellow Guard for owned Hub/MCP updates. transport is mcp or play, not proof of a connected director."""
-        return await local('/api/selfdevelop/start',dict(objective=objective,conversation_key=conversation_key,transport=transport))
+        try:
+            return await local('/api/selfdevelop/start',dict(objective=objective,conversation_key=conversation_key,transport=transport))
+        except RuntimeError as exc:
+            if 'already belongs to another project' not in str(exc):raise
+            return {'state':'blocked','status_code':409,'reason':'conversation_key is bound to another project',
+                    'next_action':'Use a new, stable SelfDevelop conversation key. Keep the original project chat and its task ownership unchanged.'}
     @mcp.tool(annotations=read)
     async def selfdevelop_status(chat_id:str):
         """Read persistent SelfDevelop objective, current step and deployment limitations after reconnecting."""

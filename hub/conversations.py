@@ -1,5 +1,6 @@
 """Persistent projects and chat-to-task relationships, stored with the task database."""
-import json,uuid
+import json,uuid,hashlib,secrets
+from datetime import datetime,timezone,timedelta
 from pathlib import Path
 from .store import now,Conflict
 
@@ -16,6 +17,77 @@ CREATE TABLE IF NOT EXISTS external_chat_bindings(conversation_key TEXT PRIMARY 
 CREATE TABLE IF NOT EXISTS selfdevelop_chat_modes(chat_id TEXT PRIMARY KEY,mode TEXT NOT NULL CHECK(mode IN ('selfdevelop','normal')),revision INTEGER NOT NULL);
  CREATE TABLE IF NOT EXISTS selfdevelop_mode_audit(chat_id TEXT NOT NULL,request_id TEXT NOT NULL,from_mode TEXT NOT NULL,to_mode TEXT NOT NULL,from_revision INTEGER NOT NULL,to_revision INTEGER NOT NULL,reason TEXT NOT NULL,at TEXT NOT NULL,PRIMARY KEY(chat_id,request_id));
  CREATE INDEX IF NOT EXISTS actions_task_state ON actions(task_id,state);''')
+            db.execute('''CREATE TABLE IF NOT EXISTS chat_task_handoffs(
+                id TEXT PRIMARY KEY, source_chat TEXT NOT NULL, target_chat TEXT NOT NULL,
+                task_revisions TEXT NOT NULL, token_hash TEXT NOT NULL,
+                state TEXT NOT NULL, created TEXT NOT NULL, accepted TEXT)''')
+
+    def handoff_prepare(self,source_chat,target_chat,task_ids):
+        """Freeze a bounded, idle task scope and issue a target-specific capability."""
+        if not task_ids or len(task_ids)>100 or len(set(task_ids))!=len(task_ids) or source_chat==target_chat:
+            raise ValueError('Invalid handoff scope')
+        with self.store.connect() as db:
+            db.execute('BEGIN IMMEDIATE')
+            chats=[db.execute('SELECT project_id FROM chats WHERE id=?',(cid,)).fetchone() for cid in (source_chat,target_chat)]
+            if not all(chats) or chats[0]['project_id']!=chats[1]['project_id']:
+                raise Conflict('Both chats must belong to the same project')
+            rows=[db.execute('SELECT t.id,t.revision,t.state FROM tasks t JOIN chat_tasks ct ON ct.task_id=t.id WHERE ct.chat_id=? AND t.id=?',(source_chat,tid)).fetchone() for tid in task_ids]
+            if any(r is None or r['state'] in ('queued','running','verifying','waiting_desktop') for r in rows):
+                raise Conflict('Task scope is not owned by source chat or has an active writer')
+            if db.execute('SELECT 1 FROM actions WHERE task_id IN (%s) AND state=? LIMIT 1' % ','.join('?'*len(task_ids)),(*task_ids,'pending')).fetchone():
+                raise Conflict('Reconcile pending task actions before handoff')
+            for old in db.execute("SELECT id,created FROM chat_task_handoffs WHERE state='prepared'").fetchall():
+                if datetime.fromisoformat(old['created'])+timedelta(hours=24)<datetime.now(timezone.utc):
+                    db.execute('UPDATE chat_task_handoffs SET state=? WHERE id=?',('expired',old['id']))
+            for old in db.execute("SELECT task_revisions FROM chat_task_handoffs WHERE state='prepared'"):
+                if set(task_ids)&set(json.loads(old['task_revisions'])):
+                    raise Conflict('A handoff is already prepared for this task')
+            token=secrets.token_urlsafe(32);hid=uuid.uuid4().hex
+            revisions={r['id']:r['revision'] for r in rows}
+            db.execute('INSERT INTO chat_task_handoffs VALUES(?,?,?,?,?,\'prepared\',?,NULL)',
+                       (hid,source_chat,target_chat,json.dumps(revisions),hashlib.sha256(token.encode()).hexdigest(),now()))
+            for r in rows:
+                db.execute('INSERT INTO events(task_id,revision,kind,data,at) VALUES(?,?,?,?,?)',
+                           (r['id'],r['revision'],'handoff_prepared',json.dumps({'handoff_id':hid,'target_chat':target_chat}),now()))
+        return {'handoff_id':hid,'token':token,'task_ids':task_ids,'target_chat':target_chat,'state':'prepared'}
+
+    def handoff_accept(self,source_chat,target_chat,handoff_id,token):
+        with self.store.connect() as db:
+            db.execute('BEGIN IMMEDIATE')
+            handoff=db.execute('SELECT * FROM chat_task_handoffs WHERE id=?',(handoff_id,)).fetchone()
+            if not handoff or handoff['source_chat']!=source_chat or handoff['target_chat']!=target_chat or not secrets.compare_digest(handoff['token_hash'],hashlib.sha256(token.encode()).hexdigest()):
+                raise Conflict('Handoff capability or target is invalid')
+            revisions=json.loads(handoff['task_revisions'])
+            if handoff['state']=='accepted':
+                return {'handoff_id':handoff_id,'state':'accepted','task_ids':list(revisions),'idempotent':True,'can_continue':True}
+            if datetime.fromisoformat(handoff['created'])+timedelta(hours=24)<datetime.now(timezone.utc):
+                db.execute('UPDATE chat_task_handoffs SET state=? WHERE id=?',('expired',handoff_id))
+                raise Conflict('Handoff expired; source chat must prepare a new one')
+            if handoff['state']!='prepared':raise Conflict('Handoff is no longer prepared')
+            for tid,revision in revisions.items():
+                row=db.execute('SELECT ct.chat_id,t.revision,t.state FROM tasks t JOIN chat_tasks ct ON ct.task_id=t.id WHERE t.id=?',(tid,)).fetchone()
+                if not row or row['chat_id']!=handoff['source_chat'] or row['revision']!=revision or row['state'] in ('queued','running','verifying','waiting_desktop'):
+                    raise Conflict('Handoff is stale or task has an active writer')
+                if db.execute("SELECT 1 FROM actions WHERE task_id=? AND state='pending'",(tid,)).fetchone():
+                    raise Conflict('Reconcile pending task action before accepting')
+            position=db.execute('SELECT COALESCE(MAX(position),-1)+1 FROM chat_tasks WHERE chat_id=?',(target_chat,)).fetchone()[0]
+            for offset,tid in enumerate(revisions):
+                db.execute('UPDATE chat_tasks SET chat_id=?,position=? WHERE task_id=?',(target_chat,position+offset,tid))
+                db.execute('INSERT INTO events(task_id,revision,kind,data,at) VALUES(?,?,?,?,?)',
+                           (tid,revisions[tid],'handoff_accepted',json.dumps({'handoff_id':handoff_id,'source_chat':handoff['source_chat'],'target_chat':target_chat}),now()))
+            db.execute('UPDATE chat_task_handoffs SET state=?,accepted=? WHERE id=?',('accepted',now(),handoff_id))
+        return {'handoff_id':handoff_id,'state':'accepted','task_ids':list(revisions),'can_continue':True}
+
+    def handoff_cancel(self,source_chat,target_chat,handoff_id):
+        with self.store.connect() as db:
+            db.execute('BEGIN IMMEDIATE')
+            row=db.execute('SELECT source_chat,target_chat,state FROM chat_task_handoffs WHERE id=?',(handoff_id,)).fetchone()
+            if not row or row['source_chat']!=source_chat or row['target_chat']!=target_chat:
+                raise Conflict('Handoff not found for source and target chats')
+            if row['state']=='accepted':raise Conflict('Accepted handoff cannot be cancelled')
+            if row['state']=='prepared':
+                db.execute('UPDATE chat_task_handoffs SET state=? WHERE id=?',('cancelled',handoff_id))
+        return {'handoff_id':handoff_id,'state':'cancelled','can_reprepare':True}
 
     def mode_status(self,chat_id):
         with self.store.connect() as db:

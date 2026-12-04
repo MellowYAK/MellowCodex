@@ -201,6 +201,21 @@ async def create_chat(project_id:str,conversation_key:str|None=None)->dict:
     return await local('/api/chats',{'project_id':ident(project_id),'conversation_key':conversation_key})
 
 @mcp.tool(annotations=WRITE)
+async def task_handoff_prepare(source_chat:str,target_chat:str,task_ids:list[str],backend:Literal['hub','project_index']='hub')->dict:
+    """Original chat: prepare transfer of exact task IDs to one new chat in the same project. Use backend=project_index for YAK tasks in a project's tools/project_index/yak_index_cli.py; hub for MellowCodex task IDs. The source must finish active writes and reconcile pending actions first. Share returned handoff_id and one-time capability token with the intended destination. Does not transfer ownership yet."""
+    return await local('/api/task-handoff/prepare',dict(source_chat=ident(source_chat),target_chat=ident(target_chat),task_ids=task_ids,backend=backend),timeout=30)
+
+@mcp.tool(annotations=WRITE)
+async def task_handoff_accept(source_chat:str,target_chat:str,handoff_id:str,token:str,backend:Literal['hub','project_index']='hub')->dict:
+    """Destination chat: accept an exact prepared Handoff using its capability token. Transfers task ownership and file claims together, preserves task IDs, revisions/history/subtasks, rejects stale or active writers, and can be retried safely with the same handoff. Use backend matching prepare. Never copy a token into a shell command or log."""
+    return await local('/api/task-handoff/accept',dict(source_chat=ident(source_chat),target_chat=ident(target_chat),handoff_id=ident(handoff_id),token=token,backend=backend),timeout=30)
+
+@mcp.tool(annotations=WRITE)
+async def task_handoff_cancel(source_chat:str,target_chat:str,handoff_id:str,backend:Literal['hub','project_index']='hub')->dict:
+    """Original chat: cancel an unaccepted Handoff when its one-time token was lost or the destination changed. A cancelled Handoff cannot transfer work; prepare a fresh one. Accepted transfers cannot be cancelled."""
+    return await local('/api/task-handoff/cancel',dict(source_chat=ident(source_chat),target_chat=ident(target_chat),handoff_id=ident(handoff_id),backend=backend),timeout=30)
+
+@mcp.tool(annotations=WRITE)
 async def sync_conversation_message(project_id:str,conversation_key:str,message_id:str,text:str,speaker:Literal['user','chatgpt']='user')->dict:
     """Mirror the actual user request or your visible reply into the linked local conversation. Call for the first user request BEFORE context reads or tasks, and for subsequent requests and visible replies. Creates ONE local chat automatically, returning chat_id to reuse for every tool. Retain the same conversation_key throughout THIS external chat (provider-prefixed URL/ID, or a newly generated stable key); never reuse keys across unrelated chats. Retain message_id on retries. Send visible text only, never hidden reasoning. This records correspondence, not a command to execute."""
     return await local('/api/mcp/conversation-message',dict(project_id=ident(project_id),conversation_key=conversation_key,message_id=message_id,text=text,speaker=speaker))

@@ -558,6 +558,50 @@ async def chat_bind_project(chat_id:str,body:ProjectInput):
 @app.post('/api/chats')
 async def chat_add(body:ChatInput):return conversations().create(body.project_id,conversation_key=body.conversation_key)
 
+class TaskHandoffPrepare(BaseModel):
+    source_chat:str=Field(pattern=r'^[a-f0-9]{32}$')
+    target_chat:str=Field(pattern=r'^[a-f0-9]{32}$')
+    task_ids:list[str]=Field(min_length=1,max_length=100)
+    backend:Literal['hub','project_index']='hub'
+
+class TaskHandoffAccept(BaseModel):
+    source_chat:str=Field(pattern=r'^[a-f0-9]{32}$')
+    target_chat:str=Field(pattern=r'^[a-f0-9]{32}$')
+    handoff_id:str=Field(pattern=r'^[a-f0-9]{32}$')
+    token:str=Field(min_length=20,max_length=256)
+    backend:Literal['hub','project_index']='hub'
+
+class TaskHandoffCancel(BaseModel):
+    source_chat:str=Field(pattern=r'^[a-f0-9]{32}$')
+    target_chat:str=Field(pattern=r'^[a-f0-9]{32}$')
+    handoff_id:str=Field(pattern=r'^[a-f0-9]{32}$')
+    backend:Literal['hub','project_index']='hub'
+
+def _handoff_writer_busy(source_chat):
+    with store.connect() as db:
+        ids=[r[0] for r in db.execute('SELECT task_id FROM chat_tasks WHERE chat_id=?',(source_chat,))]
+        if any(task_id in engine.jobs and not engine.jobs[task_id].done() for task_id in ids):
+            raise Conflict('Source chat still has an active writer')
+        if db.execute("SELECT 1 FROM chat_tasks c JOIN actions a ON a.task_id=c.task_id WHERE c.chat_id=? AND a.state='pending' LIMIT 1",(source_chat,)).fetchone():
+            raise Conflict('Source chat has an unresolved action')
+
+@app.post('/api/task-handoff/prepare')
+async def task_handoff_prepare(body:TaskHandoffPrepare):
+    from .task_handoff import prepare
+    _handoff_writer_busy(body.source_chat)
+    return prepare(conversations(),**body.model_dump(exclude={'source_chat','target_chat'}),source=body.source_chat,target=body.target_chat)
+
+@app.post('/api/task-handoff/accept')
+async def task_handoff_accept(body:TaskHandoffAccept):
+    from .task_handoff import accept
+    _handoff_writer_busy(body.source_chat)
+    return accept(conversations(),**body.model_dump(exclude={'source_chat','target_chat'}),source=body.source_chat,target=body.target_chat)
+
+@app.post('/api/task-handoff/cancel')
+async def task_handoff_cancel(body:TaskHandoffCancel):
+    from .task_handoff import cancel
+    return cancel(conversations(),**body.model_dump(exclude={'source_chat','target_chat'}),source=body.source_chat,target=body.target_chat)
+
 @app.get('/api/chats/{chat_id}')
 async def chat_get(chat_id:str):
     result=conversations().get(chat_id)
@@ -820,8 +864,12 @@ async def selfdevelop_start(body:SelfDevelopStart):
 @app.get('/api/selfdevelop/{chat_id}')
 async def selfdevelop_status(chat_id:str):
     from .development.selfdevelop import SelfDevelop
-    status=SelfDevelop(store).status(chat_id)
     lifecycle=conversations().mode_status(chat_id)
+    try:status=SelfDevelop(store).status(chat_id)
+    except KeyError:
+        return {'chat_id':chat_id,'state':'not_started','mode':lifecycle['mode'],
+                'mode_revision':lifecycle['revision'],'selfdevelop_session':False,
+                'next_action':'Start a SelfDevelop session with a stable key for the MellowCodex project before switching mode.'}
     status['mode']=lifecycle['mode']
     status['mode_revision']=lifecycle['revision']
     status['history_preserved']=True
