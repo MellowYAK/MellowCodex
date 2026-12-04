@@ -1,3 +1,7 @@
+## 0.29.1 — 2026-12-04
+
+Connected registered external ownership adapters through the MCP handoff tools and Hub API. Backend names are validated; unregistered backends are rejected. A focused isolated MCP-to-API test passed (1/1) and verified destination task and file ownership. A real external project adapter must still be registered in the running Hub process before its handoff can be used.
+
 ## 0.28.0 — domain-connected MCP and task recovery — 2026-12-02
 
 Source release: pyproject.toml and hub.__version__ are both 0.28.0. This release includes the accumulated approved source changes, task recovery fixes, service lifecycle handling, diagnostics, and regression coverage. Full suite: 1,362 passed in 285.08 seconds with pytest -q --tb=short; no failures.

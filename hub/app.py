@@ -562,20 +562,20 @@ class TaskHandoffPrepare(BaseModel):
     source_chat:str=Field(pattern=r'^[a-f0-9]{32}$')
     target_chat:str=Field(pattern=r'^[a-f0-9]{32}$')
     task_ids:list[str]=Field(min_length=1,max_length=100)
-    backend:Literal['hub','project_index']='hub'
+    backend:str=Field(default='hub',pattern=r'^[a-z][a-z0-9_-]{0,63}$')
 
 class TaskHandoffAccept(BaseModel):
     source_chat:str=Field(pattern=r'^[a-f0-9]{32}$')
     target_chat:str=Field(pattern=r'^[a-f0-9]{32}$')
     handoff_id:str=Field(pattern=r'^[a-f0-9]{32}$')
     token:str=Field(min_length=20,max_length=256)
-    backend:Literal['hub','project_index']='hub'
+    backend:str=Field(default='hub',pattern=r'^[a-z][a-z0-9_-]{0,63}$')
 
 class TaskHandoffCancel(BaseModel):
     source_chat:str=Field(pattern=r'^[a-f0-9]{32}$')
     target_chat:str=Field(pattern=r'^[a-f0-9]{32}$')
     handoff_id:str=Field(pattern=r'^[a-f0-9]{32}$')
-    backend:Literal['hub','project_index']='hub'
+    backend:str=Field(default='hub',pattern=r'^[a-z][a-z0-9_-]{0,63}$')
 
 def _handoff_writer_busy(source_chat):
     with store.connect() as db:
