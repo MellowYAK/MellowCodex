@@ -46,6 +46,8 @@ class Engine:
         self.runner=runner or ToolRunner()
         self.runner.context_store=store
         self.lock=asyncio.Lock()
+        self.direct_read_slots=asyncio.Semaphore(2)
+        self.direct_read_jobs=set()
         self.jobs={}
         self.checkpoints=FileCheckpointStorage(STATE/'checkpoints')
 
@@ -88,7 +90,7 @@ class Engine:
             job=self.jobs.get(task_id)
             if job and not job.done():
                 job.cancel()
-                if task['state']=='running':
+                if task['state']=='running' and task_id not in self.direct_read_jobs:
                     await self.runner.stop()
                 await asyncio.gather(job,return_exceptions=True)
         else:
@@ -310,6 +312,17 @@ class Engine:
         return files
 
     async def run(self, task_id):
+        from .direct_read_lane import eligible, run_read
+        # Only persisted typed, owner-gated reads may run beside a writer.
+        # Shell, local inference and desktop actions retain the original lock.
+        if self.lock.locked() and eligible(self.store, task_id):
+            self.direct_read_jobs.add(task_id)
+            try:
+                async with self.direct_read_slots:
+                    await run_read(self, task_id)
+            finally:
+                self.direct_read_jobs.discard(task_id)
+            return
         async with self.lock:  # one GPU request and one desktop owner at a time
             if self.store.get(task_id)['state'] != 'queued':
                 return

@@ -4,7 +4,8 @@ import json
 
 READ_TOOLS = frozenset(('read_file', 'project_context', 'context_search',
     'context_expand', 'context_related', 'conversation_history',
-    'conversation_search', 'browser_tabs', 'list_files'))
+    'conversation_search', 'browser_tabs', 'list_files',
+    'candidate_read', 'candidate_diff', 'candidate_inspect', 'candidate_list'))
 
 
 def _is_read_only_action(action):

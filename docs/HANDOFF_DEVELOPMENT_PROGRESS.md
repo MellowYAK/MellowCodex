@@ -62,3 +62,16 @@
 
 ## עדכון אחרון
 2026-12-04, Asia/Jerusalem.
+
+## 2026-12-04 - Native Handoff and concurrent reads, revision 5
+
+This entry supersedes earlier status statements. Scope: MellowCodex only. Prior published commits 4b1ec09 and b7a28a2 are preserved. No product repository changes.
+
+- Native Handoff: reconcile obsolete prepared scopes by owner/revision; enforce current destination ownership on accepted retries; recheck project scope under transaction. Existing authorization and active/pending writer fences retained.
+- SelfDevelop: repeated candidate read/diff/inspect/list evidence now reaches the existing progress guard instead of looping indefinitely.
+- Concurrent reads: narrowly typed direct read_file/list_files lane (two slots), existing owner checks and durable action/review records retained. Shell, writes, desktop and model tasks retain serialization. Cancelling a read cannot stop the writer.
+- Test runner: retain genuine Windows runtime environment variables needed for the protected owner identity probe while continuing to exclude application credentials/import overrides. No change to OwnerBroker permissions or identity checks. Previously failing unchanged test passed using the repaired candidate runner.
+- Optional generic external adapter configuration is owner-approved and hash-bound; no adapter configuration was installed for a product project. External project ownership systems remain separate; native Hub transfer does not silently mutate their databases.
+- Candidate 02cf4f249c184d7e8f4503490c30f56f revision 5. Final official focused suite: 18 passed, 27.82 seconds, evidence test-c7140f55bd614bf3849dee29c0a9584b.json. Earlier additional adapter fixture changes are in MellowCodex only. Guard activation 3c797aed2d624b7c98bb83fb6a67c1f2 ACTIVE_VERIFIED; earlier native update 89d1d73ca4344a4896ce677a5007f5ec ACTIVE_VERIFIED. Active source hashes matched candidate.
+- Live local-service acceptance: handoff 145926ae9adc4a27bc016140ec114b57 accepted. Original QA task 0338f130b2024ade9e59d7aec75b0e77 and target continuation dab3e7f38d144a0095948ebc6a216199 both done and owned by destination; both tool_start events recorded direct_read lane while SelfDevelop held the normal executor. Source no longer owns task. Outer shell acceptance timed out after observed effects; reconciled without replay, read-only verification completed and reviewed. No real user task was transferred.
+- Remaining integration boundary: the external ChatGPT connector tool inventory still does not expose task_handoff_prepare/accept/cancel. The live Hub path was tested using the existing local gateway facade, not external OAuth MCP tool invocation. Connector exposure and a real product-project transfer are not claimed verified. Reconnect/refresh the connector schema through its supported settings before the end-to-end external test; no authorization bypass.

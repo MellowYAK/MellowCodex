@@ -8,6 +8,22 @@ from pathlib import Path
 import psutil
 from ..context.service import safe_path
 
+# Keep only normal OS runtime context. The protected OwnerBroker independently
+# verifies the actual Windows service and process identity; do not pass tokens,
+# arbitrary application settings, Python import overrides or synthetic identity.
+TEST_ENV_KEYS=frozenset({
+    'SYSTEMROOT','WINDIR','PATH','TEMP','TMP','COMSPEC','PROGRAMDATA',
+    'ALLUSERSPROFILE','USERPROFILE','APPDATA','LOCALAPPDATA',
+    'HOMEDRIVE','HOMEPATH','USERNAME','USERDOMAIN','SYSTEMDRIVE',
+})
+
+
+def test_environment(environ):
+    env={k:v for k,v in environ.items() if k.upper() in TEST_ENV_KEYS}
+    env.update(PYTHONUTF8='1',PYTEST_DISABLE_PLUGIN_AUTOLOAD='1')
+    return env
+
+
 async def run_pytest(directory,tests,timeout=120):
     directory=Path(directory).resolve()
     if not 1<=timeout<=300:raise ValueError('Test timeout must be 1–300 seconds')
@@ -20,8 +36,7 @@ async def run_pytest(directory,tests,timeout=120):
         p=safe_path(directory,parts[0])
         if not p.is_file() or p.suffix!='.py':raise ValueError('Select existing Python test files')
         paths.append('::'.join([str(p),*parts[1:]]))
-    env={k:v for k,v in os.environ.items() if k.upper() in {'SYSTEMROOT','WINDIR','PATH','TEMP','TMP','COMSPEC'}}
-    env.update(PYTHONUTF8='1',PYTEST_DISABLE_PLUGIN_AUTOLOAD='1')
+    env=test_environment(os.environ)
     # A fresh bytecode directory per run avoids stale .pyc after same-size,
     # same-second source repairs without deleting project caches.
     with tempfile.TemporaryDirectory(prefix='mellow-pytest-pycache-') as cache_dir:
