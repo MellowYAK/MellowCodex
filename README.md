@@ -1,3 +1,7 @@
+## Verified cross-chat Handoff — 2026-12-04
+
+Native task ownership can now transfer between chats through MCP. Read [the mandatory Handoff protocol](docs/CROSS_CHAT_HANDOFF.md) for preparation, acceptance and continuation. This supersedes older project-specific adapter instructions below. Runtime fixes are published in 24012ae and bad74bf; native Hub transfer and direct_action receipts are verified through the external MCP connector. External ownership registries require a trusted compatible adapter, not an automatic product-specific integration.
+
 ## 0.29.1 — registered external Handoff backends — 2026-12-04
 
 The `task_handoff_prepare`, `task_handoff_accept`, and `task_handoff_cancel` MCP tools accept the name of a server-registered ownership adapter. The API validates that name and rejects unregistered backends. A trusted adapter must be registered in the running Hub process with `register_ownership_adapter`; this release does not install an adapter for a particular external project. The existing task and file ownership checks remain in force.
