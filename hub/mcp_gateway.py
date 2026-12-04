@@ -288,7 +288,17 @@ async def direct_action(chat_id:str,request_id:str,instruction:str,tool:str,argu
                          dict(request_id=request_id,instruction=instruction,tool=tool,arguments=arguments))
     except LocalStateConflict as exc:
         return _normal_direct_conflict(exc, chat_id)
-    return await wait_for_task(task['id'])
+    # Admission is already durable. Do not hold the MCP request open for
+    # diagnostics and task completion: the external transport can time out
+    # after execution was accepted, leaving the caller without a task ID.
+    # The caller must observe the same task, never replay an uncertain action.
+    return {
+        'id': task['id'], 'state': task['state'], 'request_id': request_id,
+        'task': {key: task[key] for key in ('id','state','revision','goal','mode','updated')
+                 if key in task},
+        'receipt_type': 'durable_admission', 'model_inference': False,
+        'next_action': 'Call get_task with this task ID; inspect recorded evidence and review if required. Do not resubmit.',
+    }
 
 async def wait_for_task(task_id, timeout=20, ctx=None):
     deadline=time.monotonic()+timeout
