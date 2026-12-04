@@ -1,8 +1,5 @@
-"""Transfer chat-scoped work through the Hub or a project's task-index adapter."""
-import json
+"""Transfer chat-scoped work through Hub or registered ownership adapters."""
 import re
-import subprocess
-import sys
 from pathlib import Path
 
 from .conversations import Conversations
@@ -18,26 +15,28 @@ def _project(conversations: Conversations, source: str, target: str) -> Path:
     return Path(rows[0]['path'])
 
 
-def _adapter(project: Path) -> Path:
-    script = project / 'tools' / 'project_index' / 'yak_index_cli.py'
-    if not script.is_file() or script.is_symlink() or script.resolve().parent.parent.parent != project.resolve():
-        raise Conflict('This project has no supported task-index handoff adapter')
-    return script
+_ADAPTERS = {}
 
 
-def _run(project: Path, args: list[str], token: str | None = None) -> dict:
-    script = _adapter(project)
-    try:
-        completed = subprocess.run([sys.executable, str(script), 'task', *args],
-                                   input=(token+'\n') if token is not None else None,
-                                   cwd=str(project), capture_output=True, text=True,
-                                   timeout=20, check=False)
-        result = json.loads(completed.stdout)
-    except (subprocess.TimeoutExpired, OSError, ValueError) as exc:
-        raise Conflict('Project task-index handoff failed; inspect adapter health') from exc
-    if completed.returncode:
-        raise Conflict(str(result.get('error') or 'Project task-index rejected handoff')[:160])
-    return result
+def register_ownership_adapter(name, adapter):
+    """Register an adapter whose accept atomically moves tasks and file claims.
+
+    The adapter must fence active writes, reconcile only stale prior-generation
+    locks, and make rollback safe for the current attempt.
+    """
+    if not re.fullmatch(r'[a-z][a-z0-9_-]{0,63}', name) or name == 'hub':
+        raise ValueError('Invalid adapter name')
+    if any(not callable(getattr(adapter, method, None))
+           for method in ('prepare', 'accept', 'cancel', 'owners', 'file_claims', 'rollback')):
+        raise TypeError('Incomplete ownership adapter')
+    _ADAPTERS[name] = adapter
+
+
+def _adapter(name):
+    adapter = _ADAPTERS.get(name)
+    if adapter is None:
+        raise Conflict('No ownership adapter registered for this project backend')
+    return adapter
 
 
 def prepare(conversations: Conversations, source: str, target: str, task_ids: list[str],
@@ -49,12 +48,9 @@ def prepare(conversations: Conversations, source: str, target: str, task_ids: li
         if not all(re.fullmatch('[a-f0-9]{32}', tid) for tid in task_ids):
             raise ValueError('Invalid Hub task ID')
         return {'backend':'hub', **conversations.handoff_prepare(source,target,task_ids)}
-    if backend != 'project_index':raise ValueError('Unknown handoff backend')
-    if not all(re.fullmatch('YAK-[a-f0-9]{12}',tid) for tid in task_ids):
-        raise ValueError('Invalid project-index task ID')
-    result=_run(project,['handoff-prepare','--owner','chatgpt:'+source,
-                         '--to-owner','chatgpt:'+target,'--ids',*task_ids])
-    return {'backend':'project_index','state':'prepared',**result}
+    result = _adapter(backend).prepare(project, 'chatgpt:'+source,
+                                       'chatgpt:'+target, task_ids)
+    return {'backend':backend,'state':'prepared',**result}
 
 
 def accept(conversations: Conversations, source: str, target: str, handoff_id: str,
@@ -63,12 +59,37 @@ def accept(conversations: Conversations, source: str, target: str, handoff_id: s
     if not re.fullmatch('[a-f0-9]{32}',handoff_id) or not 20<=len(token)<=256:
         raise ValueError('Invalid handoff capability')
     if backend=='hub':
-        return {'backend':'hub',**conversations.handoff_accept(source,target,handoff_id,token)}
-    if backend!='project_index':raise ValueError('Unknown handoff backend')
-    result=_run(project,['handoff-accept','--owner','chatgpt:'+target,
-                         '--from-owner','chatgpt:'+source,
-                         '--handoff-id',handoff_id],token)
-    return {'backend':'project_index','can_continue':True,**result}
+        result = conversations.handoff_accept(source,target,handoff_id,token)
+        with conversations.store.connect() as db:
+            owned = {row['task_id'] for row in db.execute(
+                'SELECT task_id FROM chat_tasks WHERE chat_id=?', (target,))}
+        if not set(result['task_ids']).issubset(owned):
+            raise Conflict('Destination no longer owns handed-off tasks')
+        return {'backend':'hub', **result}
+    adapter = _adapter(backend)
+    source_owner, target_owner = 'chatgpt:'+source, 'chatgpt:'+target
+    try:
+        result = adapter.accept(project, source_owner, target_owner, handoff_id, token)
+        task_ids = result.get('task_ids')
+        if (not isinstance(task_ids, list) or not task_ids or
+                len(task_ids) != len(set(task_ids))):
+            raise Conflict('Adapter did not return distinct transferred task IDs')
+        owners = adapter.owners(project, task_ids)
+        file_claims = adapter.file_claims(project, task_ids)
+        if any(owners.get(task_id) != target_owner for task_id in task_ids):
+            raise Conflict('Destination task ownership not verified')
+        if not isinstance(file_claims, dict) or any(
+                owner != target_owner for owner in file_claims.values()):
+            raise Conflict('Destination file ownership not verified')
+    except Exception as exc:
+        if 'result' in locals() and result.get('idempotent'):
+            raise
+        try:
+            adapter.rollback(project, source_owner, target_owner, handoff_id)
+        except Exception as rollback_exc:
+            raise Conflict('Handoff rollback requires recovery') from rollback_exc
+        raise
+    return {'backend':backend,'can_continue':True,**result}
 
 
 def cancel(conversations: Conversations, source: str, target: str, handoff_id: str,
@@ -77,6 +98,5 @@ def cancel(conversations: Conversations, source: str, target: str, handoff_id: s
     if not re.fullmatch('[a-f0-9]{32}',handoff_id):raise ValueError('Invalid handoff ID')
     if backend=='hub':
         return {'backend':'hub',**conversations.handoff_cancel(source,target,handoff_id)}
-    if backend!='project_index':raise ValueError('Unknown handoff backend')
-    return {'backend':'project_index',**_run(project,['handoff-cancel','--owner','chatgpt:'+source,
-                                                      '--to-owner','chatgpt:'+target,'--handoff-id',handoff_id])}
+    return {'backend':backend,**_adapter(backend).cancel(
+        project, 'chatgpt:'+source, 'chatgpt:'+target, handoff_id)}
