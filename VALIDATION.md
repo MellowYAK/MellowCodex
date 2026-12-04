@@ -1,3 +1,7 @@
+## 2026-12-04 — 0.29.1 registered Handoff backend route
+
+`tests/test_api.py::test_mcp_handoff_accepts_registered_external_backend`: 1 passed in 3.08s. The test uses a registered in-process external adapter fixture, invokes the MCP gateway functions through the Hub API, and checks that the destination owns the task and file claim. This is isolated fixture evidence, not proof that a production external adapter is installed or that a live external project completed a handoff.
+
 ## 2026-12-02 — 0.28.0 source and integration verification
 
 Version metadata is 0.28.0 in both pyproject.toml and hub.__version__; the installed Hub package interpreter also returned 0.28.0. Full suite: 1,362 passed in 285.08 seconds with pytest -q --tb=short; no failures. Executed using the repository-local Windows venv, which was provisioned with the declared optional Qt test dependencies.

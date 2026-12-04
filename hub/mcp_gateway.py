@@ -201,17 +201,17 @@ async def create_chat(project_id:str,conversation_key:str|None=None)->dict:
     return await local('/api/chats',{'project_id':ident(project_id),'conversation_key':conversation_key})
 
 @mcp.tool(annotations=WRITE)
-async def task_handoff_prepare(source_chat:str,target_chat:str,task_ids:list[str],backend:Literal['hub','project_index']='hub')->dict:
-    """Original chat: prepare transfer of exact task IDs to one new chat in the same project. Use backend=project_index for YAK tasks in a project's tools/project_index/yak_index_cli.py; hub for MellowCodex task IDs. The source must finish active writes and reconcile pending actions first. Share returned handoff_id and one-time capability token with the intended destination. Does not transfer ownership yet."""
+async def task_handoff_prepare(source_chat:str,target_chat:str,task_ids:list[str],backend:str='hub')->dict:
+    """Original chat: prepare exact task IDs for a destination chat in the same project. Use hub for Hub tasks or the name of a registered ownership adapter for external tasks. The source must finish active writes and reconcile pending actions first. Share the handoff ID and one-time token only with the intended destination."""
     return await local('/api/task-handoff/prepare',dict(source_chat=ident(source_chat),target_chat=ident(target_chat),task_ids=task_ids,backend=backend),timeout=30)
 
 @mcp.tool(annotations=WRITE)
-async def task_handoff_accept(source_chat:str,target_chat:str,handoff_id:str,token:str,backend:Literal['hub','project_index']='hub')->dict:
+async def task_handoff_accept(source_chat:str,target_chat:str,handoff_id:str,token:str,backend:str='hub')->dict:
     """Destination chat: accept an exact prepared Handoff using its capability token. Transfers task ownership and file claims together, preserves task IDs, revisions/history/subtasks, rejects stale or active writers, and can be retried safely with the same handoff. Use backend matching prepare. Never copy a token into a shell command or log."""
     return await local('/api/task-handoff/accept',dict(source_chat=ident(source_chat),target_chat=ident(target_chat),handoff_id=ident(handoff_id),token=token,backend=backend),timeout=30)
 
 @mcp.tool(annotations=WRITE)
-async def task_handoff_cancel(source_chat:str,target_chat:str,handoff_id:str,backend:Literal['hub','project_index']='hub')->dict:
+async def task_handoff_cancel(source_chat:str,target_chat:str,handoff_id:str,backend:str='hub')->dict:
     """Original chat: cancel an unaccepted Handoff when its one-time token was lost or the destination changed. A cancelled Handoff cannot transfer work; prepare a fresh one. Accepted transfers cannot be cancelled."""
     return await local('/api/task-handoff/cancel',dict(source_chat=ident(source_chat),target_chat=ident(target_chat),handoff_id=ident(handoff_id),backend=backend),timeout=30)
 

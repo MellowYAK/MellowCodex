@@ -1,3 +1,7 @@
+## 0.29.1 — registered external Handoff backends — 2026-12-04
+
+The `task_handoff_prepare`, `task_handoff_accept`, and `task_handoff_cancel` MCP tools accept the name of a server-registered ownership adapter. The API validates that name and rejects unregistered backends. A trusted adapter must be registered in the running Hub process with `register_ownership_adapter`; this release does not install an adapter for a particular external project. The existing task and file ownership checks remain in force.
+
 ## 0.28.0 — domain-connected MCP and task recovery — 2026-12-02
 
 Source release: pyproject.toml and hub.__version__ are both 0.28.0. This release includes the accumulated approved source changes, task recovery fixes, service lifecycle handling, diagnostics, and regression coverage. Full suite: 1,362 passed in 285.08 seconds with pytest -q --tb=short; no failures.

@@ -24,6 +24,47 @@ def test_auth_and_csrf(client):
     assert client.post('/api/stop',json={},headers={'origin':'http://127.0.0.1:8876'}).status_code==200
 
 
+def test_mcp_handoff_accepts_registered_external_backend(client,tmp_path,monkeypatch):
+    import asyncio
+    from hub import mcp_gateway as gateway, task_handoff
+    from hub.store import Conflict
+    chats=module.conversations()
+    project=chats.project(tmp_path)['id']
+    source=chats.create(project)['id']; target=chats.create(project)['id']
+    task_id='external-task'; old='chatgpt:'+source; new='chatgpt:'+target
+
+    class ExternalAdapter:
+        def __init__(self): self.owner=old; self.claim=old
+        def continue_task(self,owner):
+            if owner!=self.owner: raise Conflict('OWNER_MISMATCH')
+            return 'continued'
+        def prepare(self,project,source_owner,target_owner,task_ids):
+            assert source_owner==self.owner and task_ids==[task_id]
+            return {'handoff_id':'a'*32,'token':'t'*24,'task_ids':task_ids}
+        def accept(self,project,source_owner,target_owner,handoff_id,token):
+            if token!='t'*24: raise Conflict('Invalid token')
+            self.owner=target_owner; self.claim=target_owner
+            return {'task_ids':[task_id]}
+        def owners(self,project,task_ids): return {task_id:self.owner}
+        def file_claims(self,project,task_ids): return {'src/file.py':self.claim}
+        def rollback(self,project,source_owner,target_owner,handoff_id):
+            self.owner=source_owner; self.claim=source_owner
+        def cancel(self,project,source_owner,target_owner,handoff_id): return {'state':'cancelled'}
+
+    adapter=ExternalAdapter()
+    monkeypatch.setitem(task_handoff._ADAPTERS,'external_fixture',adapter)
+    async def local(path,data=None,timeout=None):
+        response=client.post(path,json=data,headers={'x-hub-key':module.TOKEN})
+        assert response.status_code==200,response.text
+        return response.json()
+    monkeypatch.setattr(gateway,'local',local)
+    prepared=asyncio.run(gateway.task_handoff_prepare(source,target,[task_id],backend='external_fixture'))
+    accepted=asyncio.run(gateway.task_handoff_accept(source,target,prepared['handoff_id'],prepared['token'],backend='external_fixture'))
+    assert accepted['can_continue'] and adapter.owner==new and adapter.claim==new
+    with pytest.raises(Conflict,match='OWNER_MISMATCH'): adapter.continue_task(old)
+    assert adapter.continue_task(new)=='continued'
+
+
 def test_connector_catalog_mcp_and_ui_share_availability_without_claiming_login(client,monkeypatch):
     import asyncio
     from hub import mcp_gateway as gateway
