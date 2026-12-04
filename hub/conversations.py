@@ -39,9 +39,26 @@ CREATE TABLE IF NOT EXISTS selfdevelop_chat_modes(chat_id TEXT PRIMARY KEY,mode 
             for old in db.execute("SELECT id,created FROM chat_task_handoffs WHERE state='prepared'").fetchall():
                 if datetime.fromisoformat(old['created'])+timedelta(hours=24)<datetime.now(timezone.utc):
                     db.execute('UPDATE chat_task_handoffs SET state=? WHERE id=?',('expired',old['id']))
-            for old in db.execute("SELECT task_revisions FROM chat_task_handoffs WHERE state='prepared'"):
-                if set(task_ids)&set(json.loads(old['task_revisions'])):
+            for old in db.execute("SELECT id,source_chat,task_revisions FROM chat_task_handoffs WHERE state='prepared'").fetchall():
+                scope=json.loads(old['task_revisions'])
+                if not set(task_ids)&set(scope):
+                    continue
+                # An obsolete preparation is not an ownership lock. Invalidate
+                # only a scope whose recorded owner/revision can no longer accept.
+                stale=False
+                for tid,revision in scope.items():
+                    current=db.execute('SELECT ct.chat_id,t.revision FROM tasks t JOIN chat_tasks ct ON ct.task_id=t.id WHERE t.id=?',(tid,)).fetchone()
+                    if not current or current['chat_id']!=old['source_chat'] or current['revision']!=revision:
+                        stale=True
+                        break
+                if not stale:
                     raise Conflict('A handoff is already prepared for this task')
+                db.execute("UPDATE chat_task_handoffs SET state='cancelled' WHERE id=? AND state='prepared'",(old['id'],))
+                for tid in scope:
+                    current=db.execute('SELECT revision FROM tasks WHERE id=?',(tid,)).fetchone()
+                    if current:
+                        db.execute('INSERT INTO events(task_id,revision,kind,data,at) VALUES(?,?,?,?,?)',
+                                   (tid,current['revision'],'handoff_stale_reconciled',json.dumps({'handoff_id':old['id']}),now()))
             token=secrets.token_urlsafe(32);hid=uuid.uuid4().hex
             revisions={r['id']:r['revision'] for r in rows}
             db.execute('INSERT INTO chat_task_handoffs VALUES(?,?,?,?,?,\'prepared\',?,NULL)',
@@ -58,7 +75,13 @@ CREATE TABLE IF NOT EXISTS selfdevelop_chat_modes(chat_id TEXT PRIMARY KEY,mode 
             if not handoff or handoff['source_chat']!=source_chat or handoff['target_chat']!=target_chat or not secrets.compare_digest(handoff['token_hash'],hashlib.sha256(token.encode()).hexdigest()):
                 raise Conflict('Handoff capability or target is invalid')
             revisions=json.loads(handoff['task_revisions'])
+            chats=[db.execute('SELECT project_id FROM chats WHERE id=?',(cid,)).fetchone() for cid in (source_chat,target_chat)]
+            if not all(chats) or chats[0]['project_id']!=chats[1]['project_id']:
+                raise Conflict('Both chats must belong to the same project')
             if handoff['state']=='accepted':
+                for tid in revisions:
+                    if not db.execute('SELECT 1 FROM chat_tasks WHERE chat_id=? AND task_id=?',(target_chat,tid)).fetchone():
+                        raise Conflict('Destination no longer owns handed-off tasks')
                 return {'handoff_id':handoff_id,'state':'accepted','task_ids':list(revisions),'idempotent':True,'can_continue':True}
             if datetime.fromisoformat(handoff['created'])+timedelta(hours=24)<datetime.now(timezone.utc):
                 db.execute('UPDATE chat_task_handoffs SET state=? WHERE id=?',('expired',handoff_id))
