@@ -1,10 +1,21 @@
-## 0.30.0 ? Execution Supervisor source candidate ? 2026-12-05
+## 0.31.0 - Execution Supervisor and self-deployment infrastructure - 2026-12-05
+
+This source release consolidates the installed 0.30.0 Execution Supervisor and the subsequently activated self-deployment infrastructure. The version metadata is 0.31.0; running processes still report the previously loaded version until the normal deployment/restart. Source publication is not runtime activation.
+
+- Execution Supervisor: draft and edit a structured plan, register acceptance criteria, track recorded progress and documentation, and review evidence through the shared GUI and MCP tools. Optional local automatic review is off by default. External feedback requires explicit authorization, exact conversation binding and a fresh voluntary continuation signal; ordinary ambiguous replies, refusals and approval requests do not trigger automatic continuation.
+- SelfDevelop: the control-plane updater classifies code, new files, version, configuration, dependency and component changes. Version-only metadata changes do not require rebuilding dependencies. Actual dependency changes require a separately prepared pinned Python environment and owner-authorized interpreter selection.
+- Guard: versioned release preparation, journaled owner handover, ordinary-user service startup, and explicit backup/rollback workflows. The staged Guard handover and detached Hub source activation were verified live. The installed owner interpreter-selection path has not yet been exercised with a real dependency change.
+- Evidence: the feedback candidate passed 210 focused tests; the control-plane suite passed 12 focused tests using a simulated service/interpreter for the environment branch. Live Hub and Guard handover evidence and authenticated MellowCodex MCP round trips are documented in VALIDATION.md. Real dependency migration and post-start rollback remain unverified. The Relay status diagnostic may remain unverified despite working MCP connectivity.
+
+See [Execution Supervisor](docs/EXECUTION_SUPERVISOR.md) and [validation evidence](VALIDATION.md). The remaining product work is focused live acceptance of the feedback mechanism and any necessary targeted fixes, not a rebuild of the deployment infrastructure.
+
+## 0.30.0 - Execution Supervisor - 2026-12-05 (historical release)
 
 Installed through the independent control-plane updater on 2026-12-05; update 09a5b5b76a5742bb95c2a88117dcad56 reached ACTIVE_VERIFIED and Hub/MCP Gateway returned HTTP 200. The existing supervisor, plan repository and feedback bridge are connected to the same persisted objective. The user can draft an editable V2 plan using the configured local model, register concrete acceptance criteria, and see recorded progress, pending documentation and review annotations through the GUI or MCP.
 
 Open the execution-supervision dialog, choose the original request and task anchor, review a proposed plan, then explicitly register it. Existing MCP tools expose status, draft, start, review and configure. The independent automatic_review option (off by default) permits bounded local, tool-free annotations after changed local evidence; the normal external feedback permission remains separate. The monitor does not resume an ordinary, ambiguous or refused external reply. A fresh, bound, voluntary continuation signal is still required for any existing automatic external feedback. See docs/EXECUTION_SUPERVISOR.md for settings and limits.
 
-No additional test suite, installation, Git publication or service restart was performed for the source delivery. Guard release admission and the separate MellowGuard OAuth update remain untouched.
+Historical source-delivery note: the feedback candidate was subsequently published and activated; external feedback continuation acceptance remains open.
 
 ## Verified cross-chat Handoff — 2026-12-04
 
