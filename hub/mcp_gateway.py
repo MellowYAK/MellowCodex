@@ -811,3 +811,9 @@ async def execution_supervisor_external_preview(chat_id:str,expected_revision:in
 async def execution_supervisor_external_import(chat_id:str,expected_revision:int,reply_text:str,user_confirmed:bool=False)->dict:
     """Import structured advisory JSON supplied and explicitly confirmed by the human from a separate ChatGPT review. Use current revision. Reject stale, wrong or duplicate packet; no dispatch, execution or completion decision. Never invent a provider reply or confirmation."""
     return await local('/api/chats/'+ident(chat_id)+'/supervision/external-import',dict(expected_revision=expected_revision,reply_text=reply_text,user_confirmed=user_confirmed))
+
+
+@mcp.tool(annotations=WRITE)
+async def execution_supervisor_external_api_review(chat_id:str,expected_revision:int,review_id:str,context_digest:str,model:str="gpt-4.1-mini",user_confirmed:bool=False)->dict:
+    """Run ONE independent advisory review through the official OpenAI Responses API, without tools. First show the exact current preview to the human. Only after explicit human approval to disclose it and incur API charges set user_confirmed=true. Requires OPENAI_API_KEY in the Hub environment, not passed in chat. Refusal, uncertain transport, or stale evidence is not retried. No execution, continuation or completion authority."""
+    return await local('/api/chats/'+ident(chat_id)+'/supervision/external-api-review',dict(expected_revision=expected_revision,review_id=review_id,context_digest=context_digest,model=model,user_confirmed=user_confirmed),timeout=80)

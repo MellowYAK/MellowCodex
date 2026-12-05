@@ -918,3 +918,5 @@ Only the selected tasks transfer. Task IDs, status, event history and file claim
 ### Unreleased Supervisor V2 development
 
 The feature/supervisor-v2 branch includes a shared local/ChatGPT advisory provider selection, improved recorded activity and reply visibility, and a user-operated independent ChatGPT review preview/import exchange. These development capabilities are not part of the released or installed version yet. The external ChatGPT mode does not invoke a local model and does not automatically connect to or send messages to a remote conversation. See docs/EXECUTION_SUPERVISOR.md and VALIDATION.md for exact behavior and limitations.
+
+An optional, explicitly approved OpenAI API advisory request is also implemented on the V2 development branch. It requires a separately configured API credential and may incur charges; it is not a ChatGPT subscription connection. The manual separate-chat exchange remains available without this API credential. Both are advisory-only and neither is a verified automatic second-chat connection.
