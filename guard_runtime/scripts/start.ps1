@@ -61,6 +61,19 @@ if($cfg.relay_enabled -eq $true){
     $relayExit=$LASTEXITCODE
     try{$relayResult=($relayOutput -join [Environment]::NewLine)|ConvertFrom-Json -ErrorAction Stop}
     catch{throw 'Guard/gateway started, relay reconcile returned invalid JSON; inspect handover'}
+    if(-not $relayResult -or -not $relayResult.PSObject.Properties['state']){
+        $statusOutput=@(& $python '-m' 'mellow_guard.relay' 'status')
+        $statusExit=$LASTEXITCODE
+        try{$statusResult=($statusOutput -join [Environment]::NewLine)|ConvertFrom-Json -ErrorAction Stop}
+        catch{throw 'Relay reconcile reply missing and status unreadable; inspect handover'}
+        if($statusExit -ne 0 -or -not $statusResult -or
+           -not $statusResult.PSObject.Properties['state'] -or
+           [string]$statusResult.state -cne 'running' -or $statusResult.owned -ne $true){
+            throw 'Relay reconcile reply missing and running ownership unverified; inspect handover'
+        }
+        $relayResult=$statusResult
+        $relayExit=0
+    }
     if($relayExit -ne 0 -or [string]$relayResult.state -cne 'running' -or $relayResult.owned -ne $true){
         throw ('Guard/gateway started; relay NOT owned/running (state='+[string]$relayResult.state+'); do not adopt or stop foreign SSH')
     }
