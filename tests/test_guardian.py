@@ -1,5 +1,6 @@
 import asyncio
 import hashlib
+from pathlib import Path
 import pytest
 from hub.guardian import Guardian
 
@@ -10,6 +11,24 @@ def staged(tmp_path):
     g=Guardian(tmp_path/'runtime')
     manifest=g.stage(source,{'hub/development/worker.py':hashlib.sha256(p.read_bytes()).hexdigest()},{'verified':True})
     return g,manifest['id']
+
+
+def test_patch_worker_allows_version_only_metadata_but_not_dependencies(tmp_path):
+    source=tmp_path/'source';(source/'hub/development').mkdir(parents=True)
+    worker=source/'hub/development/worker.py';worker.write_text('pass')
+    baseline=(Path(__file__).resolve().parents[1]/'pyproject.toml').read_bytes()
+    version=baseline.replace(b'version = "0.30.0"',b'version = "0.30.1"',1)
+    assert version!=baseline
+    metadata=source/'pyproject.toml';metadata.write_bytes(version)
+    files={'hub/development/worker.py':hashlib.sha256(worker.read_bytes()).hexdigest(),
+           'pyproject.toml':hashlib.sha256(version).hexdigest()}
+    g=Guardian(tmp_path/'runtime')
+    assert g.stage(source,files,{'verified':True})['environment']=='current-interpreter-unchanged-dependencies'
+    changed=version.replace(b'fastapi==0.162.0',b'fastapi==0.163.0',1)
+    assert changed!=version
+    metadata.write_bytes(changed);files['pyproject.toml']=hashlib.sha256(changed).hexdigest()
+    with pytest.raises(ValueError,match='separately prepared'):
+        g.stage(source,files,{'verified':True})
 
 
 async def healthy(directory,release_id,nonce):return {'ready':True,'release_id':release_id,'nonce':nonce}
