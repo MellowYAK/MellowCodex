@@ -110,6 +110,14 @@ class ExecutionSupervisionStart(BaseModel):
     automatic_feedback:bool=False
     remind_index:bool=True
     remind_checkpoint:bool=True
+    automatic_review:bool=False
+
+class ExecutionSupervisionDraft(BaseModel):
+    request_message_id:str
+    anchor_task_id:str
+
+class ExecutionSupervisionReview(BaseModel):
+    expected_revision:int=Field(ge=1)
 
 class ExecutionSupervisionSettings(BaseModel):
     expected_revision:int=Field(ge=1)
@@ -120,6 +128,7 @@ class ExecutionSupervisionSettings(BaseModel):
     max_feedback:int|None=Field(default=None,ge=1,le=100)
     remind_index:bool|None=None
     remind_checkpoint:bool|None=None
+    automatic_review:bool|None=None
 
 def supervision_view(chat_id):
     from .conversations import Conversations
@@ -130,13 +139,30 @@ def supervision_view(chat_id):
     with store.connect() as db:
         requests=[dict(r) for r in db.execute("SELECT id,text,created FROM bridge_messages WHERE chat_id=? AND speaker='user' ORDER BY created DESC LIMIT 20",(chat_id,)).fetchall()]
     plan=service.plan(state).model_dump(mode='json') if state.get('revision') else None
-    return {'state':state,'plan':plan,'requests':requests,
+    from .agent_runtime_v2.supervisor_advisor import review_status
+    return {'state':state,'plan':plan,'requests':requests,'semantic_review':review_status(service,chat_id),
             'connection':app.state.bridge.transcript.connection(chat_id),
             'tasks':[{'id':t['id'],'goal':t['goal'],'state':t['state']} for t in service.tasks(chat_id)][-30:]}
 
 @app.get('/api/chats/{chat_id}/supervision')
 async def execution_supervision_status(chat_id:str):
     return supervision_view(chat_id)
+
+@app.post('/api/chats/{chat_id}/supervision/draft')
+async def execution_supervision_draft(chat_id:str,body:ExecutionSupervisionDraft):
+    # Explicit user-requested local inference. No tool dispatch or plan save.
+    from .agent_runtime_v2.supervisor_draft import draft_plan
+    from .conversations import Conversations
+    Conversations(store).get(chat_id)
+    return await draft_plan(engine,app.state.bridge.supervisor,chat_id,body.request_message_id,body.anchor_task_id)
+
+@app.post('/api/chats/{chat_id}/supervision/review')
+async def execution_supervision_review(chat_id:str,body:ExecutionSupervisionReview):
+    from .agent_runtime_v2.supervisor_advisor import review_plan
+    from .conversations import Conversations
+    Conversations(store).get(chat_id)
+    result=await review_plan(engine,app.state.bridge.supervisor,chat_id,body.expected_revision)
+    return result
 
 @app.post('/api/chats/{chat_id}/supervision/start')
 async def execution_supervision_start(chat_id:str,body:ExecutionSupervisionStart):

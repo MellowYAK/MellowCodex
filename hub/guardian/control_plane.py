@@ -8,6 +8,7 @@ import sqlite3
 import subprocess
 import sys
 import time
+import tomllib
 import uuid
 
 def sha(data):return hashlib.sha256(data).hexdigest()
@@ -28,6 +29,17 @@ def safe(root,rel):
     if not result.resolve().is_relative_to(root.resolve()):raise ValueError('Path leaves release')
     return result
 
+def version_only_pyproject_change(before: bytes, after: bytes) -> bool:
+    """Allow a package version bump without changing the installed environment."""
+    old=tomllib.loads(before.decode('utf-8'))
+    new=tomllib.loads(after.decode('utf-8'))
+    for document in (old,new):
+        project=document.get('project')
+        if not isinstance(project,dict) or not isinstance(project.get('version'),str):
+            raise ValueError('Invalid pyproject project version')
+        project.pop('version')
+    return old==new
+
 def stage(root,live,source,files,evidence,ports=(8876,8897)):
     root=Path(root).resolve();live=Path(live).resolve();source=Path(source).resolve()
     if not evidence.get('verified'):raise ValueError('Verified candidate tests required')
@@ -37,8 +49,13 @@ def stage(root,live,source,files,evidence,ports=(8876,8897)):
         if rel.endswith('.py'):ast.parse(data,filename=rel)
     # Dependency/environment replacement requires an independently prepared venv.
     for rel in ('requirements.lock.txt','pyproject.toml'):
-        if rel in files and safe(live,rel).is_file() and sha(safe(live,rel).read_bytes())!=files[rel]:
-            raise ValueError('Dependency changes need a separately prepared environment')
+        if rel in files:
+            baseline=safe(live,rel)
+            if not baseline.is_file():
+                raise ValueError('Dependency metadata missing from live environment')
+            old=baseline.read_bytes();new=safe(source,rel).read_bytes()
+            if old!=new and (rel!='pyproject.toml' or not version_only_pyproject_change(old,new)):
+                raise ValueError('Dependency changes need a separately prepared environment')
     parent=root/'control-plane-updates';parent.mkdir(exist_ok=True)
     identifier=uuid.uuid4().hex;job=parent/identifier;job.mkdir()
     changes=[]

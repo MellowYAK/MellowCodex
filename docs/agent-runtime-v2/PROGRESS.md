@@ -1,6 +1,22 @@
+## 2026-12-05 ? Execution Supervisor source delivery
+
+Existing objective and candidate ownership preserved: task ca088cd0df9a45ffa8c10e482b18e4c4; candidate da0041f4dbb54aee9f5b43883a6b558f. The source includes the structured V2 plan editor and local-model proposal path, semantic evidence review, opt-in bounded local monitoring, shared GUI/MCP settings, persisted review/receipt states, concrete documentation criteria and the original independent acceptance verifier. Version metadata is prepared for 0.30.0. No new inference engine, external sender, permissions, OAuth changes or Guard changes.
+
+Status: source implementation delivered for client acceptance; not production-ready certified. Historical r18 evidence remains historical. No new tests or production restart. Final Git publication and official Guard release are deferred to the validated release workflow; do not change its admission conditions. Before later activation, check for the independently pending Guard update.
+
 # MellowCodex Agent Runtime V2 — VERIFIED PROGRESS AND RESUME LOG
 
 THIS IS THE SINGLE MOST IMPORTANT FILE FOR A NEW CHAT OR MODEL. Read MASTER_PLAN.md beside this file, then read this checkpoint and independently check live Git and system state. Do not depend on prior ChatGPT conversations, model memory or verbal claims.
+
+## 2026-12-05 — Execution Supervisor source delivery (UNRELEASED)
+
+Existing candidate da0041f4dbb54aee9f5b43883a6b558f, original task ca088cd0df9a45ffa8c10e482b18e4c4. The user's latest direction is source implementation and delivery without further tests. Candidate revision 22 contains the integrated supervision/feedback context, structured editor, explicit local-model semantic plan draft and local evidence review, shared API/MCP routes, evidence-bound documentation reminders, stale-advice fencing, and existing V2 persistence. This entry accompanies source delivery; it is not a production release or a new verified milestone.
+
+Developer-facing routes: execution_supervisor_draft and execution_supervisor_review, alongside existing status/start/configure. The local draft/review routes are explicit, tool-free uses of the configured inference engine. Drafts are editable proposals; reviews are annotations. Neither can dispatch an action, authorize external feedback, replace completion evidence or weaken refusal/approval/stop boundaries.
+
+Latest actual validation is historical revision 18: 195 focused tests passed in 38.31s. A live QA run verified real local execution and recorded completion, but had no authorized external continuation receipt. No tests have been run on revisions 19–22, including the new semantic local inference paths. Final package/version publication and Guard activation are not performed. See ../EXECUTION_SUPERVISOR.md for feature operation and limitations.
+
+Parallel Guard OAuth-lifetime change is independent and must not be included in this candidate. Before any later deployment or restart, check that no parallel Guard update is in progress and use only the official release workflow. Do not bypass its evidence requirements.
 
 ## Current checkpoint (as last recorded)
 Project status: IN PROGRESS, not production-complete.

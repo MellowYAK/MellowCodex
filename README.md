@@ -1,3 +1,11 @@
+## 0.30.0 ? Execution Supervisor source candidate ? 2026-12-05
+
+Installed through the independent control-plane updater on 2026-12-05; update 09a5b5b76a5742bb95c2a88117dcad56 reached ACTIVE_VERIFIED and Hub/MCP Gateway returned HTTP 200. The existing supervisor, plan repository and feedback bridge are connected to the same persisted objective. The user can draft an editable V2 plan using the configured local model, register concrete acceptance criteria, and see recorded progress, pending documentation and review annotations through the GUI or MCP.
+
+Open the execution-supervision dialog, choose the original request and task anchor, review a proposed plan, then explicitly register it. Existing MCP tools expose status, draft, start, review and configure. The independent automatic_review option (off by default) permits bounded local, tool-free annotations after changed local evidence; the normal external feedback permission remains separate. The monitor does not resume an ordinary, ambiguous or refused external reply. A fresh, bound, voluntary continuation signal is still required for any existing automatic external feedback. See docs/EXECUTION_SUPERVISOR.md for settings and limits.
+
+No additional test suite, installation, Git publication or service restart was performed for the source delivery. Guard release admission and the separate MellowGuard OAuth update remain untouched.
+
 ## Verified cross-chat Handoff — 2026-12-04
 
 Native task ownership can now transfer between chats through MCP. Read [the mandatory Handoff protocol](docs/CROSS_CHAT_HANDOFF.md) for preparation, acceptance and continuation. This supersedes older project-specific adapter instructions below. Runtime fixes are published in 24012ae and bad74bf; native Hub transfer and direct_action receipts are verified through the external MCP connector. External ownership registries require a trusted compatible adapter, not an automatic product-specific integration.

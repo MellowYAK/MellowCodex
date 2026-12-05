@@ -1,3 +1,14 @@
+## 0.30.0 ? 2026-12-05 (activated release)
+
+- Connected the existing V2 plan store, execution-supervision service and feedback review context.
+- Added structured plan editing and explicit tool-free local semantic drafting and review, shared by GUI and MCP.
+- Added opt-in automatic local evidence annotations, persisted attempt deduplication, bounded inference and stale-review handling.
+- Preserved exact conversation binding, explicit external-feedback authorization, stop/approval boundaries, uncertain-delivery reconciliation and independent evidence-based completion.
+- Added evidence-linked documentation reminders, UI progress display, minimal settings updates and the next-objective workflow.
+- Updated version metadata and source-delivery documentation. No dependency or Guard code changes.
+
+Validation: historical revision 18 recorded 195 focused passing tests; that evidence is not certification of this later candidate. Revisions 19 onward are source implementation without new tests, per the user's instruction. Control-plane update 09a5b5b76a5742bb95c2a88117dcad56 reached ACTIVE_VERIFIED on 2026-12-05; Hub/MCP Gateway returned HTTP 200. External ChatGPT feedback and updates of Guard/dependency environments remain unverified.
+
 ## 0.29.1 — 2026-12-04
 
 Connected registered external ownership adapters through the MCP handoff tools and Hub API. Backend names are validated; unregistered backends are rejected. A focused isolated MCP-to-API test passed (1/1) and verified destination task and file ownership. A real external project adapter must still be registered in the running Hub process before its handoff can be used.
