@@ -2,6 +2,22 @@
 import json,time,uuid
 from urllib.parse import urlsplit
 
+def mcp_conversation_url(conversation_key, explicit_url=None):
+    """Use an actually supplied conversation URL; opaque IDs are not URLs."""
+    candidate = explicit_url
+    if candidate is None:
+        prefix = 'chatgpt:'
+        if conversation_key.startswith(prefix + 'https://'):
+            candidate = conversation_key[len(prefix):]
+        elif conversation_key.startswith('https://chatgpt.com/'):
+            candidate = conversation_key
+    if candidate is None:
+        return None
+    import re
+    if not isinstance(candidate, str) or not re.fullmatch(r'https://chatgpt\.com/c/[A-Za-z0-9_-]{1,128}', candidate):
+        raise ValueError('Supply the exact ChatGPT conversation URL, without query or fragment')
+    return candidate
+
 
 class BridgeTranscript:
     def __init__(self,store):
@@ -46,6 +62,28 @@ class BridgeTranscript:
                 db.execute('INSERT OR REPLACE INTO bridge_chat_links VALUES(?,?)',(chat_id,url))
             db.execute('INSERT OR REPLACE INTO bridge_connection_preferences VALUES(?,?,?)',(chat_id,transport or current['transport'],int(current['favorite'] if favorite is None else favorite)))
         return {**self.connection(chat_id),'applies':'next_connection','connected':False}
+
+    def bind_mcp_url(self, chat_id, url):
+        """Associate once, preserving MCP transport and existing chat identity.
+
+        A URL is a locator, not login, permission to send, or proof of a browser connection.
+        """
+        url = mcp_conversation_url('', url)
+        if url is None:
+            raise ValueError('A real conversation URL is required')
+        with self.store.connect() as db:
+            db.execute('BEGIN IMMEDIATE')
+            if not db.execute('SELECT 1 FROM chats WHERE id=?', (chat_id,)).fetchone():
+                raise KeyError('Chat not found')
+            current = db.execute('SELECT remote_url FROM bridge_chat_links WHERE chat_id=?', (chat_id,)).fetchone()
+            if current and current[0] != url:
+                raise ValueError('Existing conversation URL differs; explicit connection reconfiguration required')
+            other = db.execute('SELECT chat_id FROM bridge_chat_links WHERE remote_url=?', (url,)).fetchone()
+            if other and other[0] != chat_id:
+                raise ValueError('Conversation URL already belongs to another local chat')
+            db.execute('INSERT OR IGNORE INTO bridge_chat_links VALUES(?,?)', (chat_id, url))
+            db.execute("INSERT INTO bridge_connection_preferences(chat_id,transport,favorite) VALUES(?,'mcp',0) ON CONFLICT(chat_id) DO UPDATE SET transport='mcp'", (chat_id,))
+        return self.connection(chat_id)
 
     def favorites(self):
         with self.store.connect() as db:

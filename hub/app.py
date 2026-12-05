@@ -99,6 +99,58 @@ async def lifespan(app):
 
 app=FastAPI(title='Local Agent Hub',version=__version__,lifespan=lifespan,docs_url=None,redoc_url=None)
 
+
+# Durable execution supervision: same state for UI and MCP, opt-in per objective.
+class ExecutionSupervisionStart(BaseModel):
+    plan:dict
+    request_message_id:str
+    idle_seconds:int=Field(default=30,ge=10,le=3600)
+    max_no_progress:int=Field(default=3,ge=1,le=10)
+    max_feedback:int=Field(default=20,ge=1,le=100)
+    automatic_feedback:bool=False
+    remind_index:bool=True
+    remind_checkpoint:bool=True
+
+class ExecutionSupervisionSettings(BaseModel):
+    expected_revision:int=Field(ge=1)
+    enabled:bool|None=None
+    automatic_feedback:bool|None=None
+    idle_seconds:int|None=Field(default=None,ge=10,le=3600)
+    max_no_progress:int|None=Field(default=None,ge=1,le=10)
+    max_feedback:int|None=Field(default=None,ge=1,le=100)
+    remind_index:bool|None=None
+    remind_checkpoint:bool|None=None
+
+def supervision_view(chat_id):
+    from .conversations import Conversations
+    Conversations(store).get(chat_id)
+    service=app.state.bridge.supervisor
+    state=service.read(chat_id)
+    # No browser input, external messages, or task execution from a status read.
+    with store.connect() as db:
+        requests=[dict(r) for r in db.execute("SELECT id,text,created FROM bridge_messages WHERE chat_id=? AND speaker='user' ORDER BY created DESC LIMIT 20",(chat_id,)).fetchall()]
+    plan=service.plan(state).model_dump(mode='json') if state.get('revision') else None
+    return {'state':state,'plan':plan,'requests':requests,
+            'connection':app.state.bridge.transcript.connection(chat_id),
+            'tasks':[{'id':t['id'],'goal':t['goal'],'state':t['state']} for t in service.tasks(chat_id)][-30:]}
+
+@app.get('/api/chats/{chat_id}/supervision')
+async def execution_supervision_status(chat_id:str):
+    return supervision_view(chat_id)
+
+@app.post('/api/chats/{chat_id}/supervision/start')
+async def execution_supervision_start(chat_id:str,body:ExecutionSupervisionStart):
+    # Start registers acceptance criteria; it does not dispatch a task.
+    data=body.model_dump()
+    app.state.bridge.supervisor.start(chat_id,data.pop('plan'),data.pop('request_message_id'),**data)
+    return supervision_view(chat_id)
+
+@app.post('/api/chats/{chat_id}/supervision/settings')
+async def execution_supervision_settings(chat_id:str,body:ExecutionSupervisionSettings):
+    data=body.model_dump(exclude_none=True)
+    app.state.bridge.supervisor.configure(chat_id,data.pop('expected_revision'),**data)
+    return supervision_view(chat_id)
+
 # Owner-approved frozen Safe Mode is managed by an independent offline runtime.
 SAFE_MODE_ROOT = Path('E:/AI/safe-mode')
 
@@ -288,7 +340,7 @@ async def connect_mobile(code:str):
 
 @app.get('/static/{name}')
 async def static_file(name: str):
-    if name not in ('app.js','app.css','context.js','development.js','models.js','richtext.js','continuity.js','shell.js','product.css','delegation.js','owner-permissions.js','action-routes.js','action-routes.css'):
+    if name not in ('app.js','app.css','context.js','development.js','models.js','richtext.js','continuity.js','shell.js','product.css','delegation.js','owner-permissions.js','action-routes.js','action-routes.css','supervision.js'):
         raise HTTPException(404)
     return FileResponse(STATIC/name)
 
@@ -1242,15 +1294,33 @@ class MCPConversationMessage(BaseModel):
     message_id:str
     text:str
     speaker:Literal['user','chatgpt']
+    conversation_url:str|None=None
 
 @app.post('/api/mcp/conversation-message')
 async def mcp_conversation_message(body:MCPConversationMessage):
     if not body.message_id.strip() or not body.text.strip():raise ValueError('Message ID and text are required')
-    chat=conversations().create(body.project_id,title=body.text[:80],conversation_key=body.conversation_key)
+    from .bridge_transcript import mcp_conversation_url
+    url=mcp_conversation_url(body.conversation_key,body.conversation_url)
     transcript=app.state.bridge.transcript
-    transcript.configure(chat['id'],transport='mcp')
+    # Reject a conflicting saved URL before creating a local conversation.
+    if url:
+        linked=transcript.local(url)
+        if linked:
+            with store.connect() as db:
+                binding=db.execute('SELECT chat_id FROM external_chat_bindings WHERE conversation_key=?',(body.conversation_key.strip(),)).fetchone()
+            if not binding or binding[0]!=linked:
+                raise Conflict('Conversation URL is already bound; use the existing conversation key')
+    chat=conversations().create(body.project_id,title=body.text[:80],conversation_key=body.conversation_key)
+    state=app.state.bridge.state
+    if state.get('chat_id')==chat['id'] and (state.get('enabled') or state.get('pending_outbound_text')):
+        if transcript.connection(chat['id'])['transport']!='mcp' or (url and transcript.remote(chat['id'])!=url):
+            raise Conflict('Stop or reconcile the active browser session before changing connection binding')
+    if url:transcript.bind_mcp_url(chat['id'],url)
+    else:transcript.configure(chat['id'],transport='mcp')
     transcript.append(chat['id'],body.speaker,'user_to_chatgpt' if body.speaker=='user' else 'chatgpt_to_agent',body.text,key='mcp-message:'+body.message_id)
-    return {'chat_id':chat['id'],'recorded':True,'continue_in_this_chat':True}
+    return {'chat_id':chat['id'],'recorded':True,'continue_in_this_chat':True,
+            'conversation_url':transcript.remote(chat['id']),
+            'feedback_connection':'url_saved_not_connected' if transcript.remote(chat['id']) else 'url_required'}
 
 @app.post('/api/chats/{chat_id}/mcp-observation')
 async def mcp_observation(chat_id:str,body:MCPObservation):

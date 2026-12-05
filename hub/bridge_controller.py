@@ -40,6 +40,10 @@ class BridgeController:
         self.stable=None
         from .bridge_transcript import BridgeTranscript
         self.transcript=BridgeTranscript(engine.store)
+        from .agent_runtime_v2.supervisor_service import Supervisor
+        self.supervisor=Supervisor(engine.store)
+        self._supervisor_poll_at=0.0
+        self._supervisor_open_attempts={}
         self.bridge.auto_active=lambda:self.state.get('enabled',False) and not (self.state.get('continuous') and self.state.get('phase') in ('listening','waiting_task'))
         self.bridge.on_consultation=self.record_consultation
         self.bridge.on_outbound=self.record_outbound
@@ -59,6 +63,7 @@ class BridgeController:
         temporary=self.path.with_suffix('.tmp');temporary.write_text(json.dumps(self.state,ensure_ascii=False),encoding='utf-8');temporary.replace(self.path)
         if hasattr(self,'transcript'):self.transcript.save_session(self.state)
     def stop(self):
+        self.supervisor.stop_all()
         if self.state.get('phase')!='stopped':self.state['resume_phase']=self.state.get('phase','listening')
         self.state['enabled']=False;self.state['phase']='stopped';self.save()
     def record_send_failure(self,exc):
@@ -105,6 +110,9 @@ class BridgeController:
 
     async def reconcile_submission(self):
         """Recognize receipts; finish only preparation with no prior submit attempt."""
+        # The separate supervisor owns its reservation and receipt. PLAY
+        # recovery must never submit or replay its draft after a stop or timeout.
+        if self.state.get('supervisor_feedback'):return False
         if not self.state.get('continuous'):return False
         # A timeout or temporarily missing submit button can leave a draft
         # that the human subsequently sends. Recovery depends on a new exact
@@ -150,7 +158,7 @@ class BridgeController:
             row=db.execute('SELECT chat_id FROM chat_tasks WHERE task_id=?',(task['id'],)).fetchone()
         if row:await self.select_context(row[0])
 
-    async def select_context(self,chat_id=None,project_id=None):
+    async def select_context(self,chat_id=None,project_id=None,*,feedback_only=False):
         conversations=Conversations(self.engine.store)
         explicit=bool(chat_id)
         if not chat_id:
@@ -160,8 +168,11 @@ class BridgeController:
             chat_id=conversations.create(project_id or projects[0]['id'],'ChatGPT · התכתבות')['id']
         chat=conversations.get(chat_id)
         if self.transcript.connection(chat_id)['transport']=='mcp':
-            raise ValueError('This conversation uses MCP; use its chat_id through MCP or explicitly select PLAY before opening a browser connection')
-        if self.state.get('chat_id')==chat_id:return chat
+            if not feedback_only:
+                raise ValueError('This conversation uses MCP; use its chat_id through MCP or explicitly select PLAY before opening a browser connection')
+            if not self.transcript.remote(chat_id) or self.state.get('enabled') or self.state.get('pending_outbound_text'):
+                raise ValueError('Feedback requires a saved URL and an idle, reconciled browser')
+        if self.state.get('chat_id')==chat_id and (not feedback_only or getattr(self.bridge,'bound_url',None)==self.transcript.remote(chat_id)):return chat
         if self.state.get('pending_outbound_text'):
             raise ValueError('Reconcile the pending message in its original conversation before switching conversations')
         if not explicit and getattr(self.bridge,'bound_url',None):
@@ -172,6 +183,8 @@ class BridgeController:
         if self.state.get('enabled') and self.state.get('phase') not in ('listening','reconnect_required','stopped'):
             raise ValueError('Finish or stop the current handoff before switching conversations')
         remote=self.transcript.remote(chat_id)
+        if feedback_only and (self.transcript.session(chat_id) or {}).get('pending_outbound_text'):
+            raise ValueError('Reconcile the saved target conversation before feedback')
         self.save()
         was_enabled=self.state.get('enabled',False)
         await self.bridge.open_conversation(remote)
@@ -583,6 +596,67 @@ class BridgeController:
             self.state['status_delivery_error']=type(exc).__name__+': '+str(exc)
             self.transcript.append(self.state.get('chat_id'),'local_agent','agent_status','לא ניתן לשלוח עדכון ל־ChatGPT: '+self.state['status_delivery_error'],'status-send:'+key,status='failed')
             self.save()
+    async def supervisor_tick(self):
+        """One optional feedback poll, on the existing browser lane."""
+        if time.monotonic()-self._supervisor_poll_at<5:return
+        self._supervisor_poll_at=time.monotonic()
+        for chat_id in self.supervisor.active():
+            state=self.supervisor.evaluate(chat_id)
+            if not state.get('enabled') or not state.get('automatic_feedback'):continue
+            if state.get('reason') in ('task_requires_attention','unreconciled_action','active_execution'):continue
+            if state.get('pending_feedback') or self.state.get('pending_outbound_text'):continue
+            if self.state.get('enabled') or self.engine.lock.locked():continue
+            if any(not job.done() for job in self.engine.jobs.values()):continue
+            url=self.transcript.remote(chat_id)
+            if not url or state.get('feedback_url')!=url:continue
+            try:
+                async with self.engine.lock:
+                    if self.state.get('enabled') or self.state.get('pending_outbound_text'):continue
+                    if any(not job.done() for job in self.engine.jobs.values()):continue
+                    latest=self.supervisor.read(chat_id)
+                    if not latest.get('enabled') or not latest.get('automatic_feedback') or latest.get('feedback_url')!=url:continue
+                    if self.state.get('chat_id')!=chat_id or getattr(self.bridge,'bound_url',None)!=url:
+                        count,last=self._supervisor_open_attempts.get(chat_id,(0,0))
+                        if count>=2 or time.monotonic()-last<30:continue
+                        self._supervisor_open_attempts[chat_id]=(count+1,time.monotonic())
+                        await self.select_context(chat_id,feedback_only=True)
+                    current=await self.bridge.read()
+                    if current.get('url')!=url or self.transcript.local(url)!=chat_id:
+                        continue
+                    self._supervisor_open_attempts.pop(chat_id,None)
+                    current['bound_verified']=True
+                    state=self.supervisor.evaluate(chat_id,current)
+                    if not state.get('recommend_send'):continue
+                    reply=current['replies'][-1]
+                    user=current['user_messages'][-1]
+                    reserved=self.supervisor.reserve_feedback(state,reply['id'])
+                    def still_authorized():
+                        s=self.supervisor.read(chat_id)
+                        return bool(s.get('enabled') and s.get('automatic_feedback')
+                            and s.get('feedback_url')==url
+                            and s.get('pending_feedback')==reserved['pending_feedback']
+                            and self.state.get('chat_id')==chat_id and self.transcript.remote(chat_id)==url
+                            and not self.state.get('enabled')
+                            and not any(not job.done() for job in self.engine.jobs.values()))
+                    self.state['supervisor_feedback']=True
+                    self.save()
+                    try:
+                        receipt=await self.bridge.send(reserved['pending_feedback']['message'],
+                            expected_turn=(url,user['id'],reply['id']),authorize=still_authorized)
+                    except Exception as exc:
+                        self.supervisor.delivery(chat_id,error=exc)
+                        self.record_send_failure(exc)
+                    else:
+                        delivered=self.supervisor.delivery(chat_id,receipt=receipt)
+                        if not delivered.get('pending_feedback'):
+                            self.state.pop('supervisor_feedback',None)
+                            self.save()
+            except (OSError,RuntimeError,ValueError,KeyError,Conflict) as exc:
+                state=self.supervisor.read(chat_id)
+                if state.get('enabled') and not state.get('pending_feedback'):
+                    self.supervisor._save(state,state='attention',reason='feedback_connection_attention',last_error=str(exc)[:300])
+            return
+
     async def watch(self):
         while True:
             await asyncio.sleep(.5 if self.state.get('enabled') else 2)
@@ -594,6 +668,13 @@ class BridgeController:
                 idle=self.state.get('phase') in ('listening','waiting_reply')
                 async with asyncio.timeout(15 if idle else 180):
                     await self.tick()
+                try:
+                    async with asyncio.timeout(60):
+                        await self.supervisor_tick()
+                except asyncio.CancelledError:raise
+                except Exception as exc:
+                    # Do not alter PLAY connection state on supervisor failure.
+                    self._supervisor_error=type(exc).__name__+': '+str(exc)[:300]
             except asyncio.CancelledError:raise
             except Exception as exc:
                 if self.state.get('continuous') and self.state['phase'] in ('listening','waiting_reply','waiting_task','sending_feedback'):
