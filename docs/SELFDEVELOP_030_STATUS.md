@@ -68,3 +68,68 @@ Next work: prepare and atomically adopt a separate dependency environment, inclu
 - ראיות קריאה בלבד: PID 15884 מאזין ב־127.0.0.1:8898 ונוצר ב־22:05:11; תהליך האב 14516 רשום ב־`C:\ProgramData\MellowGuard\state\process.json` כגרסת Guard `0.1.1-b7d9e86eed069841`. קריאת CIM רגילה אינה חושפת executable/command line של התהליכים האלה; `inventory()` מסתמך על נתונים אלה ולכן אינו יכול לאשר בעלות. Hub אינו רץ לפי פלט המשתמש; MCP Gateway PID 1736 רץ. אין אישור שה־Guard המשויך ל־PID המאזין ניתן לעצירה מהחשבון הנוכחי.
 - החלטה: אין לאמץ PID לפי פורט או receipt בלבד, אין להרוג תהליך, אין לשנות הרשאות או רשומות בעלות. מסלול השחזור הרשמי של `stop.ps1` עבור התקנה elevated legacy מציין אתחול Windows מתפריט Start ולאחריו Start רגיל ללא Run as administrator. פעולה זו דורשת את המשתמש ואינה בוצעה כאן.
 - פעולה הבאה: אחרי אתחול Windows על ידי המשתמש, לבדוק שה־PID הישן אינו מאזין, להפעיל MellowCodex Start כמשתמש רגיל, ולאמת ownership ו־health. לאחר שחרור החסם יש להשלים מסלול בעלים מורשה לשינוי `hub_python` ולהמשיך בפריסת התשתית.
+
+## CONTINUE checkpoint — revision 7
+
+- עדכון אחרון: 2026-12-05, Asia/Jerusalem. לאחר אתחול Windows, בדיקת בעלות ממוקדת `hub.service_health --preflight Start all false` החזירה `accepted: true`; פורטים 8876, 8897, 8898, 8896 מאזינים. חסם Revision 6 הוסר, אך אין בכך אישור MCP חיצוני או פריסה של מקור Git החדש.
+- שלב פעיל: IN_PROGRESS — מסלול בעלים להחלפת `hub_python` ושחזורו. גרסת Guard הפעילה `0.1.1-b7d9e86eed069841`; config נוכחי מצביע ל־`E:\AI\tools\hub-venv\Scripts\python.exe`.
+- פעולה נוכחית: חיבור בעלים לתהליך החלפת הסביבה במנגנון העדכון הקיים, ללא שינוי MellowYak או מנגנון המשוב.
+- פעולה הבאה: לממש מסלול בעלים עם גיבוי, אימות release ו־rollback; לבצע בדיקה ממוקדת רק למסלול החדש, לפרוס ולאמת.
+
+## CONTINUE checkpoint — revision 8
+
+- עדכון אחרון: 2026-12-05, Asia/Jerusalem. IN_PROGRESS — קובץ `guard_runtime/scripts/switch-hub-python.ps1` מוסיף מעבר בעלים מפורש (UAC) לסביבת עדכון מאומתת עם נעילת handover, גיבוי אטומי של current.json, יומן ושחזור. `hub/guardian/control_plane.py` דורש יומן SELECTED לפני activation.
+- אימות ממוקד אחרי שינוי הקוד: PowerShell parser ללא שגיאות, 12/12 בדיקות control-plane עברו. `install.ps1 -DryRun` על תצורת Guard הפעילה הצליח והפיק release חדש `0.1.1-e5a557e3d11385e8` עם 24 קבצים. עדיין לא הותקן, הופעל או אומת בשירות חי.
+- קבצים ששונו: שני קובצי הקוד הנזכרים וקובץ מצב זה. פעולה הבאה: להכין את release Guard דרך המתקין המורשה, לבצע handover בעלים לאחר DryRun, ואז לפרוס עדכון Hub/SelfDevelop ולקיים אימות קבלה.
+
+## CONTINUE checkpoint — revision 9
+
+- עדכון אחרון: 2026-12-05, Asia/Jerusalem. Guard release `0.1.1-9fdc529e8030db59` הוכן באמצעות `scripts/install.ps1` ב־Windows PowerShell 5.1; 39 תלויות הותקנו בסביבה הנפרדת של release. התצורה הפעילה והשירותים לא השתנו. ניסיון ראשון ב־PowerShell 7 נכשל ב־GetAccessControl לפני יצירת release, ולכן הורץ המסלול המתועד ב־5.1.
+- שלב פעיל: IN_PROGRESS — DryRun של handover בעלים ואחריו הפעלה מורשית. קובץ העזר הזמני `E:\AI\cache\install-guard-current.ps1` קורא תצורה קיימת ללא סודות קשיחים.
+- פעולה הבאה: לאשר UAC לבדיקת handover; אם תקינה לבצע handover ולוודא שירותי Guard לפני פריסת Hub.
+
+## CONTINUE checkpoint — revision 10
+
+- עדכון אחרון: 2026-12-05, Asia/Jerusalem. ה־handover של Guard release `0.1.1-9fdc529e8030db59` נכשל לפני החלפת current.json; הגרסה הפעילה נשארה `0.1.1-b7d9e86eed069841` והיומן נרשם RECOVERY_REQUIRED. אין להציג את גרסת הביניים כפעילה.
+- אבחון ממוקד: קריאת `mellow_guard.relay status` מתוך תיקיית release הישנה החזירה JSON תקין; קריאת `stop` מתוך אותה תיקייה החזירה `state=stopped, owned=false`, exit 0. הכשל בסקריפט הישן נגרם מכך שהוא הפעיל `python -m mellow_guard.relay` מתוך תיקיית עבודה אחרת ולכן לא קיבל פלט JSON. חזרה על handover אחרי עצירה מאומתת עדיין נכשלה, ולפיכך לא נוסתה שוב ללא תיקון קוד.
+- שינוי קוד: `guard_runtime/scripts/start.ps1`, `stop.ps1`, `handover.ps1` מעבירים את פעולות ה־relay לתיקיית גרסת Guard המתאימה ומשיבים את תיקיית העבודה לאחר מכן. ארבעת קובצי PowerShell הרלוונטיים עברו בדיקת parser ללא שגיאות.
+- פעולה שבוצעה: המתקין הרשמי הכין release מתוקן `0.1.1-b8c6e2bf5a9716f5` עם 24 קבצים וסביבת תלויות נפרדת. אין שינוי ב־current.json או בשירות הפעיל בשלב זה. release `0.1.1-9fdc529e8030db59` נשאר מוכן בלבד.
+- פעולה נוכחית: DryRun ו־handover בעלים עבור release המתוקן, עם אימות receipt, פורטים ו־relay. פעולה הבאה לאחר הצלחה: פריסת מקור Hub/SelfDevelop, בדיקת קבלה ממוקדת ו־HANDOFF.
+
+## CONTINUE checkpoint — revision 11
+
+- עדכון אחרון: 2026-12-05, Asia/Jerusalem. Guard handover בעלים עבור `0.1.1-b8c6e2bf5a9716f5` הסתיים `ACTIVE_VERIFIED` לפי יומן `handover-f9e15a7ead3740578cdaa554b4126242.json`; current.json מצביע לגרסה החדשה. רשומות Guard ו־gateway נושאות את אותה גרסה ופורטים 8898/8896 מאזינים. זו ראיית הפעלה מקומית; MCP חיצוני טרם אומת.
+- תיקון סיבת הכשל: script של relay מופעל מתוך תיקיית release המתאימה. קובצי מקור ששונו: `guard_runtime/scripts/start.ps1`, `stop.ps1`, `handover.ps1`; מסלול שינוי `hub_python` נמצא ב־`switch-hub-python.ps1` ונכלל בגרסה הפעילה.
+- שלב Guard: DEPLOYED. שלב Hub/SelfDevelop: IN_PROGRESS. הפעולה הבאה: להכין ולפרוס שינויי Hub דרך control-plane updater, לאמת בריאות ושחזור, ואז לפרסם Git ולהכין HANDOFF.
+
+## CONTINUE checkpoint — revision 12
+
+- עדכון אחרון: 2026-12-05, Asia/Jerusalem. Hub control-plane update `ccd08b8283be4a45914f4bba3483b82b` הגיע `ACTIVE_VERIFIED`; SHA256 של `hub/guardian/control_plane.py` בהתקנה החיה שווה למקור worktree. קריאת MCP אמיתית של MellowCodex מסוג challenge ואחריה ack החזירה `verified=true`.
+- ממצא קבלה: handover של Guard מתוך UAC הפעיל את Guard מוגבה; בדיקת preflight רגילה דחתה בעלות על מאזין 8898. באמצעות הסקריפט הרשמי החדש בוצעו DryRun, עצירה בעלות מאומתת תחת UAC והפעלה רגילה של אותה גרסה. `start.ps1` החזיר Guard pid 3132, gateway pid 17056 ו־relay חתום בבעלות pid 10196. לאחר מכן `hub.service_health --preflight Start all false` החזיר `accepted=true`; receipts מצביעים לגרסה `0.1.1-b8c6e2bf5a9716f5`.
+- מצב: Guard DEPLOYED, Hub control-plane DEPLOYED, חיבור MCP של MellowCodex VERIFIED. מעבר סביבת תלויות אמיתית, שחזור בעלים אוטומטי, וחיבור MCP חיצוני של Guard עדיין PENDING. אין DONE למשימת התשתית הכוללת.
+- פעולה נוכחית: תיקון מסלול handover כך שלא ישאיר שירותים מוגבהים אחרי UAC, ואז פרסום source ו־HANDOFF עם מגבלות מדויקות.
+
+## CONTINUE checkpoint — revision 13
+
+- עדכון אחרון: 2026-12-05, Asia/Jerusalem. שינוי משמעותי ב־`guard_runtime/scripts/handover.ps1`: הוספו שלבי `-DeferStart`, `-Finalize`, `-RollbackPending` כדי שהחלפת גרסת Guard המורשית תעצור ותבחר גרסה תחת UAC, אך הפעלת השירותים תבוצע אחר כך כמשתמש רגיל; יומן מעבר נפרד מאפשר השלמה או שחזור של הבחירה.
+- הסיבה: handover חד־שלבי מתוך UAC הפעיל Guard מוגבה וגרם לכשל בדיקת בעלות של MellowCodex. שחזור השירות הנוכחי כבר בוצע עם stop מאומת תחת UAC ו־start רגיל; preflight חזר accepted=true.
+- אימות לשינוי האחרון: PowerShell parser ללא שגיאות. בדיקת מסלול deferred והפעלה של release נוסף עדיין PENDING. אין להציג את התיקון האחרון כפרוס או VERIFIED.
+- הפעולה הבאה: בדיקה ממוקדת ל־deferred path, התקנת release הכולל אותו, מעבר בעלים דרך שלושה שלבים ואימות קבלה. לאחר מכן Git ו־HANDOFF.
+
+## CONTINUE checkpoint — revision 14
+
+- עדכון אחרון: 2026-12-05, Asia/Jerusalem. מסלול Guard מדורג אומת חי: release `0.1.1-9d12bd446a922fd3` הוכן, `handover.ps1 -DeferStart -DryRun` עבר, `-DeferStart` תחת UAC בחר את הגרסה ועצר את הקודמת, `start.ps1` כמשתמש רגיל החזיר Guard pid 16380, gateway pid 12624 ו־relay-owned pid 21512, ו־`-Finalize` תחת UAC החזיר הצלחה. בדיקת `hub.service_health --preflight Start all false` חזרה `accepted=true` לאחר המעבר. זה מאמת שהמסלול כבר לא משאיר Guard מוגבה שאינו ניתן לאימות.
+- גרסת Guard הפעילה: `0.1.1-9d12bd446a922fd3`. Hub control-plane update `ccd08b8283be4a45914f4bba3483b82b` נשאר ACTIVE_VERIFIED; MCP MellowCodex challenge/ack VERIFIED.
+- שלב נוכחי: פרסום ותיעוד IN_PROGRESS; מעבר סביבת תלות אמיתית ושחזור כשל חי PENDING. אין DONE לתשתית המלאה.
+- פעולה הבאה: לעדכן README/CHANGELOG/VALIDATION לפי הראיות, לבצע Commit+Push ולמסור HANDOFF מדויק ל־ChatGPT עם השלבים שנותרו.
+
+## CONTINUE checkpoint — revision 15 / HANDOFF to ChatGPT
+
+- עדכון אחרון: 2026-12-05, Asia/Jerusalem. Worktree `E:\AI\worktrees\execution-supervisor-030`, branch `main`; source commit לפני פרסום סופי: `ec73ad5`. לאחר פרסום יש לרשום commit חדש. Candidate SelfDevelop הישן `9c082a1d603b4f9cadc5daf56059e9c4` revision 1 והוכחת 210/210 נשמרים; אין פתיחה מחדש של מנגנון המשוב.
+- יעד מקורי: תשתית עדכון עצמי כללית ל־Hub/MCP/SelfDevelop/Guard/Supervisor, סביבה נפרדת לתלויות, בעלות והרשאות, התקנה ושחזור, כדי ש־ChatGPT יוכל להמשיך דרך MCP ללא Codex.
+- שלבים: חוזה קוד/קבצים/גרסה IMPLEMENTED; הכנת venv לשינוי תלויות IMPLEMENTED בבדיקה מדומה בלבד; מסלול בעלים `hub_python` IMPLEMENTED ו־DEPLOYED בתוך Guard release הפעיל אך לא נוסה על החלפת venv אמיתית; עדכון עצמי של Hub DEPLOYED (`ccd08b8283be4a45914f4bba3483b82b` ACTIVE_VERIFIED); מעבר גרסת Guard מדורג DEPLOYED ו־VERIFIED (`0.1.1-9d12bd446a922fd3`); שחזור deferred ו־dependency swap חי PENDING. אין סימון DONE למטרה הכוללת.
+- קוד שהשתנה: `hub/guardian/control_plane.py`; `guard_runtime/scripts/switch-hub-python.ps1`, `start.ps1`, `stop.ps1`, `handover.ps1`; `README.md`, `CHANGELOG.md`, `VALIDATION.md`, וקובץ זה. לא שונה MellowYak.
+- בדיקות קבלה: 12/12 control-plane ממוקדות; PowerShell parser תקין; Guard installer/owner DryRun; handover מדורג חי; service_health preflight accepted; Guard authenticated local MCP state=verified; MellowCodex external MCP challenge/ack verified. אין ראיה ל־MellowGuard external connector, מעבר תלות אמיתי או rollback חי.
+- תהליך המשך באמצעות MCP: 1) לקרוא קובץ זה ואת `AGENTS.md` בלי ליצור משימה חדשה; 2) אם יידרש שינוי תלויות אמיתי, להכין Candidate מאומת עם lockfile, להריץ `control_plane.stage`, לבצע owner UAC `switch-hub-python.ps1 -UpdateId <id> -DryRun` ואז בחירה בפועל, ולהפעיל/לשחזר שירותי Guard דרך הסקריפטים הרשמיים כמשתמש רגיל; 3) להריץ את supervisor המנותק של אותו update בלבד; 4) לבדוק בריאות ו־MCP; 5) במקרה כשל להחזיר `hub_python` באמצעות `-Rollback`, להריץ `activate(...,recover=True)` לאחר שהתצורה חזרה, ולאמת את גרסת המקור והשירותים. אין לחזור על פעולה עם תוצאה לא ידועה בלי קריאת היומן.
+- התאוששות Guard: `handover.ps1 -DeferStart` תחת אישור UAC, `start.ps1` כמשתמש רגיל, `handover.ps1 -Finalize` תחת UAC; אם start נכשל, `-RollbackPending` משיב את המצביע הקודם ואז יש להפעיל את הגרסה הישנה כמשתמש רגיל. מסלול rollback זה עדיין לא אומת חי.
+- חסם שנותר: אין עדות לפריסה חיה של סביבת תלות חדשה ול־rollback שלה. זהו תנאי הקבלה היחיד שנותר לפני טענה לעצמאות מלאה. המשך העבודה יכול להתבצע דרך MCP הפעיל; אין צורך להחזיר את OpenAI Codex אלא אם מסלול הבעלים/ה־MCP נכשל בפועל.

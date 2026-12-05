@@ -109,7 +109,7 @@ def stage(root,live,source,files,evidence,ports=(8876,8897)):
     if needs_environment:
         environment=prepare_environment(root,job,safe(source,'requirements.lock.txt').read_bytes())
     (job/'supervisor.py').write_bytes(Path(__file__).read_bytes())
-    manifest={'id':identifier,'live':str(live),'root':str(root),'kinds':kinds,'python':sys.executable,'runtime_python':str(Path(getattr(sys,'_base_executable',sys.executable)).resolve()),
+    manifest={'id':identifier,'live':str(live),'root':str(root),'kinds':kinds,'verified_candidate':True,'python':sys.executable,'runtime_python':str(Path(getattr(sys,'_base_executable',sys.executable)).resolve()),
               'ports':list(ports),'changes':changes,'environment':environment,'supervisor_sha256':sha((job/'supervisor.py').read_bytes())}
     atomic(job/'manifest.json',manifest)
     atomic(job/'status.json',{'state':'PREPARED','id':identifier})
@@ -138,6 +138,11 @@ def owner_environment_selected(manifest):
     home=Path(os.environ.get('MELLOW_GUARD_HOME',str(Path(os.environ.get('PROGRAMDATA','C:/ProgramData'))/'MellowGuard')))
     config=home/'current.json'
     if not config.is_file():return False
+    journal=home/'history'/('hub-python-'+manifest['id']+'.json')
+    if not journal.is_file():return False
+    transition=json.loads(journal.read_text(encoding='utf-8'))
+    if transition.get('state')!='SELECTED' or transition.get('prepared_python')!=environment['python']:
+        return False
     selected=json.loads(config.read_text(encoding='utf-8')).get('hub_python')
     return bool(selected) and Path(selected).resolve()==Path(environment['python']).resolve()
 

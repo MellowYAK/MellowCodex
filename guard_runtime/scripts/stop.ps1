@@ -30,14 +30,18 @@ if($cfg.relay_enabled -eq $true){
     Set-GuardRepairEnvironment -Config $cfg
     Set-GuardRelayEnvironment -Config $cfg
     $python=Join-Path $release.path 'venv\Scripts\python.exe'
-    $relayOutput=@(& $python '-m' 'mellow_guard.relay' 'stop')
+    Push-Location $release.path
+    try {$relayOutput=@(& $python '-m' 'mellow_guard.relay' 'stop')}
+    finally {Pop-Location}
     $relayExit=$LASTEXITCODE
     try{$relayResult=($relayOutput -join [Environment]::NewLine)|ConvertFrom-Json -ErrorAction Stop}
     catch{throw 'Relay stop returned invalid JSON; preserving all process ownership records'}
     if(-not $relayResult -or -not $relayResult.PSObject.Properties['state']){
         # The relay may have stopped successfully before its reply was lost.
         # An independent status read is required before accepting that result.
-        $statusOutput=@(& $python '-m' 'mellow_guard.relay' 'status')
+        Push-Location $release.path
+        try {$statusOutput=@(& $python '-m' 'mellow_guard.relay' 'status')}
+        finally {Pop-Location}
         $statusExit=$LASTEXITCODE
         try{$statusResult=($statusOutput -join [Environment]::NewLine)|ConvertFrom-Json -ErrorAction Stop}
         catch{throw 'Relay stop reply missing and status unreadable; preserve ownership records'}
