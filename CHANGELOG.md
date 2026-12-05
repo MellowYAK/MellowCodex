@@ -37,6 +37,8 @@ The installed Hub package interpreter reported version 0.28.0. This Git publicat
 
 ## Unreleased — owned service lifecycle repair — 2026-11-26
 
+- Supervisor V2 development: extract tool-free local semantic review into a common advisory provider contract; add deterministic basic provider and fail-closed selection. Only local semantic review is integrated so far; no external provider connection, user-facing settings or activation yet.
+
 Hub/Gateway explicit lifecycle operations manage the Guard-owned pair. Restart drains Hub through its authenticated graceful shutdown before transport stops, preserves process ownership checks, starts the pair only through Guard, verifies both new PIDs and supervisor health. Explicit MCP Restart drains the pair; MCP Stop retains its prior Hub-preserving contract. Explicit Start/Restart bypass periodic recovery cooldown, not ownership verification. 43 isolated focused tests passed; live restart pending.
 
 ## 0.27.0 - Verified running source snapshot (2026-11-14)

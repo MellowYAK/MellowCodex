@@ -5,8 +5,6 @@ import asyncio
 import hashlib
 import json
 import time
-from typing import Literal
-from pydantic import BaseModel, ConfigDict, Field
 
 from .feedback import sanitize
 from .supervisor_service import utc
@@ -15,13 +13,7 @@ from ..store import Conflict
 from ..task_lifecycle import bound
 
 
-class ReviewDraft(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    classification: Literal["incomplete","repeated_reads","scope_review","documentation_pending","blocked","uncertain"]
-    explanation: str = Field(min_length=1,max_length=1600)
-    next_step_id: str = Field(default="",max_length=96)
-    evidence_action_ids: list[str] = Field(default_factory=list,max_length=12)
-
+from .supervisor_providers import ReviewDraft, create_provider
 
 def basis(service, chat_id):
     state=service.read(chat_id)
@@ -96,18 +88,9 @@ async def review_plan(engine,service,chat_id,expected_revision):
             return {"current":True,"review":{"classification":"blocked","explanation":"Recorded work, approval or an unresolved effect requires attention. No additional action proposed.","next_step_id":"","evidence_action_ids":[],"basis":digest},"advisory_only":True}
         # Supply observed facts and the source-bound assistant excerpt when
         # available. The response is an annotation, not a command or permission.
-        messages=[{"role":"system","content":"Review the selected objective and the bounded recorded evidence only. "
-                   "Classify incomplete work, repeated reads, possible scope mismatch, missing documentation, blocker or uncertainty. "
-                   "Do not authorize, execute, resume, or retry anything. Never override a refusal, approval requirement or stop. "
-                   "Do not claim completion; the independent verifier decides that. "
-                   "Use only action IDs and ready step IDs provided. Leave next_step_id empty for a blocker or uncertainty. "
-                   "Return only the requested review schema; no commands."},
-                  {"role":"user","content":json.dumps(sanitize(context),ensure_ascii=False)}]
-        msg,metrics=await engine.chat(messages,[],think=False,response_tokens=1024,
-                                     output_schema=ReviewDraft.model_json_schema(),task_id=None)
-        if msg.get("tool_calls"):
-            raise ValueError("Semantic review must be tool-free")
-        result=ReviewDraft.model_validate_json(msg.get("content","")).model_dump(mode="json")
+        provider = create_provider("local", engine=engine)
+        provider_review = await provider.review(context)
+        result = provider_review.draft.model_dump(mode="json")
         latest,_,_,latest_digest=basis(service,chat_id)
         if latest_digest!=digest or not latest.get("enabled") or any(not job.done() for job in engine.jobs.values()):
             raise Conflict("Evidence or execution boundary changed while reviewing; stale result discarded")
@@ -117,7 +100,7 @@ async def review_plan(engine,service,chat_id,expected_revision):
         result["evidence_action_ids"]=[i for i in result["evidence_action_ids"] if i in known]
         if ordinary_reply or result["classification"] in ("blocked","uncertain") or result["next_step_id"] not in ready:
             result["next_step_id"]=""
-        result={**sanitize(result),"basis":digest,"model":metrics.get("model"),"recorded_at":time.time(),
+        result={**sanitize(result),"basis":digest,"model":provider_review.model,"recorded_at":time.time(),
                 "advisory_only":True}
         # CAS the same supervisor record; do not touch feedback budgets,
         # completion, enablement, permissions, transport, or dispatch state.

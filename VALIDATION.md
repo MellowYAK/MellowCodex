@@ -1,3 +1,7 @@
+## 2026-12-06 - Supervisor V2 provider contract (development)
+
+Focused Python assertion check using the existing hub Python environment and actual feature worktree: local adapter with a tool-free engine fixture preserved the review schema and returned model metadata; deterministic advisory provider required no inference; unconfigured local and unsupported provider selections raised ValueError. Exit 0, output: provider_contract: local, advisory; invalid_selection: rejected. This is a contract fixture, not real external-provider or deployed V2 acceptance. The existing installed V1 supervisor independently observed the recorded approved criterion and recognized the first development milestone. No dependencies or deployment changes.
+
 ## 2026-12-05 - 0.31.0 source release
 
 The 0.30.0 feedback and infrastructure evidence below is historical and is not a new test run. A current authenticated MellowCodex health call completed successfully: Hub, MCP gateway, Guard API, Guard gateway and OwnerBroker reported operational; both external connector round trips were reported verified by the shared health backend. Overall local status remained unverified because the installed relay status returned JSONDecodeError. Guard supervisor ownership is distinct from observed service health (supervisor_healthy=false, observed_healthy=true). No service restart, live dependency swap or rollback test was performed for the metadata release. Only synchronized metadata and documentation are changed.
