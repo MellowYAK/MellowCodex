@@ -1,3 +1,7 @@
+## 2026-12-06 - Supervisor V2 review context (development)
+
+Focused Python assertions exercised the actual review-context constructor with an isolated plan fixture: plan criterion pending state and objective identity, evidence basis and schema version, known secret redaction, default exclusion of reply excerpt and raw top-level tool output, stale basis and modified snapshot rejection. Exit 0; exact output: review_context: provenance, redaction, stale_rejection. This is a focused fixture, not a guarantee of comprehensive redaction or live external review acceptance. No information was sent externally.
+
 ## 2026-12-06 - Supervisor V2 provider contract (development)
 
 Focused Python assertion check using the existing hub Python environment and actual feature worktree: local adapter with a tool-free engine fixture preserved the review schema and returned model metadata; deterministic advisory provider required no inference; unconfigured local and unsupported provider selections raised ValueError. Exit 0, output: provider_contract: local, advisory; invalid_selection: rejected. This is a contract fixture, not real external-provider or deployed V2 acceptance. The existing installed V1 supervisor independently observed the recorded approved criterion and recognized the first development milestone. No dependencies or deployment changes.

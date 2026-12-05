@@ -5,6 +5,7 @@ The supervisor service retains scheduling, stale-result and CAS gates.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 from dataclasses import dataclass
 from typing import Mapping, Protocol, Literal
@@ -78,6 +79,60 @@ class BasicReviewProvider:
             classification=classification, explanation=explanation[:1600],
         ))
 
+
+# Only the existing supervisor evidence summary is accepted. Raw tool results,
+# command arguments, cookies and complete transcripts are never added here.
+_CONTEXT_FIELDS = (
+    "objective_identity", "original_goal", "original_constraints",
+    "plan_summary", "verified_steps", "missing_criteria",
+    "verified_evidence", "ready_steps", "remaining_acceptance", "recent_actions",
+    "recent_task_goals", "advisory", "continuity_due", "continuity_reminders",
+    "scope_review_candidates", "repeated_read_evidence", "review_instruction",
+)
+
+
+def _context_digest(value: Mapping) -> str:
+    return hashlib.sha256(json.dumps(
+        value, sort_keys=True, ensure_ascii=False, separators=(",", ":"),
+        allow_nan=False,
+    ).encode("utf-8")).hexdigest()
+
+
+def prepare_review_context(context: Mapping, basis: str, *,
+                           include_reply_excerpt: bool = False) -> dict:
+    """Create a bounded versioned snapshot; this is not permission to export it.
+
+    The existing sanitizer reduces accidental disclosure, not a guarantee that
+    arbitrary private text is safe to send. External review must additionally
+    require explicit data-sharing approval and preview.
+    """
+    if not isinstance(basis, str) or len(basis) != 64 or any(c not in "0123456789abcdef" for c in basis):
+        raise ValueError("Missing or invalid review evidence basis")
+    data = {key: context[key] for key in _CONTEXT_FIELDS if key in context}
+    reply = context.get("reply_review")
+    if isinstance(reply, Mapping):
+        allowed = ("classification", "reply_id", "source", "historical")
+        clean_reply = {key: reply[key] for key in allowed if key in reply}
+        if include_reply_excerpt and "excerpt" in reply:
+            clean_reply["excerpt"] = reply["excerpt"]
+        clean_reply["automatic_send_eligible"] = False
+        data["reply_review"] = clean_reply
+    result = sanitize(data)
+    result["context_schema_version"] = 2
+    result["evidence_basis"] = basis
+    result["context_digest"] = _context_digest(result)
+    return result
+
+
+def current_review_context(context: Mapping, evidence_basis: str) -> bool:
+    """Reject stale or modified snapshots rather than treating advice as proof."""
+    if context.get("context_schema_version") != 2 or context.get("evidence_basis") != evidence_basis:
+        return False
+    body = {key: value for key, value in context.items() if key != "context_digest"}
+    try:
+        return context.get("context_digest") == _context_digest(body)
+    except (TypeError, ValueError):
+        return False
 
 def create_provider(kind: str, *, engine=None) -> SupervisorProvider:
     """Fail closed for unknown or unavailable providers."""

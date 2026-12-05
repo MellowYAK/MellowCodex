@@ -13,7 +13,9 @@ from ..store import Conflict
 from ..task_lifecycle import bound
 
 
-from .supervisor_providers import ReviewDraft, create_provider
+from .supervisor_providers import (
+    ReviewDraft, create_provider, prepare_review_context, current_review_context,
+)
 
 def basis(service, chat_id):
     state=service.read(chat_id)
@@ -89,10 +91,11 @@ async def review_plan(engine,service,chat_id,expected_revision):
         # Supply observed facts and the source-bound assistant excerpt when
         # available. The response is an annotation, not a command or permission.
         provider = create_provider("local", engine=engine)
-        provider_review = await provider.review(context)
+        provider_context = prepare_review_context(context, digest, include_reply_excerpt=True)
+        provider_review = await provider.review(provider_context)
         result = provider_review.draft.model_dump(mode="json")
         latest,_,_,latest_digest=basis(service,chat_id)
-        if latest_digest!=digest or not latest.get("enabled") or any(not job.done() for job in engine.jobs.values()):
+        if not current_review_context(provider_context, latest_digest) or not latest.get("enabled") or any(not job.done() for job in engine.jobs.values()):
             raise Conflict("Evidence or execution boundary changed while reviewing; stale result discarded")
         ready={s["id"] for s in context.get("ready_steps",[])}
         known={a["id"] for a in context.get("recent_actions",[])}
@@ -101,6 +104,7 @@ async def review_plan(engine,service,chat_id,expected_revision):
         if ordinary_reply or result["classification"] in ("blocked","uncertain") or result["next_step_id"] not in ready:
             result["next_step_id"]=""
         result={**sanitize(result),"basis":digest,"model":provider_review.model,"recorded_at":time.time(),
+                "context_digest":provider_context["context_digest"],"context_schema_version":2,
                 "advisory_only":True}
         # CAS the same supervisor record; do not touch feedback budgets,
         # completion, enablement, permissions, transport, or dispatch state.

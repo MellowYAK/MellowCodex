@@ -333,6 +333,14 @@ class Supervisor:
             "objective_identity":{"task_id":plan.task_id,"plan_version":plan.version},
             "original_goal":sanitize(plan.goal),
             "original_constraints":sanitize(plan.constraints),
+            "plan_summary":[{"id":s.id,"objective":s.objective,
+                             "dependencies":s.dependencies,
+                             "verified":s.id in passed,
+                             "acceptance":[{"id":c.id,"description":c.description,
+                                            "required":c.required,
+                                            "pending":s.id+":"+c.id in missing}
+                                           for c in s.acceptance]}
+                            for s in plan.steps],
             "verified_steps":sorted(passed),
             "missing_criteria":list(report.missing_criteria),
             "verified_evidence":[{"criterion_id":e.sanitized_payload.get("criterion_id"),
