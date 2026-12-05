@@ -133,3 +133,10 @@ Next work: prepare and atomically adopt a separate dependency environment, inclu
 - תהליך המשך באמצעות MCP: 1) לקרוא קובץ זה ואת `AGENTS.md` בלי ליצור משימה חדשה; 2) אם יידרש שינוי תלויות אמיתי, להכין Candidate מאומת עם lockfile, להריץ `control_plane.stage`, לבצע owner UAC `switch-hub-python.ps1 -UpdateId <id> -DryRun` ואז בחירה בפועל, ולהפעיל/לשחזר שירותי Guard דרך הסקריפטים הרשמיים כמשתמש רגיל; 3) להריץ את supervisor המנותק של אותו update בלבד; 4) לבדוק בריאות ו־MCP; 5) במקרה כשל להחזיר `hub_python` באמצעות `-Rollback`, להריץ `activate(...,recover=True)` לאחר שהתצורה חזרה, ולאמת את גרסת המקור והשירותים. אין לחזור על פעולה עם תוצאה לא ידועה בלי קריאת היומן.
 - התאוששות Guard: `handover.ps1 -DeferStart` תחת אישור UAC, `start.ps1` כמשתמש רגיל, `handover.ps1 -Finalize` תחת UAC; אם start נכשל, `-RollbackPending` משיב את המצביע הקודם ואז יש להפעיל את הגרסה הישנה כמשתמש רגיל. מסלול rollback זה עדיין לא אומת חי.
 - חסם שנותר: אין עדות לפריסה חיה של סביבת תלות חדשה ול־rollback שלה. זהו תנאי הקבלה היחיד שנותר לפני טענה לעצמאות מלאה. המשך העבודה יכול להתבצע דרך MCP הפעיל; אין צורך להחזיר את OpenAI Codex אלא אם מסלול הבעלים/ה־MCP נכשל בפועל.
+
+
+## CONTINUE checkpoint — revision 16
+
+- עדכון אחרון: 2026-12-05 23:03:59 +02:00 (Asia/Jerusalem). מקור ותיעוד פורסמו ל־main בקומיט f86754952f7db20b7897116774364154f82f07c6; git ls-remote החזיר אותו hash. יומן handover המדורג של Guard מציג ACTIVE_VERIFIED לגרסה 0.1.1-9d12bd446a922fd3.
+- הפעולה הבאה הממוקדת של ChatGPT באמצעות MCP: כשנדרש שינוי תלות אמיתי, לבצע פעם אחת החלפת venv מאומתת באמצעות מסלול הבעלים המותקן ולבדוק שחזור. עד לכך המשימה הכוללת נשארת IN_PROGRESS, ולא DONE.
+
