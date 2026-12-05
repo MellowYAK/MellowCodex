@@ -40,6 +40,24 @@ def version_only_pyproject_change(before: bytes, after: bytes) -> bool:
         project.pop('version')
     return old==new
 
+def classify_changes(live, source, files):
+    """Describe release content independently of the installer used for it."""
+    kinds=set()
+    for rel in files:
+        previous=safe(live,rel)
+        if not previous.is_file():kinds.add('added_file')
+        elif previous.read_bytes()!=safe(source,rel).read_bytes():kinds.add('code_or_config')
+        if rel=='requirements.lock.txt':kinds.add('environment')
+        elif rel=='pyproject.toml':
+            if previous.is_file() and version_only_pyproject_change(previous.read_bytes(),safe(source,rel).read_bytes()):
+                kinds.add('version')
+            else:kinds.add('environment')
+        elif rel.startswith('hub/development/') or rel.startswith('hub/guardian/'):
+            kinds.add('self_development')
+        elif rel.startswith('guard_runtime/'):
+            kinds.add('guard_release')
+    return sorted(kinds)
+
 def stage(root,live,source,files,evidence,ports=(8876,8897)):
     root=Path(root).resolve();live=Path(live).resolve();source=Path(source).resolve()
     if not evidence.get('verified'):raise ValueError('Verified candidate tests required')
@@ -47,6 +65,7 @@ def stage(root,live,source,files,evidence,ports=(8876,8897)):
         data=safe(source,rel).read_bytes()
         if sha(data)!=digest:raise ValueError('Candidate changed')
         if rel.endswith('.py'):ast.parse(data,filename=rel)
+    kinds=classify_changes(live,source,files)
     # Dependency/environment replacement requires an independently prepared venv.
     for rel in ('requirements.lock.txt','pyproject.toml'):
         if rel in files:
@@ -69,7 +88,7 @@ def stage(root,live,source,files,evidence,ports=(8876,8897)):
         changes.append({'path':rel,'old':sha(old) if old is not None else None,'new':digest})
     if not changes:raise ValueError('No changes to stage')
     (job/'supervisor.py').write_bytes(Path(__file__).read_bytes())
-    manifest={'id':identifier,'live':str(live),'root':str(root),'python':sys.executable,'runtime_python':str(Path(getattr(sys,'_base_executable',sys.executable)).resolve()),
+    manifest={'id':identifier,'live':str(live),'root':str(root),'kinds':kinds,'python':sys.executable,'runtime_python':str(Path(getattr(sys,'_base_executable',sys.executable)).resolve()),
               'ports':list(ports),'changes':changes,'supervisor_sha256':sha((job/'supervisor.py').read_bytes())}
     atomic(job/'manifest.json',manifest)
     atomic(job/'status.json',{'state':'PREPARED','id':identifier})

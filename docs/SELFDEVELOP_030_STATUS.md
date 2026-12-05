@@ -9,3 +9,35 @@
 - Guard source is now maintained in `guard_runtime/`. Its owner installer prepares a versioned release without changing the active pointer. An independent owner handover validates both releases and process receipts, uses the official stop/start scripts, journals transitions and can reconcile receipts only for absent PIDs and unoccupied ports. Release `0.1.1-b7d9e86eed069841` is active; an interrupted handover was recovered after exact process, gateway, signed relay and local TCP checks. Local Guard MCP returned HTTP 401 without credentials as expected. An authenticated external MCP tool call remains unverified.
 
 Next work: prepare and atomically adopt a separate dependency environment, including an owner-authorized update of Guard's `hub_python` setting; run one end-to-end self-replacement cycle before claiming that all self-development components update autonomously. Guard handover rollback remains untested after a new service has partially started. A later Guard release `0.1.1-add6d2adcb8b0225` was only prepared; its handover refused an unverified old relay stop and the active release remained `0.1.1-b7d9e86eed069841`. The user closed MellowCodex during Guard maintenance; the Hub has not been restarted here.
+
+## CONTINUE checkpoint — revision 1 — 2026-12-05 22:19:03 +02:00
+
+- יעד: מחזור פיתוח, הכנה, פריסה, שחזור והמשך עצמאי של MellowCodex ורכיבי Guard, כולל שינויי תלויות; אין שינוי במנוע MellowYak.
+- Worktree: E:\AI\worktrees\execution-supervisor-030; branch main; HEAD 4d2dddabfc5b1a51a6e9257fb34498bfac13d5ad; מצב Git נקי בתחילת ההמשך.
+- Task/Candidate קיימים: SelfDevelop task ca088cd0df9a45ffa8c10e482b18e4c4; candidate 9c082a1d603b4f9cadc5daf56059e9c4 revision 1; update 09a5b5b76a5742bb95c2a88117dcad56 ACTIVE_VERIFIED. שיוך בעלות נוכחי: לא אומת בצ'אט זה; אין יצירת משימה חלופית.
+- תנאי קבלה קבועים: (1) חוזה עדכון לקוד/קבצים/גרסה/תצורה/תלויות; (2) סביבת תלויות נפרדת, מעבר, זהות ושחזור; (3) תחזוקה של Hub/MCP/SelfDevelop/Supervisor/Guard ומנגנון הפריסה; (4) פריסה מורשית ואימות ריצה; (5) משוב זמין למשתמש; (6) Git ותיעוד. אף שלב כולל אינו DONE כעת.
+- מצבים: חוזה קוד/גרסה IMPLEMENTED; סביבת תלויות PENDING; Guard handover IMPLEMENTED עם release פעיל קודם, תיקון relay נוסף טרם נפרס; פריסה מלאה PENDING; אימות מחזור מלא PENDING.
+- שלב פעיל: IN_PROGRESS — אבחון delta של מסלול סביבה נפרדת וחיבור hub_python למסלול בעלים.
+- פעולה נוכחית: קריאת הנהלים והקוד הרלוונטי, ולאחריה שינוי קוד ממוקד. פעולות שבוצעו עד כה ב־CONTINUE: קריאת AGENTS ומסמך מצב; קריאת שלושת הנהלים החלה אך פלט הקריאה המאוחדת נחתך ולכן קריאה מלאה עדיין נדרשת. אין בדיקות חדשות או פריסה חדשה.
+- תקלות: ב־control_plane.py שינוי תלות נדחה כי אין סביבת הרצה מוכנה; Guard current.json מצביע ל־hub_python קבוע. פתרון נבחר: הכנת סביבה בלתי תלויה ומעבר בעלים מאומת עם rollback, ללא שינוי בסביבה הפעילה לפני אישור.
+- פעולה מדויקת הבאה: להשלים קריאה ממוקדת של הנהלים שלא נקראו במלואם, לבדוק את מסלול stage/activate ואת מקור hub_python, ולעדכן את אותו קובץ לפני שינוי הקוד.
+- קבצים ששונו ב־CONTINUE: docs/SELFDEVELOP_030_STATUS.md בלבד. Git commit/push לפרק זה: PENDING.
+
+## CONTINUE checkpoint — revision 2
+
+- עדכון אחרון: 2026-12-05 22:20:43 +02:00.
+- מצב: שלב 1 IMPLEMENTED בחלקו; שלבים 2–5 PENDING. אין הכרזת DONE.
+- שינוי בפועל: `hub/guardian/control_plane.py` מסווג כעת תוכן עדכון ל־added_file, code_or_config, version, environment, self_development ו־guard_release; הסיווג נרשם במניפסט ה־update בלי להחליש את שער התלויות. זהו חוזה מידע, לא מסלול התקנה חדש.
+- אימות: `python -m pytest tests/test_control_plane_update.py -q --tb=short` — 11 passed, exit 0; נדרש כי שינוי הסיווג נוגע ל־stage קיים. לא הורצו 210 בדיקות המשוב.
+- פריסה: לא בוצעה; MellowCodex נשאר סגור לפי בקשת המשתמש. Guard הפעיל נשאר `0.1.1-b7d9e86eed069841` לפי האימות הקודם.
+- קבצים ששונו בפרק זה: `hub/guardian/control_plane.py`, `docs/SELFDEVELOP_030_STATUS.md`. Git: טרם commit/push.
+- פעולה מדויקת הבאה: לממש הכנת venv נפרד רק לשינוי תלויות אמיתי, עם זהות lockfile ומעבר/שחזור ללא שינוי `hub_python` לפני אישור בעלים.
+
+## CONTINUE checkpoint — revision 3
+
+- עדכון אחרון: 2026-12-05 22:21:35 +02:00.
+- קוד: `hub/guardian/control_plane.py` מוסיף `classify_changes` ושומר `kinds` במניפסט. `tests/test_control_plane_update.py` אומת גם עבור שינוי גרסה. השער שדוחה החלפת תלויות ללא סביבת הרצה נפרדת נשאר בתוקף.
+- בדיקות: 11/11 ב־2.67 שניות עבור קובץ הבדיקות הממוקד, ואז 1/1 ב־0.25 שניות עבור טענת המניפסט שנוספה; exit 0. לא בוצעו בדיקות המשוב ההיסטוריות.
+- קבצים ששונו בפרק זה: `hub/guardian/control_plane.py`, `tests/test_control_plane_update.py`, `CHANGELOG.md`, `VALIDATION.md`, קובץ מצב זה.
+- מצב תנאי קבלה: חוזה תוכן עדכון IMPLEMENTED; הכנת סביבה נפרדת PENDING; owner hub_python PENDING; פריסה וקבלה חיה PENDING. אין DONE.
+- פעולה מדויקת הבאה: לממש הכנת סביבת Python נפרדת על בסיס lockfile מאומת, ולאחריה לקשור את מעבר `hub_python` ואת השחזור ל־Guard owner handover.
