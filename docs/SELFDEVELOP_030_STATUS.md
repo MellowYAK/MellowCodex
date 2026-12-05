@@ -140,3 +140,11 @@ Next work: prepare and atomically adopt a separate dependency environment, inclu
 - עדכון אחרון: 2026-12-05 23:03:59 +02:00 (Asia/Jerusalem). מקור ותיעוד פורסמו ל־main בקומיט f86754952f7db20b7897116774364154f82f07c6; git ls-remote החזיר אותו hash. יומן handover המדורג של Guard מציג ACTIVE_VERIFIED לגרסה 0.1.1-9d12bd446a922fd3.
 - הפעולה הבאה הממוקדת של ChatGPT באמצעות MCP: כשנדרש שינוי תלות אמיתי, לבצע פעם אחת החלפת venv מאומתת באמצעות מסלול הבעלים המותקן ולבדוק שחזור. עד לכך המשימה הכוללת נשארת IN_PROGRESS, ולא DONE.
 
+
+
+## CONTINUE checkpoint — revision 17
+
+- עדכון אחרון: 2026-12-05 23:04:39 +02:00 (Asia/Jerusalem). אחרי המעבר המדורג הסופי של Guard, בוצע שוב MCP challenge/ack של MellowCodex; התשובה היתה verified=true. זו קריאה חיצונית אמיתית דרך החיבור הזמין בצ'אט זה.
+- ניסיון למחוק קובצי עזר זמניים ידועים ב־E:\AI\cache נדחה על ידי מדיניות כלי הביצוע. הם אינם מקור הפרויקט ואינם מכילים סיסמאות; לא נעשה ניסיון לעקוף את הדחייה. הרשימה: install-guard-current.ps1, handover-guard-current.ps1/.result, inspect-guard-relay.ps1/.result, stop-new-guard.ps1/.result.
+- מצב סופי להעברה: MellowCodex MCP עובד, Guard המקומי מאומת, מקור Git פורסם; החלפת venv אמיתית ושחזור deferred במקרה כשל נשארים PENDING. אין סימון DONE למטרה הכוללת.
+
