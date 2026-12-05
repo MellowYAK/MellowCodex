@@ -37,6 +37,8 @@ The installed Hub package interpreter reported version 0.28.0. This Git publicat
 
 ## Unreleased — owned service lifecycle repair — 2026-11-26
 
+- Supervisor V2 development: optional direct OpenAI Responses API review of one explicitly approved current preview. Tool-free, strict structured output, local environment credential, duplicate attempt protection, no automatic retries or execution authority. UI and MCP share the endpoint.
+
 - Supervisor V2 development: add shared UI provider selection, optional review emphasis, review preview/copy and confirmed import. Local automatic inference stays disabled in ChatGPT review mode.
 
 - Supervisor V2 development: add selectable independent ChatGPT advisory review exchange with user-inspected preview, evidence-bound structured import, persistent review history and shared API/MCP endpoints. Manual exchange only; no browser dispatch, no live provider acceptance yet.

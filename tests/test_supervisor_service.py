@@ -271,3 +271,70 @@ def test_chatgpt_external_review_stale_evidence_rejected(tmp_path):
     with pytest.raises(Conflict):
         import_exchange(svc,chat,state["revision"],reply,True)
     assert not svc.read(chat).get("semantic_review")
+
+
+def test_openai_advisory_api_review(tmp_path,monkeypatch):
+    import hub.agent_runtime_v2.supervisor_chatgpt as external
+    import httpx
+
+    store,chats,chat,log,svc,anchor,plan,state,request=setup(tmp_path)
+    reviewed(store,anchor,"A")
+    state=svc.evaluate(chat)
+    state=external.configure_provider(svc,chat,state["revision"],"chatgpt")
+    preview=external.prepare_exchange(svc,chat,state["revision"])
+    monkeypatch.setenv("OPENAI_API_KEY","fixture-only-not-a-real-key")
+    requests=[]
+    mode=["success"]
+
+    class Client:
+        def __init__(self,**kwargs):
+            assert kwargs["follow_redirects"] is False
+            assert kwargs["trust_env"] is False
+        async def __aenter__(self):
+            return self
+        async def __aexit__(self,*args):
+            return False
+        async def post(self,url,**kwargs):
+            assert url=="https://api.openai.com/v1/responses"
+            assert kwargs["headers"]["Authorization"]=="Bearer fixture-only-not-a-real-key"
+            payload=kwargs["json"]
+            assert payload["tools"]==[] and payload["store"] is False
+            assert payload["text"]["format"]["strict"] is True
+            assert payload["max_output_tokens"]==2048
+            assert preview["prompt"] in payload["input"]
+            requests.append(payload)
+            content={"type":"output_text","text":json.dumps({
+                "classification":"incomplete","explanation":"Second step remains",
+                "next_step_id":"step2","evidence_action_ids":[]})}
+            if mode[0]=="refusal":
+                content={"type":"refusal","refusal":"declined"}
+            return httpx.Response(200,json={"status":"completed","output":[
+                {"type":"message","content":[content]}]})
+
+    monkeypatch.setattr(httpx,"AsyncClient",Client)
+
+    async def check():
+        args=(svc,chat,preview["revision"],preview["review_id"],
+              preview["context_digest"],"gpt-4.1-mini")
+        with pytest.raises(ValueError):
+            await external.run_api_review(*args,False)
+        assert not requests
+        mode[0]="refusal"
+        with pytest.raises(Conflict):
+            await external.request_openai_review(preview["prompt"],"gpt-4.1-mini","fixture-only-not-a-real-key")
+        assert len(requests)==1
+        mode[0]="success"
+        result=await external.run_api_review(*args,True)
+        assert result["review"]["source"]=="openai_api_review"
+        assert result["advisory_only"] and result["remote_sent"]
+        assert len(requests)==2
+        saved=svc.read(chat)
+        assert saved["external_api_attempt"]["status"]=="received"
+        assert saved["verified_steps"]==["step1"] and saved["enabled"]
+        assert not saved["automatic_feedback"]
+        with pytest.raises(Conflict):
+            await external.run_api_review(svc,chat,saved["revision"],preview["review_id"],
+                preview["context_digest"],"gpt-4.1-mini",True)
+        assert len(requests)==2
+
+    asyncio.run(check())

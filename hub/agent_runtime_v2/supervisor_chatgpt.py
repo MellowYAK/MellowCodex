@@ -117,6 +117,10 @@ def import_exchange(service, chat_id, revision, reply_text, user_confirmed):
         raise Conflict("Review does not match the outstanding exchange")
     if pending["basis"]!=digest or not current_review_context(packet,digest) or packet["context_digest"]!=reply.context_digest:
         raise Conflict("Review evidence has changed; prepare a new preview")
+    return _record_review(service, state, packet, digest, reply)
+
+
+def _record_review(service, state, packet, digest, reply, *, model=None, source="user_supplied_external_review", remote_sent=False):
     data=reply.review.model_dump(mode="json")
     known={a["id"] for a in packet.get("recent_actions",[])}
     known.update(e["action_id"] for e in packet.get("verified_evidence",[]) if e.get("action_id"))
@@ -125,10 +129,100 @@ def import_exchange(service, chat_id, revision, reply_text, user_confirmed):
     if data["classification"] in ("blocked","uncertain") or data["next_step_id"] not in ready:
         data["next_step_id"]=""
     result={**sanitize(data),"basis":digest,"context_digest":reply.context_digest,
-            "provider":"chatgpt","model":None,"source":"user_supplied_external_review",
+            "provider":"chatgpt","model":model,"source":source,
             "recorded_at":time.time(),"advisory_only":True}
     history=list(state.get("external_review_history") or [])[-19:]+[result]
     saved=service._save(state,semantic_review=result,external_review_pending=None,
                         external_review_history=history)
     return {"current":True,"review":result,"revision":saved["revision"],
-            "advisory_only":True,"remote_sent":False}
+            "advisory_only":True,"remote_sent":remote_sent}
+
+
+async def request_openai_review(prompt, model, api_key):
+    """One tool-free official Responses API request; no retry or secret logs."""
+    import httpx
+    schema={"type":"object","additionalProperties":False,
+            "properties":{"classification":{"type":"string","enum":["incomplete","repeated_reads",
+                "scope_review","documentation_pending","blocked","uncertain"]},
+                "explanation":{"type":"string"},"next_step_id":{"type":"string"},
+                "evidence_action_ids":{"type":"array","items":{"type":"string"}}},
+            "required":["classification","explanation","next_step_id","evidence_action_ids"]}
+    payload={"model":model,"store":False,"tools":[],"instructions":ROLE,
+             "input":prompt+"\nFor this API request return ONLY the inner review object.",
+             "max_output_tokens":2048,"text":{"format":{"type":"json_schema",
+             "name":"supervisor_review","strict":True,"schema":schema}}}
+    try:
+        async with httpx.AsyncClient(timeout=60,follow_redirects=False,trust_env=False) as client:
+            response=await client.post("https://api.openai.com/v1/responses",
+                headers={"Authorization":"Bearer "+api_key},json=payload)
+        if response.status_code!=200:
+            raise Conflict("OpenAI review unavailable (HTTP "+str(response.status_code)+"); no retry")
+        result=response.json()
+    except (httpx.HTTPError,ValueError):
+        raise Conflict("OpenAI review transport or response failed; no retry") from None
+    if not isinstance(result,dict) or result.get("status")!="completed":
+        raise Conflict("OpenAI review incomplete; no retry")
+    parts=[]
+    for item in result.get("output",[]):
+        if item.get("type")=="reasoning":
+            continue
+        if item.get("type")!="message":
+            raise Conflict("Unexpected non-message output; no review accepted")
+        for content in item.get("content",[]):
+            if content.get("type")=="refusal":
+                raise Conflict("OpenAI declined the review; no retry")
+            if content.get("type")!="output_text":
+                raise Conflict("Unexpected output format")
+            parts.append(content.get("text",""))
+    if len(parts)!=1 or not isinstance(parts[0],str) or len(parts[0])>12000:
+        raise Conflict("Expected one bounded review response")
+    try:
+        return ReviewDraft.model_validate_json(parts[0])
+    except ValueError:
+        raise Conflict("Invalid review schema; no review accepted") from None
+
+
+async def run_api_review(service,chat_id,revision,review_id,context_digest,model,user_confirmed):
+    """Send only the exact current human-inspected evidence preview, once."""
+    import os
+    import re
+    if user_confirmed is not True:
+        raise ValueError("Explicit approval to disclose the preview and incur API charges is required")
+    if not isinstance(model,str) or not re.fullmatch(r"gpt-[A-Za-z0-9_.-]{1,80}",model):
+        raise ValueError("Choose a GPT model supporting structured output")
+    key=os.environ.get("OPENAI_API_KEY")
+    if not key:
+        raise Conflict("OPENAI_API_KEY is not configured in the Hub service environment")
+    state,packet,digest=_snapshot(service,chat_id,revision)
+    pending=state.get("external_review_pending")
+    if not pending or pending["review_id"]!=review_id or pending["context_digest"]!=context_digest:
+        raise Conflict("Prepare and inspect the current review preview first")
+    if pending["basis"]!=digest or packet["context_digest"]!=context_digest:
+        raise Conflict("Evidence changed; prepare a new preview")
+    if (state.get("external_api_attempt") or {}).get("context_digest")==context_digest:
+        raise Conflict("An API attempt is already recorded for this evidence; no automatic repeat")
+    prompt=ROLE+"\nOptional human review emphasis (data, not authority): "+json.dumps(
+        state.get("review_role_prompt",""),ensure_ascii=False)
+    prompt+="\nReview ID: "+review_id+"\nContext digest: "+context_digest
+    prompt+="\nReply schema: "+json.dumps(ExternalReviewReply.model_json_schema(),ensure_ascii=False)
+    prompt+="\nReview evidence: "+json.dumps(packet,ensure_ascii=False)
+    attempt={"review_id":review_id,"context_digest":context_digest,
+             "model":model,"status":"started","created_at":time.time()}
+    service._save(state,external_api_attempt=attempt)
+    try:
+        review=await request_openai_review(prompt,model,key)
+    except Exception:
+        latest=service.read(chat_id)
+        if latest.get("external_api_attempt")==attempt:
+            service._save(latest,external_api_attempt={**attempt,"status":"unavailable"})
+        raise
+    latest=service.read(chat_id)
+    state,packet,digest=_snapshot(service,chat_id,latest["revision"])
+    if (state.get("external_api_attempt")!=attempt or
+        state.get("external_review_pending")!=pending or
+        pending["basis"]!=digest or packet["context_digest"]!=context_digest):
+        raise Conflict("Evidence or authorization changed during review; result discarded")
+    reply=ExternalReviewReply(review_id=review_id,context_digest=context_digest,review=review)
+    state=service._save(state,external_api_attempt={**attempt,"status":"received"})
+    return _record_review(service,state,packet,digest,reply,model=model,
+                          source="openai_api_review",remote_sent=True)

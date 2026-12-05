@@ -63,6 +63,19 @@
           dirty=false;await render(id);
         }));
         providerPanel.append(prepare,preview,copy,reply,confirmReview.wrap,submit);
+        const apiModel=field('מודל OpenAI API','text','gpt-4.1-mini');
+        const apiReview=button('בקש ביקורת ישירה דרך OpenAI API',()=>safe(async()=>{
+          if(!exchange)throw Error('הכן ובדוק חבילת ביקורת תחילה');
+          if(!confirm('לשלוח את חבילת הראיות המוצגת ל־OpenAI API? הפעולה עשויה לעלות כסף ונדרש מפתח API בשירות המקומי.'))return;
+          const current=await api(path(id));
+          apiReview.disabled=true;
+          try{
+            await api(path(id)+'/external-api-review',{expected_revision:current.state.revision,review_id:exchange.review_id,context_digest:exchange.context_digest,model:apiModel.input.value,user_confirmed:true});
+            dirty=false;await render(id);
+          }finally{apiReview.disabled=false}
+        }));
+        providerPanel.append(apiModel.wrap,apiReview);
+        if(!s.enabled||s.pending_feedback)apiReview.disabled=true;
         if(s.external_review_history?.length)providerPanel.append(el('p','ביקורות חיצוניות שמורות: '+s.external_review_history.length));
         if(!s.enabled||s.pending_feedback){prepare.disabled=true;submit.disabled=true}
       }
@@ -73,7 +86,7 @@
         reviewBox.replaceChildren();
         if(!result)return;
         const data=result.review||{};
-        reviewBox.append(el('h3',data.provider==='chatgpt'?'ביקורת ChatGPT שסופקה על ידי המשתמש (ייעוץ בלבד)':'הערכת מודל מקומי (ייעוץ בלבד)'),el('p',result.current?'מבוססת על הראיות הנוכחיות':'הראיות השתנו; הערכה קודמת בלבד'),
+        reviewBox.append(el('h3',data.source==='openai_api_review'?'ביקורת OpenAI API (ייעוץ בלבד)':data.provider==='chatgpt'?'ביקורת ChatGPT שסופקה על ידי המשתמש (ייעוץ בלבד)':'הערכת מודל מקומי (ייעוץ בלבד)'),el('p',result.current?'מבוססת על הראיות הנוכחיות':'הראיות השתנו; הערכה קודמת בלבד'),
           el('p',data.classification||''),el('p',data.explanation||''));
         if(result.current&&data.next_step_id){
           const nextStep=plan.steps.find(x=>x.id===data.next_step_id);
