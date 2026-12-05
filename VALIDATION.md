@@ -1,3 +1,9 @@
+## 2026-12-05 ? 0.30.0 source delivery, no new validation
+
+Historical evidence: candidate da0041f4dbb54aee9f5b43883a6b558f revision 18, 195 focused tests passed in 38.31 seconds. The isolated live runner demonstrated recorded local effects, pause, final evidence and durable state readback. It did not establish an authorized external continuation receipt.
+
+Later revisions add structured drafting, local semantic review and its optional monitored integration, GUI/MCP settings and source documentation. The user explicitly deferred further tests to client acceptance. No fresh test result, production verification, deployed release or successful external-feedback receipt is claimed for the source delivery. The existing Guard release requirements remain in force.
+
 ## 2026-12-04 — 0.29.1 registered Handoff backend route
 
 `tests/test_api.py::test_mcp_handoff_accepts_registered_external_backend`: 1 passed in 3.08s. The test uses a registered in-process external adapter fixture, invokes the MCP gateway functions through the Hub API, and checks that the destination owns the task and file claim. This is isolated fixture evidence, not proof that a production external adapter is installed or that a live external project completed a handoff.
