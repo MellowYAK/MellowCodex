@@ -2,6 +2,8 @@
 
 Control-plane content classification: `tests/test_control_plane_update.py` passed 11/11 (2.67s), followed by the exact version-manifest assertion 1/1 (0.25s) after the test changed. Neither check verifies a dependency environment swap.
 
+Dependency preparation branch: focused control-plane tests passed 12/12 (1.42s); after moving the missing-lock preflight before journal creation, 12/12 passed again (1.29s). The new preparation test uses an isolated fake interpreter and checks that activation refuses before stopping services without owner handover. A real environment build or switch was not run.
+
 The 23 release source files copied to `guard_runtime/` matched the installed release manifest SHA256 values. PowerShell parser checks for install, handover and stop returned zero errors. Installer DryRun and elevated handover DryRun passed; the latter identified two stale receipts. The owner-installed release is `0.1.1-b7d9e86eed069841`. Exact Guard and gateway receipts and running PIDs matched that release, the signed relay reported `running` and `owned=true`, local ports 8898/8896 accepted TCP, and the unauthenticated local `/guard/mcp` request returned 401. The interrupted handover journal was recovered to `ACTIVE_VERIFIED` after owner checks. No authenticated external MCP call or dependency environment swap was verified.
 
 Subsequent start/stop source changes passed PowerShell parsing. Release `0.1.1-add6d2adcb8b0225` was prepared and its owner handover DryRun passed, but activation refused an uncertain relay stop and did not switch the active release. No additional installation attempt was made after this result.

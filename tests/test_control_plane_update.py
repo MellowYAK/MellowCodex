@@ -10,7 +10,7 @@ def test_pyproject_version_only_does_not_require_new_environment():
     assert version_only_pyproject_change(old,bumped)
     assert not version_only_pyproject_change(old,changed)
 
-def test_stage_accepts_version_bump_but_rejects_dependency_change(tmp_path):
+def test_stage_accepts_version_bump_but_requires_dependency_lock(tmp_path):
     old=b'[project]\nversion="0.29.1"\ndependencies=["fastapi==1"]\n'
     bumped=b'[project]\nversion="0.30.0"\ndependencies=["fastapi==1"]\n'
     changed=b'[project]\nversion="0.30.0"\ndependencies=["fastapi==2"]\n'
@@ -22,8 +22,28 @@ def test_stage_accepts_version_bump_but_rejects_dependency_change(tmp_path):
     assert prepared['state']=='PREPARED'
     assert 'version' in read(root/'control-plane-updates'/prepared['id'])['kinds']
     (source/'pyproject.toml').write_bytes(changed)
-    with pytest.raises(ValueError,match='Dependency changes'):
+    with pytest.raises(ValueError,match='Candidate dependency lock missing'):
         stage(root,live,source,{'pyproject.toml':sha(changed)},{'verified':True})
+
+def test_dependency_change_prepares_separate_environment_and_blocks_unowned_activation(tmp_path,monkeypatch):
+    import hub.guardian.control_plane as updater
+    root=tmp_path/'root';live=tmp_path/'live';source=tmp_path/'source'
+    for folder in (root,live,source):folder.mkdir()
+    (live/'requirements.lock.txt').write_text('fastapi==1\n')
+    (source/'requirements.lock.txt').write_text('fastapi==2\n')
+    def fake_prepare(root,job,lock):
+        (job/'environment.lock.txt').write_bytes(lock)
+        python=job/'environment'/'Scripts'/'python.exe'
+        python.parent.mkdir(parents=True)
+        python.write_bytes(b'prepared interpreter')
+        return {'python':str(python),'python_sha256':sha(python.read_bytes()),'lock_sha256':sha(lock)}
+    monkeypatch.setattr(updater,'prepare_environment',fake_prepare)
+    release=stage(root,live,source,{'requirements.lock.txt':sha((source/'requirements.lock.txt').read_bytes())},{'verified':True})
+    job=root/'control-plane-updates'/release['id']
+    assert read(job)['environment']['lock_sha256']==sha((source/'requirements.lock.txt').read_bytes())
+    driver=FakeServices()
+    with pytest.raises(ValueError,match='owner hub_python handover'):activate(job,driver)
+    assert driver.stops==0
 
 def test_detached_release_can_replace_its_own_control_plane_and_restore(tmp_path):
     root=tmp_path/'root';live=tmp_path/'live';source=tmp_path/'source'
