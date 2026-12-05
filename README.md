@@ -1,6 +1,6 @@
 ## 0.30.0 ? Execution Supervisor source candidate ? 2026-12-05
 
-Source delivery only; not a published or installed release. The existing supervisor, plan repository and feedback bridge are connected to the same persisted objective. The user can draft an editable V2 plan using the configured local model, register concrete acceptance criteria, and see recorded progress, pending documentation and review annotations through the GUI or MCP.
+Installed through the independent control-plane updater on 2026-12-05; update 09a5b5b76a5742bb95c2a88117dcad56 reached ACTIVE_VERIFIED and Hub/MCP Gateway returned HTTP 200. The existing supervisor, plan repository and feedback bridge are connected to the same persisted objective. The user can draft an editable V2 plan using the configured local model, register concrete acceptance criteria, and see recorded progress, pending documentation and review annotations through the GUI or MCP.
 
 Open the execution-supervision dialog, choose the original request and task anchor, review a proposed plan, then explicitly register it. Existing MCP tools expose status, draft, start, review and configure. The independent automatic_review option (off by default) permits bounded local, tool-free annotations after changed local evidence; the normal external feedback permission remains separate. The monitor does not resume an ordinary, ambiguous or refused external reply. A fresh, bound, voluntary continuation signal is still required for any existing automatic external feedback. See docs/EXECUTION_SUPERVISOR.md for settings and limits.
 
