@@ -1,7 +1,43 @@
 import json
 from pathlib import Path
 import pytest
-from hub.guardian.control_plane import stage,activate,sha,read,install
+from hub.guardian.control_plane import stage,activate,sha,read,install,version_only_pyproject_change
+
+def test_pyproject_version_only_does_not_require_new_environment():
+    old=b'[project]\nversion = "0.29.1"\ndependencies = ["fastapi==1"]\n'
+    bumped=b'[project]\nversion = "0.30.0"\ndependencies = ["fastapi==1"]\n'
+    changed=b'[project]\nversion = "0.30.0"\ndependencies = ["fastapi==2"]\n'
+    assert version_only_pyproject_change(old,bumped)
+    assert not version_only_pyproject_change(old,changed)
+
+def test_stage_accepts_version_bump_but_rejects_dependency_change(tmp_path):
+    old=b'[project]\nversion="0.29.1"\ndependencies=["fastapi==1"]\n'
+    bumped=b'[project]\nversion="0.30.0"\ndependencies=["fastapi==1"]\n'
+    changed=b'[project]\nversion="0.30.0"\ndependencies=["fastapi==2"]\n'
+    live=tmp_path/'live';source=tmp_path/'source';root=tmp_path/'root'
+    for folder in (live,source,root): folder.mkdir()
+    (live/'pyproject.toml').write_bytes(old)
+    (source/'pyproject.toml').write_bytes(bumped)
+    assert stage(root,live,source,{'pyproject.toml':sha(bumped)},{'verified':True})['state']=='PREPARED'
+    (source/'pyproject.toml').write_bytes(changed)
+    with pytest.raises(ValueError,match='Dependency changes'):
+        stage(root,live,source,{'pyproject.toml':sha(changed)},{'verified':True})
+
+def test_detached_release_can_replace_its_own_control_plane_and_restore(tmp_path):
+    root=tmp_path/'root';live=tmp_path/'live';source=tmp_path/'source'
+    for folder in (root,live/'hub'/'guardian',source/'hub'/'guardian'): folder.mkdir(parents=True,exist_ok=True)
+    path='hub/guardian/control_plane.py'
+    (live/path).write_text('VERSION=1\n')
+    (source/path).write_text('VERSION=2\n')
+    prepared=stage(root,live,source,{path:sha((source/path).read_bytes())},{'verified':True})
+    journal=root/'control-plane-updates'/prepared['id']
+    assert (journal/'supervisor.py').is_file()
+    assert activate(journal,FakeServices())['state']=='ACTIVE_VERIFIED'
+    assert (live/path).read_text()=='VERSION=2\n'
+    (source/path).write_text('VERSION=3\n')
+    failed=stage(root,live,source,{path:sha((source/path).read_bytes())},{'verified':True})
+    assert activate(root/'control-plane-updates'/failed['id'],FakeServices((False,True)))['state']=='ROLLED_BACK'
+    assert (live/path).read_text()=='VERSION=2\n'
 
 class FakeServices:
     def __init__(self,health=(True,)):self.health=iter(health);self.stops=0;self.starts=0
