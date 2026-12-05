@@ -1,4 +1,6 @@
-## Unreleased — Guard owner handover
+## 0.31.0 - 2026-12-05 (source release; infrastructure previously activated)
+
+- Consolidated the released feedback supervisor and subsequent deployment infrastructure under synchronized 0.31.0 source metadata. No new dependency or behavior change in this publication. Runtime metadata activation remains separate; live environment migration and rollback acceptance are still open.
 
 - Added an owner-authorized `hub_python` selection script tied to a verified control-plane update manifest, with protected configuration backup and explicit rollback journal. The live dependency environment switch remains untested.
 - Fixed Guard lifecycle scripts to invoke the installed relay from their versioned release directory. Added a deferred owner handover so an elevated approval can stop/select the release while the actual Guard process starts as the ordinary user; release `0.1.1-9d12bd446a922fd3` completed this path with ordinary-user ownership verified.
