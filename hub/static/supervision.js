@@ -9,44 +9,205 @@
   const field=(label,type,value)=>{const wrap=el('label',label),input=el('input');input.type=type;if(type==='checkbox')input.checked=!!value;else input.value=value??'';wrap.append(input);return {wrap,input}};
   const selectField=(label,rows)=>{const wrap=el('label',label),input=el('select');for(const [v,t] of rows){const o=el('option',t);o.value=v;input.append(o)}wrap.append(input);return {wrap,input}};
   const path=id=>'/chats/'+encodeURIComponent(id)+'/supervision';
-  let opened=null;
-  async function render(id){
-    const v=await api(path(id));if(opened!==id||!dialog.open)return;
+  let opened=null,refreshTimer=null,dirty=false,rendering=false,newPlan=false;
+  dialog.addEventListener('close',()=>{if(refreshTimer!==null)clearInterval(refreshTimer);refreshTimer=null;opened=null;dirty=false;newPlan=false});
+  async function render(id,preserveDraft=false){
+    const v=await api(path(id));if(opened!==id||!dialog.open||(preserveDraft&&dirty))return;
     body.replaceChildren();
-    const s=v.state,plan=v.plan;
+    const s=v.state,plan=newPlan?null:v.plan;
     body.append(el('p',s.state+' · '+(s.reason||'לא הוגדר יעד')),el('p','חיבור: '+(v.connection.url||'כתובת שיחה טרם נשמרה')));
     if(plan){
       body.append(el('h3','היעד המקורי'),el('p',plan.goal));
       const steps=el('ul');for(const step of plan.steps)steps.append(el('li',((s.verified_steps||[]).includes(step.id)?'✓ ':'○ ')+step.objective));body.append(steps);
       body.append(el('p','קריטריונים פתוחים: '+(s.missing_criteria||[]).join(', ')),el('p','משובים: '+s.total_feedback+'/'+s.max_feedback));
       if(s.pending_feedback)body.append(el('p','משוב ממתין לאימות מסירה. אין לשלוח שוב באופן אוטומטי.'));
+      if(s.guidance)body.append(el('h3','הנחיית המפקח'),el('p',s.guidance));
+      if(s.state==='done')body.append(button('הגדרת יעד חדש',()=>safe(async()=>{newPlan=true;dirty=true;await render(id)})));
+      const semantic=v.semantic_review;
+      const reviewBox=el('section');
+      function showSemantic(result){
+        reviewBox.replaceChildren();
+        if(!result)return;
+        const data=result.review||{};
+        reviewBox.append(el('h3','הערכת מודל מקומי (ייעוץ בלבד)'),el('p',result.current?'מבוססת על הראיות הנוכחיות':'הראיות השתנו; הערכה קודמת בלבד'),
+          el('p',data.classification||''),el('p',data.explanation||''));
+        if(result.current&&data.next_step_id){
+          const nextStep=plan.steps.find(x=>x.id===data.next_step_id);
+          if(nextStep)reviewBox.append(el('p','שלב מוצע לעיון: '+nextStep.objective));
+        }
+        if(data.evidence_action_ids?.length)reviewBox.append(el('p','מזהי ראיות: '+data.evidence_action_ids.join(', ')));
+      }
+      showSemantic(semantic);body.append(reviewBox);
+      if(s.automatic_review){
+        const attempt=s.semantic_review_attempt;
+        body.append(el('p','הערכה מקומית אוטומטית: '+(attempt?attempt.status+' · '+attempt.count+'/20':'ממתינה לראיות חדשות')));
+      }
+      if(s.automatic_feedback&&s.feedback_url!==v.connection.url){
+        body.append(el('p','כתובת השיחה השתנתה. יש לכבות את המשוב החיצוני ולבחור מחדש בהפעלתו עבור הכתובת הנוכחית.'));
+      }
+      if(s.enabled&&!s.pending_feedback){
+        const assessButton=button('הערכת ראיות באמצעות המודל המקומי',()=>safe(async()=>{
+          if(dirty){toast('שמור את ההגדרות או רענן לפני הערכה חדשה');return}
+          assessButton.disabled=true;dirty=true;
+          const controls=Array.from(form.querySelectorAll('input,select,textarea,button')).map(node=>[node,node.disabled]);
+          for(const [node] of controls)node.disabled=true;
+          try{
+            const result=await api(path(id)+'/review',{expected_revision:s.revision});
+            if(opened!==id||!dialog.open||!reviewBox.isConnected)return;
+            dirty=false;await render(id);
+            if(!result.revision&&opened===id&&dialog.open)toast(result.review?.explanation||'הערכה זמינה');
+          }finally{assessButton.disabled=false;for(const [node,disabled] of controls)node.disabled=disabled;if(reviewBox.isConnected)dirty=false}
+        }));body.append(assessButton);
+      }
+      const review=s.review_context;
+      if(review){
+        body.append(el('h3','הפעולות הבאות'));
+        const next=el('ul');
+        for(const step of review.ready_steps||[])next.append(el('li',step.objective));
+        for(const c of review.remaining_acceptance||[])next.append(el('li',c.step_id+': '+c.description));
+        body.append(next);
+        if(review.repeated_read_evidence)body.append(el('p','זוהו קריאות חוזרות ללא ראיה חדשה: '+review.repeated_read_evidence.consecutive_redundant_reads));
+        if(review.scope_review_candidates?.length)body.append(el('p','פעולות לבדיקה מול היקף המשימה: '+review.scope_review_candidates.length+' (חשד בלבד)'));
+        if(review.reply_review)body.append(el('p','מצב הערכת התגובה: '+review.reply_review.classification));
+        if(review.verified_evidence?.length)body.append(el('p','ראיות מאומתות: '+review.verified_evidence.length));
+        if(review.advisory)body.append(el('p',review.advisory.classification+' · '+review.advisory.message));
+        if(review.continuity_due?.length){
+          const docs=el('ul');for(const item of review.continuity_due)docs.append(el('li',item.description));body.append(el('h3','תיעוד חסר לפי תנאי הקבלה'),docs);
+        }
+      }
     }
-    const form=el('form');
-    const fields={enabled:field('פיקוח פעיל','checkbox',s.enabled),automatic_feedback:field('אפשר משוב אוטומטי לשיחה המקושרת','checkbox',s.automatic_feedback),idle_seconds:field('השהיית חוסר פעילות (שניות)','number',s.idle_seconds||30),max_no_progress:field('משובים מרביים ללא התקדמות','number',s.max_no_progress||3),max_feedback:field('מגבלת משובים כוללת','number',s.max_feedback||20),remind_index:field('תזכורת לעדכון האינדקס הקיים','checkbox',s.remind_index??true),remind_checkpoint:field('תזכורת לעדכון נקודת המשך','checkbox',s.remind_checkpoint??true)};
+    const form=el('form');form.addEventListener('input',()=>{dirty=true});
+    const fields={enabled:field('פיקוח פעיל','checkbox',s.enabled),automatic_feedback:field('אפשר משוב אוטומטי לשיחה המקושרת','checkbox',s.automatic_feedback),automatic_review:field('הערכה סמנטית מקומית אוטומטית (ייעוץ בלבד)','checkbox',s.automatic_review??false),idle_seconds:field('השהיית חוסר פעילות (שניות)','number',s.idle_seconds||30),max_no_progress:field('משובים מרביים ללא התקדמות','number',s.max_no_progress||3),max_feedback:field('מגבלת משובים כוללת','number',s.max_feedback||20),remind_index:field('תזכורת לעדכון האינדקס הקיים','checkbox',s.remind_index??true),remind_checkpoint:field('תזכורת לעדכון נקודת המשך','checkbox',s.remind_checkpoint??true)};
     for(const [k,min,max] of [['idle_seconds',10,3600],['max_no_progress',1,10],['max_feedback',1,100]]){fields[k].input.min=min;fields[k].input.max=max;fields[k].input.required=true}
     if(!plan)fields.enabled.input.checked=true;
-    if(s.state==='done')fields.enabled.input.disabled=true;
+    if(plan&&s.state==='done')fields.enabled.input.disabled=true;
+    if(!plan){fields.automatic_feedback.input.checked=false;fields.automatic_review.input.checked=false;}
     for(const f of Object.values(fields))form.append(f.wrap);
-    let request,anchor,criteria;
+    const initialSettings=Object.fromEntries(Object.entries(fields).map(([k,f])=>[k,f.input.type==='checkbox'?f.input.checked:Number(f.input.value)]));
+    let request,anchor,readPlan;
     if(!plan){
-      body.append(el('p','ניתן להגדיר יעד גם באמצעות MCP. יש לבחור בקשה מקורית ומשימה קיימת ולהגדיר תנאי קבלה מבוססי תוצאות.'));
-      request=selectField('בקשה מקורית',v.requests.map(r=>[r.id,r.text.slice(0,140)]));
-      anchor=selectField('משימת עוגן',v.tasks.map(t=>[t.id,t.goal.slice(0,120)+' · '+t.state]));
-      criteria=el('textarea');criteria.rows=9;criteria.required=true;
-      criteria.placeholder='מערך JSON של steps ו-completion_criteria לפי חוזה V2; ניתן לבקש מהצ׳אט להכין דרך MCP.';
-      form.append(request.wrap,anchor.wrap,el('label','תוכנית ותנאי קבלה (JSON)'),criteria);
+      body.append(el('p','בחר את הבקשה המקורית. ניתן להכין טיוטה מתוך רשימת השלבים בבקשה, לערוך אותה ולהוסיף תנאי קבלה מדידים. הטיוטה אינה מפעילה כלים.'));
+      const availableRequests=v.requests.filter(r=>!newPlan||r.created>s.request_created);
+      const availableTasks=v.tasks.filter(t=>!newPlan||t.id!==s.task_id);
+      request=selectField('בקשה מקורית',availableRequests.map(r=>[r.id,r.text.slice(0,140)]));
+      anchor=selectField('משימת עוגן',availableTasks.map(t=>[t.id,t.goal.slice(0,120)+' · '+t.state]));
+      const preview=el('p'),draftStatus=el('p');
+      const constraints=el('textarea');constraints.rows=3;constraints.placeholder='מגבלות מקוריות, אחת בכל שורה';
+      const stepsHost=el('section'),finalHost=el('section');
+      const rows=[],finals=[];
+      const action=(label,fn)=>{const b=el('button',label);b.type='button';b.onclick=()=>{dirty=true;fn()};return b};
+      const valueField=(label,placeholder)=>{const f=field(label,'text','');f.input.placeholder=placeholder;return f};
+      function criterion(host,items){
+        const node=el('fieldset');
+        const description=valueField('תנאי קבלה','מה צריך להיות מוכח?');
+        const tool=valueField('כלי שמחזיר ראיה','read_file / candidate_inspect / ...');
+        const key=valueField('שם שדה בתוצאת הכלי','path / content / revision / ...');
+        const value=valueField('ערך צפוי מדויק','טקסט או ערך מספרי/בוליאני');
+        const type=selectField('סוג ערך',[['text','טקסט'],['json','ערך JSON']]);
+        const kind=selectField('דרישת תיעוד',[['','רגיל'],['index','אינדקס'],['checkpoint','נקודת המשך']]);
+        const record={description,tool,key,value,type,kind,node};
+        const remove=action('הסר תנאי',()=>{items.splice(items.indexOf(record),1);node.remove()});
+        node.append(description.wrap,tool.wrap,key.wrap,value.wrap,type.wrap,kind.wrap,remove);
+        items.push(record);host.append(node);return record;
+      }
+      function step(text=''){
+        if(rows.length>=40)throw Error('אפשר להגדיר עד 40 שלבים');
+        const node=el('fieldset'),objective=valueField('מטרת השלב','תוצאה נדרשת');
+        objective.input.value=text;
+        const host=el('section'),items=[],record={node,objective,items};
+        rows.push(record);
+        node.append(objective.wrap,host,action('הוסף תנאי קבלה',()=>criterion(host,items)),
+          action('הסר שלב',()=>{rows.splice(rows.indexOf(record),1);node.remove()}));
+        stepsHost.append(node);criterion(host,items);return {record,host};
+      }
+      function draft(){
+        const original=availableRequests.find(r=>r.id===request.input.value);
+        if(!original){preview.textContent='אין בקשה מקורית זמינה';return}
+        if(rows.length&&!confirm('להחליף את טיוטת השלבים הנוכחית?'))return;
+        preview.textContent=original.text;
+        stepsHost.replaceChildren();rows.length=0;
+        const marked=original.text.split(/\r?\n/).map(line=>line.match(/^\s*(?:\d+[.)]|[-*•])\s+(.+)\s*$/)).filter(Boolean).map(m=>m[1]);
+        // Preserve original wording; do not invent subgoals or tool evidence.
+        const objectives=marked.length>1?marked:[original.text.trim()];
+        for(const text of objectives.slice(0,40))step(text.slice(0,2400));
+        if(objectives.length>40)preview.textContent+='\nיש יותר מ-40 פריטים בבקשה; יש לצמצם את התוכנית לפני שמירה.';
+      }
+      function fillCriterion(c,data){
+        c.description.input.value=data.description||'';c.tool.input.value=data.tool||'';
+        c.key.input.value=data.result_field||'';c.value.input.value=data.expected_json||'';
+        c.type.input.value='json';c.kind.input.value=data.continuity_kind||'';
+      }
+      async function semanticDraft(){
+        if(!request.input.value||!anchor.input.value)throw Error('בחר בקשה ומשימת עוגן');
+        if(rows.length&&!confirm('להחליף את טיוטת השלבים הנוכחית?'))return;
+        const requestId=request.input.value,anchorId=anchor.input.value;
+        draftStatus.textContent='מכין הצעת תוכנית במודל המקומי. אין ביצוע פעולות.';
+        const before=JSON.stringify([constraints.value,...Array.from(form.querySelectorAll('input,select,textarea')).map(e=>e.type==='checkbox'?e.checked:e.value)]);
+        let proposal;
+        try{proposal=await api(path(id)+'/draft',{request_message_id:requestId,anchor_task_id:anchorId})}
+        catch(error){draftStatus.textContent='טיוטת המודל לא התקבלה';throw error}
+        const after=JSON.stringify([constraints.value,...Array.from(form.querySelectorAll('input,select,textarea')).map(e=>e.type==='checkbox'?e.checked:e.value)]);
+        if(opened!==id||!dialog.open||!form.isConnected||requestId!==request.input.value||anchorId!==anchor.input.value||before!==after)return;
+        if(!proposal.review_required||proposal.registered!==false||proposal.executed!==false)throw Error('תשובת טיוטה לא תקינה');
+        const data=proposal.draft;
+        stepsHost.replaceChildren();finalHost.replaceChildren();rows.length=0;finals.length=0;
+        constraints.value=(data.constraints||[]).join('\n');
+        for(const proposed of data.steps||[]){
+          const {record,host}=step(proposed.objective);
+          if(proposed.acceptance?.length){
+            fillCriterion(record.items[0],proposed.acceptance[0]);
+            for(const c of proposed.acceptance.slice(1))fillCriterion(criterion(host,record.items),c);
+          }
+        }
+        for(const c of data.completion_criteria||[])fillCriterion(criterion(finalHost,finals),c);
+        if(!finals.length)criterion(finalHost,finals);
+        draftStatus.textContent='טיוטה בלבד ('+(proposal.model||'מודל מקומי')+'). יש לבדוק ולהשלים שדות חסרים לפני שמירה. '+(data.notes||[]).join(' · ');
+        dirty=true;
+      }
+      function serialize(items,prefix){
+        if(!items.length)throw Error('נדרש לפחות תנאי קבלה אחד');
+        return items.map((c,i)=>{
+          const description=c.description.input.value.trim(),tool=c.tool.input.value.trim(),key=c.key.input.value.trim();
+          if(!description||!tool||!key)throw Error('יש להשלים תיאור, שם כלי ושדה ראיה לכל תנאי');
+          if(['exit_code','verified','status','success','ok'].includes(key))throw Error('תנאי קבלה דורש שדה ראיה קונקרטי, לא דגל הצלחה בלבד');
+          if(!c.value.input.value.trim())throw Error('יש להזין ערך צפוי (השתמש ב-JSON עבור מחרוזת ריקה)');
+          const value=c.type.input.value==='json'?JSON.parse(c.value.input.value):c.value.input.value;
+          const expected={tool,result_equals:{[key]:value}};
+          if(c.kind.input.value)expected.continuity_kind=c.kind.input.value;
+          return {id:prefix+'-'+(i+1),description,verifier_type:'custom',expected};
+        });
+      }
+      readPlan=()=>{
+        const original=availableRequests.find(r=>r.id===request.input.value);
+        if(!original||!anchor.input.value||!rows.length)throw Error('נדרשות בקשה מקורית, משימת עוגן ושלב');
+        const steps=rows.map((r,i)=>{
+          const objective=r.objective.input.value.trim();if(!objective)throw Error('מטרת שלב חסרה');
+          return {id:'step-'+(i+1),plan_version:1,objective,dependencies:i?['step-'+i]:[],acceptance:serialize(r.items,'accept-'+(i+1))};
+        });
+        return {request_message_id:original.id,plan:{task_id:anchor.input.value,goal:original.text,version:1,constraints:constraints.value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean),steps,completion_criteria:serialize(finals,'final')}};
+      };
+      request.input.onchange=()=>{const original=availableRequests.find(r=>r.id===request.input.value);preview.textContent=original?.text||''};
+      request.input.onchange();
+      const aiDraft=action('הכן טיוטה באמצעות המודל המקומי',()=>safe(async()=>{aiDraft.disabled=true;try{await semanticDraft()}finally{aiDraft.disabled=false}}));
+      form.append(request.wrap,anchor.wrap,preview,el('label','מגבלות היעד'),constraints,action('הכן טיוטה מהבקשה',draft),aiDraft,draftStatus,stepsHost,action('הוסף שלב',()=>step()),el('h3','תנאי קבלה סופיים'),finalHost,action('הוסף תנאי סופי',()=>criterion(finalHost,finals)));
+      criterion(finalHost,finals);
+      if(newPlan)form.append(action('חזור ליעד הקודם',()=>{newPlan=false;dirty=false;safe(()=>render(id))}));
     }
     const save=el('button',plan?'שמור הגדרות':'התחל פיקוח');save.type='submit';form.append(save);
     form.onsubmit=e=>{e.preventDefault();safe(async()=>{
       if(opened!==id||selected!==id)throw Error('השיחה שנבחרה השתנתה');
       const data=Object.fromEntries(Object.entries(fields).map(([k,f])=>[k,f.input.type==='checkbox'?f.input.checked:Number(f.input.value)]));
-      if(data.automatic_feedback&&!s.automatic_feedback&&!confirm('לאפשר שליחת משוב אוטומטי מוגבל לכתובת השיחה השמורה, רק לאחר בקשת המשך מפורשת מהצ׳אט?'))return;
-      if(plan){if(s.state==='done')delete data.enabled;await api(path(id)+'/settings',{expected_revision:s.revision,...data})}
-      else{const raw=JSON.parse(criteria.value);const original=v.requests.find(r=>r.id===request.input.value);if(!original||!anchor.input.value)throw Error('נדרשות בקשה ומשימת עוגן');delete data.enabled;await api(path(id)+'/start',{request_message_id:original.id,plan:{...raw,task_id:anchor.input.value,goal:original.text,version:1},...data})}
-      await render(id);toast('הגדרות הפיקוח נשמרו');
+      if(data.automatic_feedback&&(!plan||!s.automatic_feedback)&&!confirm('לאפשר שליחת משוב אוטומטי מוגבל לכתובת השיחה השמורה, רק לאחר בקשת המשך מפורשת מהצ׳אט?'))return;
+      if(plan){
+        if(s.state==='done')delete data.enabled;
+        const changed=Object.fromEntries(Object.entries(data).filter(([k,value])=>value!==initialSettings[k]));
+        if(Object.keys(changed).length)await api(path(id)+'/settings',{expected_revision:s.revision,...changed});
+      }
+      else{const proposed=readPlan();delete data.enabled;await api(path(id)+'/start',{...proposed,...data});newPlan=false}
+      dirty=false;await render(id);toast('הגדרות הפיקוח נשמרו');
     })};
     body.append(form);
-    body.append(button('רענן מצב',()=>safe(()=>render(id))));
+    body.append(button('רענן מצב',()=>safe(async()=>{dirty=false;await render(id)})));
   }
-  trigger.onclick=()=>safe(async()=>{if(!selected){toast('בחר שיחה תחילה');return}opened=selected;dialog.showModal();await render(opened)});
+  trigger.onclick=()=>safe(async()=>{if(!selected){toast('בחר שיחה תחילה');return}opened=selected;dirty=false;dialog.showModal();await render(opened);if(!dialog.open||!opened)return;refreshTimer=setInterval(async()=>{if(!dialog.open||dirty||rendering||opened!==selected)return;rendering=true;try{await render(opened,true)}catch(error){console.warn('Supervisor status refresh',error)}finally{rendering=false}},5000)});
 })();
