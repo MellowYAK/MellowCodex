@@ -1,3 +1,7 @@
+## 2026-12-05 — 0.30.0 activation and deployment gate
+
+Candidate 9c082a1d603b4f9cadc5daf56059e9c4 revision 1 retained verified evidence: 210 passed in 44.79s. The new control-plane gate tests passed 10/10 in 1.37s. Version-only pyproject updates are accepted while dependency changes remain blocked. Control-plane update 09a5b5b76a5742bb95c2a88117dcad56 reached ACTIVE_VERIFIED; local Hub and MCP Gateway returned HTTP 200. External ChatGPT feedback was not exercised.
+
 ## 2026-12-05 ? 0.30.0 source delivery, no new validation
 
 Historical evidence: candidate da0041f4dbb54aee9f5b43883a6b558f revision 18, 195 focused tests passed in 38.31 seconds. The isolated live runner demonstrated recorded local effects, pause, final evidence and durable state readback. It did not establish an authorized external continuation receipt.
