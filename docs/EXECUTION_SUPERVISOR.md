@@ -1,11 +1,21 @@
-# Execution Supervisor ? 0.30.0 source candidate
+# Execution Supervisor - 0.31.0
+
+## Current release status - 2026-12-05
+
+The 0.30.0 feedback implementation was published and installed; the subsequent 0.31.0 source release consolidates the activated deployment infrastructure and documentation. The tested feedback candidate passed 210 focused tests. The live installed version metadata is still 0.30.0. The Hub control-plane update and staged Guard handover reached ACTIVE_VERIFIED. This does not establish live external feedback acceptance.
+
+The installed and published gateway sources define the five supervisor MCP operations: status, draft, review, start and configure. A connected ChatGPT session may still have an older tool catalog; use the supported connector refresh procedure when the new tools are absent. Do not treat a successful generic health call as proof of supervisor tool availability. The current source and runtime version need not be identical.
+
+Local semantic drafting, local advisory review and optional automatic local annotations are implemented. Model proposals never register a plan or verify completion by themselves. External continuation still requires the exact saved conversation, explicit authorization and a fresh voluntary continuation signal. The remaining product acceptance is live shared GUI/MCP state and authorized feedback behavior; no arbitrary external model continuation is promised. See VALIDATION.md for actual evidence.
+
+The development-delivery sections below retain historical context and do not describe the present deployment status.
 
 The execution supervisor extends the existing MellowCodex feedback bridge and V2 plan repository. It does not create a second project index, grant owner permissions, or execute tasks by itself.
 
 ## Use
 
 1. In the existing MCP conversation, mirror the actual human request using the stable conversation key and, only if supplied by the client or user, its exact ChatGPT conversation URL. A local chat ID is not a remote URL.
-2. Call `execution_supervisor_status` for the mirrored request ID and an existing task anchor. Register the original goal and ordered steps, each with mandatory, concrete recorded-tool-result acceptance criteria, and final acceptance criteria using `execution_supervisor_start`. The existing V2 plan store is authoritative. Generic success flags are not enough.
+2. Call `execution_supervisor_status(chat_id)` to read the current supervision state. Use the mirrored request ID and existing task anchor when drafting or registering a plan. Register the original goal and ordered steps, each with mandatory, concrete recorded-tool-result acceptance criteria, and final acceptance criteria using `execution_supervisor_start`. The existing V2 plan store is authoritative. Generic success flags are not enough.
 3. In the local Hub sidebar, open **פיקוח ביצוע** to view the goal, verified steps, remaining criteria, receipt state, and configure the existing supervisor. The same settings are accessible with `execution_supervisor_configure`. Default idle grace is 30 seconds, with at most 3 feedback attempts without progress and 20 overall; the supervisor is opt-in and automatic external feedback is OFF by default.
 4. Automatic feedback requires explicit user authorization for the saved exact URL, a verified idle assistant turn responding to the original user request or a confirmed supervisor receipt, no pending effects, no user draft, and this strict voluntary continuation packet:
 
