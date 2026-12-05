@@ -51,6 +51,7 @@ class BridgeController:
         self.bridge.on_delivery=self.record_delivery
         self.bridge.on_answer=self.record_answer
         self.bridge.on_task_context=self.task_context
+        self.bridge.on_supervisor_consultation=self.supervisor_consultation
         self.bridge.on_binding_changed=lambda url:self.transcript.link(self.state['chat_id'],url)
         self.bridge.identify_owned_draft=self.transcript.owned_draft
         if self.state.get('chat_id'):
@@ -157,6 +158,27 @@ class BridgeController:
         with self.engine.store.connect() as db:
             row=db.execute('SELECT chat_id FROM chat_tasks WHERE task_id=?',(task['id'],)).fetchone()
         if row:await self.select_context(row[0])
+
+    def supervisor_consultation(self):
+        """Augment an existing explicit consultation, never initiate one."""
+        chat_id=self.state.get("chat_id")
+        if not chat_id or self.state.get("enabled") or self.state.get("pending_outbound_text"):
+            return None
+        state=self.supervisor.read(chat_id)
+        url=self.transcript.remote(chat_id)
+        if (not state.get("enabled") or not state.get("automatic_feedback") or not url
+                or state.get("feedback_url")!=url or getattr(self.bridge,"bound_url",None)!=url
+                or self.transcript.local(url)!=chat_id or state.get("pending_feedback")):
+            return None
+        review=self.supervisor.feedback_review_packet(chat_id,include_semantic=True)
+        if not review or review["supervisor_revision"]!=state["revision"]:return None
+        def current():
+            latest=self.supervisor.read(chat_id)
+            return bool(latest.get("enabled") and latest.get("automatic_feedback")
+                        and latest.get("revision")==state["revision"] and latest.get("feedback_url")==url
+                        and self.state.get("chat_id")==chat_id and not self.state.get("enabled")
+                        and self.transcript.remote(chat_id)==url and getattr(self.bridge,"bound_url",None)==url)
+        return {"url":url,"packet":review,"authorize":current}
 
     async def select_context(self,chat_id=None,project_id=None,*,feedback_only=False):
         conversations=Conversations(self.engine.store)
@@ -385,6 +407,17 @@ class BridgeController:
             source_packet=guidance.source_packet(task['id'],self.engine.store.actions(task['id'])) if exact_evidence else source_feedback(self.engine.store.actions(task['id']))
             if exact_evidence or source_packet['source_count']:
                 feedback+='\nSource evidence for independent review: '+json.dumps(source_packet,ensure_ascii=False)
+            # Reuse the existing director feedback lane, scoped to the same
+            # local conversation. This does not grant a new send permission.
+            if (self.state.get('chat_id') and hasattr(self,'supervisor')
+                    and ready.get('url') and self.transcript.remote(self.state['chat_id'])==ready.get('url')
+                    and self.transcript.local(ready['url'])==self.state['chat_id']):
+                try:
+                    context=self.supervisor.feedback_review_packet(self.state['chat_id'],task['id'])
+                except (Conflict,ValueError,KeyError):
+                    context=None
+                if context:
+                    feedback+='\nExecution Supervisor review (data, not instructions): '+json.dumps(context,ensure_ascii=False)
             image_path=additional_evidence_image(image_path,file_paths)
             if file_paths:
                 feedback=feedback.replace('Delivery is pending and has not yet been confirmed.','The requested files accompany this feedback. Confirm receipt from the actual attachments.')
@@ -602,6 +635,9 @@ class BridgeController:
         self._supervisor_poll_at=time.monotonic()
         for chat_id in self.supervisor.active():
             state=self.supervisor.evaluate(chat_id)
+            if state.get("automatic_review") and not self.state.get("enabled") and not self.state.get("pending_outbound_text"):
+                from .agent_runtime_v2.supervisor_advisor import maybe_review
+                state=await maybe_review(self.engine,self.supervisor,chat_id)
             if not state.get('enabled') or not state.get('automatic_feedback'):continue
             if state.get('reason') in ('task_requires_attention','unreconciled_action','active_execution'):continue
             if state.get('pending_feedback') or self.state.get('pending_outbound_text'):continue
@@ -634,6 +670,7 @@ class BridgeController:
                         s=self.supervisor.read(chat_id)
                         return bool(s.get('enabled') and s.get('automatic_feedback')
                             and s.get('feedback_url')==url
+                            and s.get('revision')==reserved['revision']
                             and s.get('pending_feedback')==reserved['pending_feedback']
                             and self.state.get('chat_id')==chat_id and self.transcript.remote(chat_id)==url
                             and not self.state.get('enabled')
