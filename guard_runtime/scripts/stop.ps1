@@ -35,7 +35,20 @@ if($cfg.relay_enabled -eq $true){
     try{$relayResult=($relayOutput -join [Environment]::NewLine)|ConvertFrom-Json -ErrorAction Stop}
     catch{throw 'Relay stop returned invalid JSON; preserving all process ownership records'}
     if(-not $relayResult -or -not $relayResult.PSObject.Properties['state']){
-        throw 'Relay stop returned no state; preserve ownership records for explicit recovery'
+        # The relay may have stopped successfully before its reply was lost.
+        # An independent status read is required before accepting that result.
+        $statusOutput=@(& $python '-m' 'mellow_guard.relay' 'status')
+        $statusExit=$LASTEXITCODE
+        try{$statusResult=($statusOutput -join [Environment]::NewLine)|ConvertFrom-Json -ErrorAction Stop}
+        catch{throw 'Relay stop reply missing and status unreadable; preserve ownership records'}
+        if($statusExit -ne 0 -or -not $statusResult -or
+           -not $statusResult.PSObject.Properties['state'] -or
+           [string]$statusResult.state -notin @('stopped','disabled') -or
+           $statusResult.owned -eq $true){
+            throw 'Relay stop reply missing and stopped state unverified; preserve ownership records'
+        }
+        $relayResult=$statusResult
+        $relayExit=0
     }
     if($relayExit -ne 0 -or [string]$relayResult.state -notin @('stopped','disabled') -or $relayResult.owned -eq $true){
         throw ('Relay stop not confirmed; state='+[string]$relayResult.state+'; preserve all processes')

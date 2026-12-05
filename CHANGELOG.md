@@ -2,6 +2,7 @@
 
 - Added versioned Guard source and an owner-approved prepare/handover path. Preparing a release leaves the active pointer unchanged; handover verifies package hashes, ownership receipts and the exact relay before switching, with a journal and rollback attempt.
 - Activated Guard release `0.1.1-b7d9e86eed069841` after reconciling two stale receipts for absent processes. An interrupted handover was recovered through owner checks and the official relay reconciliation path. Dependency environment replacement, authenticated external MCP verification and post-start rollback remain open.
+- Updated Guard start/stop source to verify signed relay status when a lifecycle command returns no state. The follow-up release containing this change was prepared but not activated; owner handover refused an uncertain relay stop, leaving the prior release active.
 
 ## 0.30.0 ? 2026-12-05 (activated release)
 
