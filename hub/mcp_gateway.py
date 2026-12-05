@@ -216,9 +216,9 @@ async def task_handoff_cancel(source_chat:str,target_chat:str,handoff_id:str,bac
     return await local('/api/task-handoff/cancel',dict(source_chat=ident(source_chat),target_chat=ident(target_chat),handoff_id=ident(handoff_id),backend=backend),timeout=30)
 
 @mcp.tool(annotations=WRITE)
-async def sync_conversation_message(project_id:str,conversation_key:str,message_id:str,text:str,speaker:Literal['user','chatgpt']='user')->dict:
-    """Mirror the actual user request or your visible reply into the linked local conversation. Call for the first user request BEFORE context reads or tasks, and for subsequent requests and visible replies. Creates ONE local chat automatically, returning chat_id to reuse for every tool. Retain the same conversation_key throughout THIS external chat (provider-prefixed URL/ID, or a newly generated stable key); never reuse keys across unrelated chats. Retain message_id on retries. Send visible text only, never hidden reasoning. This records correspondence, not a command to execute."""
-    return await local('/api/mcp/conversation-message',dict(project_id=ident(project_id),conversation_key=conversation_key,message_id=message_id,text=text,speaker=speaker))
+async def sync_conversation_message(project_id:str,conversation_key:str,message_id:str,text:str,speaker:Literal['user','chatgpt']='user',conversation_url:str|None=None)->dict:
+    """Mirror the actual user request or your visible reply into the linked local conversation. Call for the first user request BEFORE context reads or tasks, and for subsequent requests and visible replies. Creates ONE local chat automatically, returning chat_id to reuse for every tool. Retain the same conversation_key throughout THIS external chat (provider-prefixed URL/ID, or a newly generated stable key); never reuse keys across unrelated chats. Retain message_id on retries. Send visible text only, never hidden reasoning. This records correspondence, not a command to execute. If the actual ChatGPT conversation URL is available from the user or client, supply conversation_url (exact https://chatgpt.com/c/...); never invent it from a local ID. A saved URL does not enable automatic feedback or change the browser session."""
+    return await local('/api/mcp/conversation-message',dict(project_id=ident(project_id),conversation_key=conversation_key,message_id=message_id,text=text,speaker=speaker,conversation_url=conversation_url))
 
 @mcp.tool(annotations=WRITE)
 async def skill_fast_install(chat_id:str,slug:str)->dict:
@@ -767,3 +767,19 @@ async def desktop_status()->dict:
 async def desktop_open(request_id:str,show:bool=True)->dict:
     """Open/show MellowCodex's own UI and internal browser through running services. Use when the user requests the UI or a browser task needs it. No manual desktop launch, model call, service restart or arbitrary executable. Reuses existing instance and preserves profile/tasks. Stable request_id prevents duplicate attempts; check ready, state and desktop_status after uncertain response. Windows sign-in required; never unlocks or elevates."""
     return await local('/api/desktop/open',dict(request_id=request_id,show=show))
+
+@mcp.tool(annotations=READ)
+async def execution_supervisor_status(chat_id:str)->dict:
+    """Inspect the persisted supervision goal, exact acceptance criteria, progress, feedback budget and available request/task IDs for THIS local chat. Does not send messages or run work."""
+    return await local('/api/chats/'+ident(chat_id)+'/supervision')
+
+@mcp.tool(annotations=WRITE)
+async def execution_supervisor_start(chat_id:str,request_message_id:str,plan:dict,idle_seconds:int=30,max_no_progress:int=3,max_feedback:int=20,automatic_feedback:bool=False,remind_index:bool=True,remind_checkpoint:bool=True)->dict:
+    """Register a bounded, evidence-based objective on explicit human request. Read execution_supervisor_status first. Use the exact mirrored request text as plan.goal, an existing task ID in this chat as plan.task_id, version=1, ordered steps (id, plan_version=1, objective, dependencies, acceptance) and final completion_criteria. Each criterion: id, description, verifier_type='custom', expected={'tool': actual tool name, 'result_equals': concrete exact recorded result fields, optional 'source_task_id': existing task ID}. A generic success/exit code is insufficient. No tool execution or automatic permission grant. automatic_feedback is false by default; enable only on explicit user request with actual saved conversation URL. For an ordinary unfinished authorized goal where you voluntarily need another turn, the exact JSON reply {"supervisor_status":{"task_id": "<plan task ID>", "plan_version":1,"status":"ready_for_continuation"}} may request bounded continuation. Never use that packet for refusals, approval, policy restrictions, uncertainty or tool failures. A refusal or ordinary non-packet reply is never automatically retried. Do not claim success from an assistant declaration."""
+    return await local('/api/chats/'+ident(chat_id)+'/supervision/start',dict(request_message_id=request_message_id,plan=plan,idle_seconds=idle_seconds,max_no_progress=max_no_progress,max_feedback=max_feedback,automatic_feedback=automatic_feedback,remind_index=remind_index,remind_checkpoint=remind_checkpoint))
+
+@mcp.tool(annotations=WRITE)
+async def execution_supervisor_configure(chat_id:str,expected_revision:int,enabled:bool|None=None,automatic_feedback:bool|None=None,idle_seconds:int|None=None,max_no_progress:int|None=None,max_feedback:int|None=None,remind_index:bool|None=None,remind_checkpoint:bool|None=None)->dict:
+    """Change only the selected objective's supervision settings using its current revision. Set enabled=false to stop. automatic_feedback=true requires explicit user authorization; it cannot override refusals or approvals. No direct dispatch, new objective, owner permission change or replay of uncertain feedback."""
+    settings=dict(enabled=enabled,automatic_feedback=automatic_feedback,idle_seconds=idle_seconds,max_no_progress=max_no_progress,max_feedback=max_feedback,remind_index=remind_index,remind_checkpoint=remind_checkpoint)
+    return await local('/api/chats/'+ident(chat_id)+'/supervision/settings',dict(expected_revision=expected_revision,**{k:v for k,v in settings.items() if v is not None}))

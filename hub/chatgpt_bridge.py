@@ -286,8 +286,21 @@ class ChatGPTBridge:
                     await self.browser.show_selected();return result
             await asyncio.sleep(.5)
         raise ObservationError('The requested ChatGPT conversation is still loading; complete login if required in that tab')
-    async def send(self,text,image_path=None,file_paths=None):
+    async def send(self,text,image_path=None,file_paths=None,*,expected_turn=None,authorize=None):
+        def check_turn(observed,owned_draft=None):
+            if expected_turn is None:return
+            url,user_id,reply_id=expected_turn
+            users=observed.get('user_messages') or []
+            replies=observed.get('replies') or []
+            if (not authorize or not authorize() or observed.get('url')!=url
+                or not users or not replies or users[-1].get('id')!=user_id
+                or replies[-1].get('id')!=reply_id or observed.get('generating')
+                or observed.get('overlay') or observed.get('login_required')
+                or not observed.get('composer')
+                or (owned_draft is not None and observed.get('draft','').strip()!=owned_draft.strip())):
+                raise SubmissionBlocked('supervisor_boundary_changed','Feedback authorization or observed turn changed; no submission attempted.')
         state=await self.read()
+        check_turn(state)
         if state.get('login_required'):raise SubmissionBlocked('login_required','Sign in to ChatGPT in the agent browser before starting PLAY. No message was sent.')
         if not state['composer']:raise SubmissionBlocked('composer_unavailable','ChatGPT composer is unavailable. No message was sent.')
         if state['generating']:raise SubmissionBlocked('generating','ChatGPT is still generating a response. No message was sent.')
@@ -341,6 +354,7 @@ class ChatGPTBridge:
         # Upload processing can resize a background Qt page to zero. Restore
         # the same page viewport before addressing the composer; never reupload.
         await self.browser.connect()
+        if expected_turn is not None:check_turn(await self.read(),owned_draft='')
         await composer.fill(text,timeout=8000)
         send=page.locator(SEND)
         # React may mount the send control after the composer input event.
@@ -352,6 +366,7 @@ class ChatGPTBridge:
         # Keyboard activation avoids pointer-stability waits on background Qt
         # tabs and uses normal browser input rather than an untrusted JS click.
         # Activate once; only a new matching message proves delivery.
+        if expected_turn is not None:check_turn(await self.read(),owned_draft=text)
         if getattr(self,'on_submission',None):self.on_submission()
         await send.press('Enter',timeout=8000)
         for _ in range(120):
