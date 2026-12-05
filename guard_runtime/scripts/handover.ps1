@@ -2,7 +2,7 @@
 param(
  [Alias('Home')][string]$GuardHome='',
  [Parameter(Mandatory=$true)][ValidatePattern('^0\.[0-9]+\.[0-9]+-[a-f0-9]{16}$')][string]$ReleaseId,
- [switch]$DryRun
+ [switch]$DryRun, [switch]$DeferStart, [switch]$Finalize, [switch]$RollbackPending
 )
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
@@ -17,6 +17,54 @@ $lockPath=Join-Path $GuardHome 'state\release-handover.lock'
 [IO.Directory]::CreateDirectory((Split-Path -Parent $lockPath))|Out-Null
 $lock=[IO.File]::Open($lockPath,[IO.FileMode]::OpenOrCreate,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)
 try {
+ if(@(@($DeferStart,$Finalize,$RollbackPending) | Where-Object {$_}).Count -gt 1){throw 'Choose one handover phase'}
+ $deferredJournal=Join-Path (Join-Path $GuardHome 'history') ('handover-ordinary-'+$ReleaseId+'.json')
+ if($Finalize -or $RollbackPending){
+   if(-not (Test-Path -LiteralPath $deferredJournal -PathType Leaf)){throw 'No deferred handover journal'}
+   $status=Get-Content -LiteralPath $deferredJournal -Raw -Encoding UTF8|ConvertFrom-Json
+   if([string]$status.new_release -cne $ReleaseId -or [string]$status.state -cne 'AWAITING_ORDINARY_START'){
+     throw 'Deferred handover state mismatch'
+   }
+   $selected=Read-GuardRelease $GuardHome
+   if([string]$selected.config.release_id -cne $ReleaseId){throw 'Active release changed during handover'}
+   $guardReceipt=Join-Path $GuardHome 'state\process.json'
+   $gatewayReceipt=Join-Path $GuardHome 'state\gateway-process.json'
+   if($RollbackPending){
+     if(Test-Path -LiteralPath $guardReceipt){
+       if($DryRun){throw 'Stop new Guard through its verified owner script before rollback dry run'}
+       Push-Location $selected.path
+       try {& (Join-Path $selected.path 'scripts\stop.ps1') -GuardHome $GuardHome|Out-Null}
+       finally {Pop-Location}
+     }
+     if((Test-Path -LiteralPath $guardReceipt) -or (Test-Path -LiteralPath $gatewayReceipt)){
+       throw 'New process receipts remain; pointer not restored'
+     }
+     if($DryRun){Write-Output ('DRY_RUN rollback deferred handover='+$ReleaseId);return}
+     Write-GuardJson (Join-Path $GuardHome 'current.json') $status.old_config
+     $status.state='ROLLED_BACK_AWAITING_ORDINARY_START'
+     $status.updated_utc=[DateTime]::UtcNow.ToString('o')
+     Write-GuardJson $deferredJournal $status
+     Write-Output ('ROLLED_BACK select old Guard release='+[string]$status.old_release)
+     return
+   }
+   foreach($receipt in @($guardReceipt,$gatewayReceipt)){
+     if($receipt -eq $gatewayReceipt -and $selected.config.gateway_enabled -ne $true){continue}
+     if(-not (Test-Path -LiteralPath $receipt -PathType Leaf)){throw 'New Guard receipt missing'}
+     $owned=Get-Content -LiteralPath $receipt -Raw -Encoding UTF8|ConvertFrom-Json
+     if([string]$owned.release_id -cne $ReleaseId -or
+       -not (Get-Process -Id ([int]$owned.pid) -ErrorAction SilentlyContinue)){
+       throw 'New Guard receipt not active for selected release'
+     }
+     if(-not (Get-NetTCPConnection -LocalPort ([int]$owned.port) -State Listen -ErrorAction SilentlyContinue)){
+       throw 'New Guard listener missing'
+     }
+   }
+   if($DryRun){Write-Output ('DRY_RUN finalize deferred handover='+$ReleaseId);return}
+   $status.state='ACTIVE_VERIFIED';$status.updated_utc=[DateTime]::UtcNow.ToString('o')
+   Write-GuardJson $deferredJournal $status
+   Write-Output ('ACTIVE_VERIFIED deferred Guard release='+$ReleaseId)
+   return
+ }
  $old=Read-GuardRelease $GuardHome
  $oldId=[string]$old.config.release_id
  if($oldId -ceq $ReleaseId){throw 'Target release is already active'}
@@ -89,6 +137,7 @@ try {
    & (Join-Path $old.path 'scripts\stop.ps1') -GuardHome $GuardHome -DryRun | Out-Null
  }
  if($DryRun){Write-Output ('DRY_RUN handover '+$oldId+' -> '+$ReleaseId+' stale_receipts='+$stale.Count);return}
+ if($DeferStart -and (Test-Path -LiteralPath $deferredJournal)){throw 'Deferred handover journal already exists'}
  $journal=Join-Path (Join-Path $GuardHome 'history') ('handover-'+[guid]::NewGuid().ToString('N')+'.json')
  $status=@{old_release=$oldId;new_release=$ReleaseId;state='PREFLIGHT_OK';updated_utc=[DateTime]::UtcNow.ToString('o')}
  Write-GuardJson $journal $status
@@ -124,7 +173,9 @@ try {
    }
    if(Test-Path -LiteralPath $guardReceipt){
      try {
-       & (Join-Path $old.path 'scripts\stop.ps1') -GuardHome $GuardHome | Out-Null
+       Push-Location $old.path
+       try {& (Join-Path $old.path 'scripts\stop.ps1') -GuardHome $GuardHome | Out-Null}
+       finally {Pop-Location}
      } catch {
        # The old stop script may have stopped its relay before failing. A
        # second official stop is allowed only after the old relay reports a
@@ -147,7 +198,9 @@ try {
           -not (Test-Path -LiteralPath $gatewayReceipt)){
          throw ('Old Guard stop failed; state requires owner review: '+$oldStopError)
        }
-       & (Join-Path $old.path 'scripts\stop.ps1') -GuardHome $GuardHome | Out-Null
+       Push-Location $old.path
+       try {& (Join-Path $old.path 'scripts\stop.ps1') -GuardHome $GuardHome | Out-Null}
+       finally {Pop-Location}
      }
    }
    if((Test-Path -LiteralPath $guardReceipt) -or (Test-Path -LiteralPath $gatewayReceipt)){
@@ -157,7 +210,16 @@ try {
    Write-GuardJson (Join-Path $GuardHome 'current.json') $next
    $switched=$true
    $status.state='NEW_SELECTED';Write-GuardJson $journal $status
-   & (Join-Path $newPath 'scripts\start.ps1') -GuardHome $GuardHome | Out-Null
+   if($DeferStart){
+     Write-GuardJson $deferredJournal @{old_release=$oldId;new_release=$ReleaseId;old_config=$old.config;
+       state='AWAITING_ORDINARY_START';updated_utc=[DateTime]::UtcNow.ToString('o')}
+     $status.state='AWAITING_ORDINARY_START';Write-GuardJson $journal $status
+     Write-Output ('AWAITING_ORDINARY_START Guard release='+$ReleaseId)
+     return
+   }
+   Push-Location $newPath
+   try {& (Join-Path $newPath 'scripts\start.ps1') -GuardHome $GuardHome | Out-Null}
+   finally {Pop-Location}
    $deadline=[DateTime]::UtcNow.AddSeconds(45)
    do {
      Start-Sleep -Milliseconds 500
@@ -183,19 +245,23 @@ try {
    if($switched){
      try {
        if(Test-Path -LiteralPath $guardReceipt){
-         & (Join-Path $newPath 'scripts\stop.ps1') -GuardHome $GuardHome | Out-Null
+         Push-Location $newPath
+         try {& (Join-Path $newPath 'scripts\stop.ps1') -GuardHome $GuardHome | Out-Null}
+         finally {Pop-Location}
        }
        if((Test-Path -LiteralPath $guardReceipt) -or (Test-Path -LiteralPath $gatewayReceipt)){
          throw 'New process receipts remain; keep new pointer for owner recovery'
        }
        Write-GuardJson (Join-Path $GuardHome 'current.json') $old.config
-       & (Join-Path $old.path 'scripts\start.ps1') -GuardHome $GuardHome | Out-Null
+       Push-Location $old.path
+       try {& (Join-Path $old.path 'scripts\start.ps1') -GuardHome $GuardHome | Out-Null}
+       finally {Pop-Location}
        $status.state='ROLLED_BACK';Write-GuardJson $journal $status
      } catch {
        $status.rollback_error=$_.Exception.Message;Write-GuardJson $journal $status
      }
    } elseif(-not (Test-Path -LiteralPath $guardReceipt)){
-     try {& (Join-Path $old.path 'scripts\start.ps1') -GuardHome $GuardHome | Out-Null}
+     try {Push-Location $old.path; try {& (Join-Path $old.path 'scripts\start.ps1') -GuardHome $GuardHome | Out-Null} finally {Pop-Location}}
      catch {$status.rollback_error=$_.Exception.Message;Write-GuardJson $journal $status}
    }
    throw

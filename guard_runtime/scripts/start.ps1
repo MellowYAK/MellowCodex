@@ -57,12 +57,16 @@ if($cfg.relay_enabled -eq $true){
     & (Join-Path $release.path 'scripts\start-gateway.ps1') -GuardHome $GuardHome
     if(-not $?){throw 'Guard started, but gateway launch failed; inspect owned receipts'}
     # Relay CLI is the sole SSH owner; parse its JSON. Exit zero alone is NOT success.
-    $relayOutput=@(& $python '-m' 'mellow_guard.relay' 'reconcile')
+    Push-Location $release.path
+    try {$relayOutput=@(& $python '-m' 'mellow_guard.relay' 'reconcile')}
+    finally {Pop-Location}
     $relayExit=$LASTEXITCODE
     try{$relayResult=($relayOutput -join [Environment]::NewLine)|ConvertFrom-Json -ErrorAction Stop}
     catch{throw 'Guard/gateway started, relay reconcile returned invalid JSON; inspect handover'}
     if(-not $relayResult -or -not $relayResult.PSObject.Properties['state']){
-        $statusOutput=@(& $python '-m' 'mellow_guard.relay' 'status')
+        Push-Location $release.path
+        try {$statusOutput=@(& $python '-m' 'mellow_guard.relay' 'status')}
+        finally {Pop-Location}
         $statusExit=$LASTEXITCODE
         try{$statusResult=($statusOutput -join [Environment]::NewLine)|ConvertFrom-Json -ErrorAction Stop}
         catch{throw 'Relay reconcile reply missing and status unreadable; inspect handover'}
