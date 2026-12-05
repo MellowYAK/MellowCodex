@@ -50,3 +50,13 @@ Next work: prepare and atomically adopt a separate dependency environment, inclu
 - קבצים ששונו: `hub/guardian/control_plane.py`, `tests/test_control_plane_update.py`, `CHANGELOG.md`, `VALIDATION.md`, קובץ זה.
 - פריסה: לא בוצעה; MellowCodex נשאר סגור לפי בקשת המשתמש. אין לטעון שהחלפת סביבות הושלמה.
 - פעולה מדויקת הבאה: לקשור את סביבת ה־Python המוכנה למעבר `hub_python` דרך Guard owner handover, להוסיף rollback מתואם, ואז לבצע מחזור קבלה חי יחיד.
+
+## CONTINUE checkpoint — revision 5
+
+- עדכון אחרון: 2026-12-05 22:35 +02:00. Worktree `E:\AI\worktrees\execution-supervisor-030`, branch `main`; המשימה והמועמד הם אלה הרשומים ברשומה 1.
+- שלב פעיל: סביבת תלויות IN_PROGRESS; חוזה התוכן IMPLEMENTED; התקנה ושחזור חי PENDING. אין DONE.
+- קוד: `hub/guardian/control_plane.py` בודק לפני עצירת השירותים שתצורת Guard בבעלות המשתמש מצביעה לסביבת Python שהוכנה, מזהה תהליכים שהופעלו בה, ומעביר את הנתיב להפעלה. בשחזור עקב כשל בריאות, המקור הישן מוחזר אך שירותים ישנים לא מופעלים כל עוד Guard מצביע לסביבה החדשה; המצב נשאר RECOVERY_REQUIRED עד להחזרת הגדרת הבעלים.
+- בדיקה ממוקדת: `tests/test_control_plane_update.py` — 12/12 עברו עם מתאם שירות מדומה. לא נבדקה החלפה חיה או סביבת תלויות אמיתית.
+- קבצים ששונו: `hub/guardian/control_plane.py`, `tests/test_control_plane_update.py`, `CHANGELOG.md`, `VALIDATION.md`, קובץ מצב זה.
+- חסם מדויק: `guard_runtime/scripts/handover.ps1` מחליף גרסת Guard שלמה ולא מציע שינוי `hub_python` בלבד. חיבור בין handover בעלים לבין הפעלת העדכון עדיין חסר. אין להריץ מעבר חי עד שמסלול מורשה זה ישלים גם שחזור של ההגדרה הקודמת. MellowCodex סגור על פי החלטת המשתמש.
+- הפעולה הבאה: לממש מעבר בעלים ממוקד ל־`hub_python` עם גיבוי ושחזור, לבדוק אותו בבדיקה ממוקדת, ואז לבצע פריסה וקבלה חיה אחת. Git publication לשינוי זה: PENDING.

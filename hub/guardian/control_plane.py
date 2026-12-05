@@ -132,6 +132,15 @@ def read(job):
                 raise ValueError('Release backup/content changed')
     return manifest
 
+def owner_environment_selected(manifest):
+    environment=manifest.get('environment')
+    if not environment:return True
+    home=Path(os.environ.get('MELLOW_GUARD_HOME',str(Path(os.environ.get('PROGRAMDATA','C:/ProgramData'))/'MellowGuard')))
+    config=home/'current.json'
+    if not config.is_file():return False
+    selected=json.loads(config.read_text(encoding='utf-8')).get('hub_python')
+    return bool(selected) and Path(selected).resolve()==Path(environment['python']).resolve()
+
 def record(job,state,**fields):
     old=json.loads((job/'status.json').read_text())
     old.update(state=state,updated=time.time(),**fields)
@@ -181,7 +190,9 @@ class Services:
             try:
                 args=p.cmdline()
                 if p.pid==os.getpid() or not args:continue
-                if Path(p.exe()).resolve() not in {Path(self.m['python']).resolve(),Path(self.m.get('runtime_python',self.m['python'])).resolve()}:continue
+                accepted={Path(self.m['python']).resolve(),Path(self.m.get('runtime_python',self.m['python'])).resolve()}
+                if self.m.get('environment'):accepted.add(Path(self.m['environment']['python']).resolve())
+                if Path(p.exe()).resolve() not in accepted:continue
                 if Path(p.cwd()).resolve()!=Path(self.m['live']).resolve():continue
                 if 'hub.app:app' in args or 'hub.mcp_gateway:app' in args or ('-m' in args and 'hub.mcp_gateway' in args):result.append(p)
             except (psutil.Error,OSError):continue
@@ -197,7 +208,7 @@ class Services:
     def gateway_managed_by_hub(self):
         config=Path(self.m['root'])/'state'/'relay.json'
         return config.is_file() and bool(json.loads(config.read_text(encoding='utf-8')).get('enabled'))
-    def start(self):
+    def start(self,python=None):
         import psutil
         if self.owned():raise RuntimeError('Existing owned services still running')
         env=os.environ.copy();env['LOCAL_AGENT_ROOT']=self.m['root'];env['PYTHONUTF8']='1'
@@ -214,7 +225,7 @@ class Services:
         log.parent.mkdir(parents=True,exist_ok=True)
         with log.open('ab') as output:
             for args in commands:
-                p=subprocess.Popen([self.m['python'],*args],cwd=self.m['live'],env=env,
+                p=subprocess.Popen([python or self.m['python'],*args],cwd=self.m['live'],env=env,
                     stdin=subprocess.DEVNULL,stdout=output,stderr=output,
                     creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
                 self.started.append((p.pid,psutil.Process(p.pid).create_time()))
@@ -243,7 +254,7 @@ class Services:
 
 def activate(job,driver=None,recover=False):
     job=Path(job);m=read(job);driver=driver or Services(m)
-    if m.get('environment'):
+    if m.get('environment') and not recover and not owner_environment_selected(m):
         raise ValueError('Dependency environment activation requires owner hub_python handover')
     # All updaters use the same OS-owned fence, outside the replaceable source.
     import msvcrt
@@ -264,13 +275,16 @@ def activate(job,driver=None,recover=False):
             record(job,'STOPPING');driver.stop()
             if recover:raise RuntimeError('Recovering interrupted update')
             record(job,'INSTALLING');install(job,m)
-            record(job,'STARTING');driver.start()
+            record(job,'STARTING');driver.start(m['environment']['python'] if m.get('environment') else m['python'])
             if not driver.healthy():raise RuntimeError('Updated services failed health check')
             return record(job,'ACTIVE_VERIFIED')
         except Exception as exc:
             record(job,'ROLLING_BACK',error=str(exc))
             try:
-                driver.stop();install(job,m,rollback=True);driver.start()
+                driver.stop();install(job,m,rollback=True)
+                if m.get('environment') and owner_environment_selected(m):
+                    return record(job,'RECOVERY_REQUIRED',rollback_error='Owner must restore previous Guard hub_python before recovery completion')
+                driver.start(m['python'])
                 if not driver.healthy():raise RuntimeError('Previous services failed health check')
                 return record(job,'ROLLED_BACK')
             except Exception as rollback:
