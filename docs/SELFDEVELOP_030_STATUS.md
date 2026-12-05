@@ -148,3 +148,10 @@ Next work: prepare and atomically adopt a separate dependency environment, inclu
 - ניסיון למחוק קובצי עזר זמניים ידועים ב־E:\AI\cache נדחה על ידי מדיניות כלי הביצוע. הם אינם מקור הפרויקט ואינם מכילים סיסמאות; לא נעשה ניסיון לעקוף את הדחייה. הרשימה: install-guard-current.ps1, handover-guard-current.ps1/.result, inspect-guard-relay.ps1/.result, stop-new-guard.ps1/.result.
 - מצב סופי להעברה: MellowCodex MCP עובד, Guard המקומי מאומת, מקור Git פורסם; החלפת venv אמיתית ושחזור deferred במקרה כשל נשארים PENDING. אין סימון DONE למטרה הכוללת.
 
+## CONTINUE checkpoint - revision 18
+
+- 0.31.0 source metadata, README, CHANGELOG and VALIDATION published to main; commit bc1ab09 verified against remote. No dependency or runtime behavior changes. Installed metadata remains 0.30.0; no restart for documentation-only publication.
+- ChatGPT authenticated MellowCodex health call succeeded. Both external connector round trips were reported verified by the health backend; local Relay status returned JSONDecodeError, so overall local status remains unverified.
+- Original Execution Supervisor implementation is already installed. Its five MCP functions exist in installed and published gateway source, but the current external ChatGPT tool catalog does not expose them. Tool exposure and live GUI/MCP acceptance remain open. No source hash equivalence or successful external feedback receipt is claimed.
+- Next: refresh the connector through the supported client procedure, verify actual supervisor tool availability, and complete bounded product acceptance without repeating the historical 210 tests. Do not reopen general deployment work without a concrete dependency.
+- Actual dependency migration and deferred rollback acceptance remain pending. No DONE for the overall task.
