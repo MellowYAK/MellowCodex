@@ -71,10 +71,15 @@ class Guardian:
         if not evidence or not evidence.get('verified'):raise ValueError('Verified test evidence required')
         if 'hub/development/worker.py' not in files:raise ValueError('This backend updates only the Hub patch worker')
         trusted=Path(__file__).resolve().parents[2]
+        from .control_plane import version_only_pyproject_change
         for rel,expected in files.items():
             if rel.startswith('hub/guardian/') or rel in ('requirements.lock.txt','pyproject.toml'):
                 baseline=safe_path(trusted,rel)
-                if not baseline.is_file() or digest(baseline.read_bytes())!=expected:
+                if not baseline.is_file():
+                    raise ValueError('Guardian/dependency updates require a separately prepared release')
+                old=baseline.read_bytes()
+                if digest(old)!=expected and (rel!='pyproject.toml' or not
+                    version_only_pyproject_change(old,safe_path(source,rel).read_bytes())):
                     raise ValueError('Guardian/dependency updates require a separately prepared release')
         identifier=uuid.uuid4().hex;target=self.release(identifier);target.mkdir()
         copied={};total=0
