@@ -60,3 +60,11 @@ Next work: prepare and atomically adopt a separate dependency environment, inclu
 - קבצים ששונו: `hub/guardian/control_plane.py`, `tests/test_control_plane_update.py`, `CHANGELOG.md`, `VALIDATION.md`, קובץ מצב זה.
 - חסם מדויק: `guard_runtime/scripts/handover.ps1` מחליף גרסת Guard שלמה ולא מציע שינוי `hub_python` בלבד. חיבור בין handover בעלים לבין הפעלת העדכון עדיין חסר. אין להריץ מעבר חי עד שמסלול מורשה זה ישלים גם שחזור של ההגדרה הקודמת. MellowCodex סגור על פי החלטת המשתמש.
 - הפעולה הבאה: לממש מעבר בעלים ממוקד ל־`hub_python` עם גיבוי ושחזור, לבדוק אותו בבדיקה ממוקדת, ואז לבצע פריסה וקבלה חיה אחת. Git publication לשינוי זה: PENDING.
+
+## CONTINUE checkpoint — revision 6
+
+- עדכון אחרון: 2026-12-05, Asia/Jerusalem. מצב: BLOCKED להפעלה/עצירה חיה; הפיתוח שפורסם ב־`150c27d` לא נפרס.
+- ניסיון המשתמש ל־`stop.ps1` ו־`start.ps1` נכשל בשלב `hub.service_health.preflight`: `Port ownership unverified for guard; accepting_pids=[15884]; verified_pids=[]; no mutation performed`. אין לטעון שהשירותים נעצרו או הופעלו.
+- ראיות קריאה בלבד: PID 15884 מאזין ב־127.0.0.1:8898 ונוצר ב־22:05:11; תהליך האב 14516 רשום ב־`C:\ProgramData\MellowGuard\state\process.json` כגרסת Guard `0.1.1-b7d9e86eed069841`. קריאת CIM רגילה אינה חושפת executable/command line של התהליכים האלה; `inventory()` מסתמך על נתונים אלה ולכן אינו יכול לאשר בעלות. Hub אינו רץ לפי פלט המשתמש; MCP Gateway PID 1736 רץ. אין אישור שה־Guard המשויך ל־PID המאזין ניתן לעצירה מהחשבון הנוכחי.
+- החלטה: אין לאמץ PID לפי פורט או receipt בלבד, אין להרוג תהליך, אין לשנות הרשאות או רשומות בעלות. מסלול השחזור הרשמי של `stop.ps1` עבור התקנה elevated legacy מציין אתחול Windows מתפריט Start ולאחריו Start רגיל ללא Run as administrator. פעולה זו דורשת את המשתמש ואינה בוצעה כאן.
+- פעולה הבאה: אחרי אתחול Windows על ידי המשתמש, לבדוק שה־PID הישן אינו מאזין, להפעיל MellowCodex Start כמשתמש רגיל, ולאמת ownership ו־health. לאחר שחרור החסם יש להשלים מסלול בעלים מורשה לשינוי `hub_python` ולהמשיך בפריסת התשתית.
