@@ -37,6 +37,16 @@ The installed Hub package interpreter reported version 0.28.0. This Git publicat
 
 ## Unreleased — owned service lifecycle repair — 2026-11-26
 
+- Supervisor V2 development: add shared UI provider selection, optional review emphasis, review preview/copy and confirmed import. Local automatic inference stays disabled in ChatGPT review mode.
+
+- Supervisor V2 development: add selectable independent ChatGPT advisory review exchange with user-inspected preview, evidence-bound structured import, persistent review history and shared API/MCP endpoints. Manual exchange only; no browser dispatch, no live provider acceptance yet.
+
+- Supervisor V2 development: show local inactivity based on recorded timestamps and actual tool-reported failures, without inferring remote generation, completion or permission to send.
+
+- Supervisor V2 development: retain the latest actually mirrored assistant reply after subsequent user turns, show its bounded excerpt in the supervisor UI, and treat an unbound browser page as no link. Mirrored text remains advisory only and does not establish continuation authority.
+
+- Supervisor V2 development: recognize actual ChatGPT Project conversation URLs and URL-bearing client keys; prevent duplicate ownership across ordinary/Project aliases. Opaque client keys still require a verified link. No change to message dispatch or permissions.
+
 - Supervisor V2 development: add a bounded versioned provider review snapshot, plan summary, evidence-basis digest and stale/tampered context rejection. External sharing remains unimplemented.
 
 - Supervisor V2 development: extract tool-free local semantic review into a common advisory provider contract; add deterministic basic provider and fail-closed selection. Only local semantic review is integrated so far; no external provider connection, user-facing settings or activation yet.

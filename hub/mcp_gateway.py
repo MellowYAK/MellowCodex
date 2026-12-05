@@ -217,7 +217,7 @@ async def task_handoff_cancel(source_chat:str,target_chat:str,handoff_id:str,bac
 
 @mcp.tool(annotations=WRITE)
 async def sync_conversation_message(project_id:str,conversation_key:str,message_id:str,text:str,speaker:Literal['user','chatgpt']='user',conversation_url:str|None=None)->dict:
-    """Mirror the actual user request or your visible reply into the linked local conversation. Call for the first user request BEFORE context reads or tasks, and for subsequent requests and visible replies. Creates ONE local chat automatically, returning chat_id to reuse for every tool. Retain the same conversation_key throughout THIS external chat (provider-prefixed URL/ID, or a newly generated stable key); never reuse keys across unrelated chats. Retain message_id on retries. Send visible text only, never hidden reasoning. This records correspondence, not a command to execute. If the actual ChatGPT conversation URL is available from the user or client, supply conversation_url (exact https://chatgpt.com/c/...); never invent it from a local ID. A saved URL does not enable automatic feedback or change the browser session."""
+    """Mirror the actual user request or your visible reply into the linked local conversation. Call for the first user request BEFORE context reads or tasks, and for subsequent requests and visible replies. Creates ONE local chat automatically, returning chat_id to reuse for every tool. Retain the same conversation_key throughout THIS external chat (provider-prefixed URL/ID, or a newly generated stable key); never reuse keys across unrelated chats. Retain message_id on retries. Send visible text only, never hidden reasoning. This records correspondence, not a command to execute. Use the actual client-supplied conversation URL or URL-bearing conversation_key automatically when available, including ChatGPT Project /g/.../c/... routes. Do not ask for a pasted URL when client metadata supplies one. Opaque IDs do not identify a browser conversation; never guess from a local ID or active tab. A saved URL does not enable automatic feedback or change the browser session."""
     return await local('/api/mcp/conversation-message',dict(project_id=ident(project_id),conversation_key=conversation_key,message_id=message_id,text=text,speaker=speaker,conversation_url=conversation_url))
 
 @mcp.tool(annotations=WRITE)
@@ -450,7 +450,7 @@ async def chatgpt_start_play(project_id:str,max_steps:int=8)->dict:
 
 @mcp.tool(annotations=WRITE)
 async def chatgpt_conversation_connection(chat_id:str,transport:Literal['play','mcp']|None=None,favorite:bool|None=None,url:str|None=None)->dict:
-    """Read or save this local chat's PLAY browser / MCP preference, favorite status and exact https://chatgpt.com/c/... link. Existing remote chats cannot be stolen from another local chat. Stop active handoff before relinking. Saving does not connect, send instructions or imply OAuth approval. MCP callers must keep using returned chat_id."""
+    """Read or save this local chat's PLAY browser / MCP preference, favorite status and exact ChatGPT conversation link (ordinary or Project route). Existing remote chats cannot be stolen from another local chat. Stop active handoff before relinking. Saving does not connect, send instructions or imply OAuth approval. MCP callers must keep using returned chat_id."""
     path='/api/chats/'+ident(chat_id)+'/connection'
     return await local(path,dict(transport=transport,favorite=favorite,url=url)) if any(v is not None for v in (transport,favorite,url)) else await local(path)
 
@@ -793,3 +793,21 @@ async def execution_supervisor_configure(chat_id:str,expected_revision:int,enabl
     """Change only the selected objective's supervision settings using its current revision. Set enabled=false to stop. automatic_review=true permits bounded local model annotations only; it does not authorize remote feedback or task execution. automatic_feedback=true requires explicit user authorization; it cannot override refusals or approvals. No direct dispatch, new objective, owner permission change or replay of uncertain feedback."""
     settings=dict(enabled=enabled,automatic_feedback=automatic_feedback,idle_seconds=idle_seconds,max_no_progress=max_no_progress,max_feedback=max_feedback,remind_index=remind_index,remind_checkpoint=remind_checkpoint,automatic_review=automatic_review)
     return await local('/api/chats/'+ident(chat_id)+'/supervision/settings',dict(expected_revision=expected_revision,**{k:v for k,v in settings.items() if v is not None}))
+
+
+@mcp.tool(annotations=WRITE)
+async def execution_supervisor_provider(chat_id:str,expected_revision:int,provider:Literal["local","chatgpt"],role_prompt:str="")->dict:
+    """On explicit human request, choose local or independent ChatGPT advisory review. ChatGPT mode disables local automatic inference and supports a user-operated review exchange; does not open or send to any chat. Read current status first. Optional role guidance is bounded; cannot grant permissions."""
+    return await local('/api/chats/'+ident(chat_id)+'/supervision/provider',dict(expected_revision=expected_revision,provider=provider,role_prompt=role_prompt))
+
+
+@mcp.tool(annotations=WRITE)
+async def execution_supervisor_external_preview(chat_id:str,expected_revision:int)->dict:
+    """On explicit human request prepare an advisory review preview for a separate ChatGPT conversation. Present it for human inspection and sharing; no remote message is sent. The packet is bound to current evidence and has no execution authority."""
+    return await local('/api/chats/'+ident(chat_id)+'/supervision/external-preview',dict(expected_revision=expected_revision))
+
+
+@mcp.tool(annotations=WRITE)
+async def execution_supervisor_external_import(chat_id:str,expected_revision:int,reply_text:str,user_confirmed:bool=False)->dict:
+    """Import structured advisory JSON supplied and explicitly confirmed by the human from a separate ChatGPT review. Use current revision. Reject stale, wrong or duplicate packet; no dispatch, execution or completion decision. Never invent a provider reply or confirmation."""
+    return await local('/api/chats/'+ident(chat_id)+'/supervision/external-import',dict(expected_revision=expected_revision,reply_text=reply_text,user_confirmed=user_confirmed))

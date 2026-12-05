@@ -191,6 +191,8 @@ class Supervisor:
                 raise ValueError("Invalid "+name)
         for key in set(settings)-{"idle_seconds","max_no_progress","max_feedback"}:
             if type(settings[key]) is not bool:raise ValueError("Expected boolean "+key)
+        if settings.get("automatic_review") is True and state.get("review_provider","local")!="local":
+            raise ValueError("Select local review before enabling automatic local inference")
         if settings.get("automatic_feedback") is True:
             feedback_url=BridgeTranscript(self.store).remote(chat_id)
             if not mcp_conversation_url("",feedback_url):
@@ -277,6 +279,44 @@ class Supervisor:
                     actions.append(action)
         return actions[-60:]
 
+    @staticmethod
+    def action_summary(action):
+        """Observed tool result facts, never a completion claim or raw output."""
+        result=action.get("result")
+        summary={"id":action["id"],"tool":action["tool"],"state":action["state"]}
+        if isinstance(result,dict):
+            summary["result_recorded"]=True
+            code=result.get("exit_code")
+            if type(code) is int:
+                summary["exit_code"]=code
+            summary["reported_failure"]=bool(result.get("error") or
+                (type(code) is int and code!=0))
+        return summary
+
+    def local_activity(self,state,tasks,actions,now=None):
+        """Observe actual local evidence; never infer that a remote chat is idle."""
+        if not state.get("chat_id") or "request_created" not in state:
+            return None
+        last=float(state["request_created"])
+        now=time.time() if now is None else now
+        for record in [*tasks[-12:],*actions[-60:]]:
+            stamp=record.get("updated") or record.get("created")
+            try:
+                if isinstance(stamp,str):
+                    last=max(last,datetime.fromisoformat(stamp).timestamp())
+                elif type(stamp) in (int,float):
+                    last=max(last,float(stamp))
+            except (ValueError,TypeError,OverflowError):
+                continue
+        with self.store.connect() as db:
+            row=db.execute("SELECT MAX(created) FROM bridge_messages WHERE chat_id=? AND created>=?",
+                           (state["chat_id"],state["request_created"])).fetchone()
+        if row and row[0] is not None:
+            last=max(last,float(row[0]))
+        return {"source":"recorded_local_evidence","last_observed_at":last,
+                "idle_threshold_reached":now-last>=state.get("idle_seconds",30),
+                "remote_generation":"unknown"}
+
     def review_context(self,state,plan,tasks,report,evidence=()):
         """Compact context for the existing feedback caller; not authority."""
         actions=self.recent_objective_actions(state,tasks)
@@ -350,8 +390,8 @@ class Supervisor:
             "continuity_reminders":{"index":state["remind_index"],"checkpoint":state["remind_checkpoint"]},
             "ready_steps":[{"id":s.id,"objective":s.objective,
                             "acceptance":[c.id for c in s.acceptance if c.required and s.id+":"+c.id in missing]} for s in ready],
-            "recent_actions":[{"id":a["id"],"tool":a["tool"],"state":a["state"]}
-                              for a in actions[-12:]],
+            "recent_actions":[self.action_summary(a) for a in actions[-12:]],
+            "local_activity":self.local_activity(state,tasks,actions),
             "remaining_acceptance":remaining,
             "recent_task_goals":[{"task_id":t["id"],"goal":sanitize(t.get("goal","")),"state":t["state"]}
                                   for t in tasks[-8:]],
@@ -364,17 +404,32 @@ class Supervisor:
         })
 
     def mirrored_reply_review(self,state):
-        """Local MCP correspondence is advice input, not browser/idle evidence."""
+        """Inspect the latest mirrored reply within this objective, advisory only.
+
+        The current user turn need not be the original request. A newer user
+        message without a reply makes the older reply historical. This local
+        correspondence never establishes browser identity, idle, or consent.
+        """
         with self.store.connect() as db:
-            rows=db.execute("SELECT id,speaker,text,direction FROM bridge_messages "
-                            "WHERE chat_id=? AND created>=? AND speaker IN (\'user\',\'chatgpt\') "
-                            "ORDER BY created DESC,rowid DESC LIMIT 2",
-                            (state["chat_id"],state["request_created"])).fetchall()
-        if len(rows)!=2 or rows[0]["speaker"]!="chatgpt" or rows[1]["id"]!=state["request_message_id"]:
+            db.execute("BEGIN")
+            row=db.execute(
+                "SELECT id,speaker,text,direction FROM bridge_messages "
+                "WHERE chat_id=? AND created>=? AND speaker IN ('user','chatgpt') "
+                "ORDER BY created DESC,rowid DESC LIMIT 1",
+                (state["chat_id"],state["request_created"])).fetchone()
+            if not row or row["speaker"]!="chatgpt" or row["direction"]!="chatgpt_to_agent":
+                return None
+            parent=db.execute(
+                "SELECT id FROM bridge_messages WHERE chat_id=? AND created>=? "
+                "AND speaker='user' AND direction='user_to_chatgpt' "
+                "ORDER BY created DESC,rowid DESC LIMIT 1",
+                (state["chat_id"],state["request_created"])).fetchone()
+        if not parent:
             return None
         return {"classification":"unverified_reply_requires_review",
-                "reply_id":rows[0]["id"],"source":"mirrored_mcp_correspondence",
-                "excerpt":sanitize(rows[0]["text"]),
+                "reply_id":row["id"],"request_id":parent["id"],
+                "source":"mirrored_mcp_correspondence",
+                "excerpt":sanitize(row["text"]),
                 "automatic_send_eligible":False}
 
     def evaluate(self,chat_id,remote=None,now=None):
@@ -413,8 +468,13 @@ class Supervisor:
                     mirrored=self.mirrored_reply_review(state)
                     if mirrored:context["reply_review"]=mirrored
                 changes={"review_context":context,"recommend_send":False}
+                idle_guidance="No new local activity was observed within the configured threshold. Remote chat generation is unknown. Review open criteria; no automatic send is authorized."
                 if context.get("reply_review",{}).get("source")=="mirrored_mcp_correspondence" and not blocked:
                     changes.update(guidance="Objective remains open. Review the recorded evidence and unfinished acceptance criteria; no automatic send is authorized by a mirrored reply.")
+                elif not blocked and (context.get("local_activity") or {}).get("idle_threshold_reached") and not context.get("reply_review"):
+                    changes.update(guidance=idle_guidance)
+                elif state.get("guidance")==idle_guidance:
+                    changes.update(guidance="")
                 elif prior_review and prior_review.get("source")=="mirrored_mcp_correspondence" and "reply_review" not in context:
                     changes.update(guidance="")
                 if any(state.get(k)!=v for k,v in changes.items()):

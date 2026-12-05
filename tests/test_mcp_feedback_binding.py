@@ -70,3 +70,63 @@ def test_opaque_key_no_guessed_url(tmp_path,monkeypatch):
         project_id=project,conversation_key="chatgpt:opaque-key",message_id="m1",text="Goal",speaker="user")))
     assert result["conversation_url"] is None
     assert result["feedback_connection"]=="url_required"
+
+
+def test_project_route_automatic_identity_and_alias_protection(tmp_path):
+    project_url = "https://chatgpt.com/g/g-p-fixture-project/c/actual-test-conversation"
+    assert mcp_conversation_url("chatgpt:" + project_url) == project_url
+    assert mcp_conversation_url("chatgpt:" + URL, project_url) == project_url
+    with pytest.raises(ValueError):
+        mcp_conversation_url("chatgpt:" + URL, project_url + "-other")
+    with pytest.raises(ValueError):
+        mcp_conversation_url("opaque", project_url + "?secret=x")
+    store = Store(tmp_path / "project-route.sqlite3")
+    chats = Conversations(store)
+    project = chats.project(str(tmp_path))["id"]
+    a = chats.create(project)["id"]
+    b = chats.create(project)["id"]
+    transcript = BridgeTranscript(store)
+    transcript.bind_mcp_url(a, project_url)
+    assert transcript.local(URL) == a
+    assert transcript.bind_mcp_url(a, URL)["url"] == project_url
+    with pytest.raises(ValueError):
+        transcript.bind_mcp_url(b, URL)
+    with pytest.raises(ValueError):
+        transcript.configure(b, url=URL)
+    assert transcript.remote(b) is None
+
+
+def test_later_mirrored_reply_and_local_idle_are_advisory(tmp_path):
+    from hub.agent_runtime_v2.supervisor_service import Supervisor
+
+    store = Store(tmp_path / "later-reply.sqlite3")
+    chats = Conversations(store)
+    project = chats.project(str(tmp_path))["id"]
+    chat = chats.create(project)["id"]
+    other = chats.create(project)["id"]
+    transcript = BridgeTranscript(store)
+    transcript.append(chat, "user", "user_to_chatgpt", "Original goal")
+    original = transcript.list(chat)[0]
+    svc = Supervisor(store)
+    state = {"chat_id": chat, "request_created": original["created"],
+             "request_message_id": original["id"], "idle_seconds": 30}
+    transcript.append(chat, "chatgpt", "chatgpt_to_agent", "First reply")
+    assert svc.mirrored_reply_review(state)["excerpt"] == "First reply"
+    transcript.append(chat, "user", "user_to_chatgpt", "Continue the original goal")
+    parent = transcript.list(chat)[-1]
+    assert svc.mirrored_reply_review(state) is None
+    transcript.append(chat, "chatgpt", "chatgpt_to_agent", "Work is still incomplete")
+    transcript.append(other, "chatgpt", "chatgpt_to_agent", "Unrelated reply")
+    reply = svc.mirrored_reply_review(state)
+    assert reply["request_id"] == parent["id"]
+    assert reply["excerpt"] == "Work is still incomplete"
+    assert reply["automatic_send_eligible"] is False
+    activity = svc.local_activity(state, [], [], now=transcript.list(chat)[-1]["created"]+31)
+    assert activity["idle_threshold_reached"] is True
+    assert activity["remote_generation"] == "unknown"
+    assert svc.action_summary({"id":"x","tool":"run_shell","state":"complete",
+                               "result":{"exit_code":1,"output":"private output"}}) == {
+        "id":"x","tool":"run_shell","state":"complete",
+        "result_recorded":True,"exit_code":1,"reported_failure":True}
+    assert transcript.local(None) is None
+    assert transcript.local("https://chatgpt.com/") is None
