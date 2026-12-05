@@ -18,7 +18,9 @@ def test_stage_accepts_version_bump_but_rejects_dependency_change(tmp_path):
     for folder in (live,source,root): folder.mkdir()
     (live/'pyproject.toml').write_bytes(old)
     (source/'pyproject.toml').write_bytes(bumped)
-    assert stage(root,live,source,{'pyproject.toml':sha(bumped)},{'verified':True})['state']=='PREPARED'
+    prepared=stage(root,live,source,{'pyproject.toml':sha(bumped)},{'verified':True})
+    assert prepared['state']=='PREPARED'
+    assert 'version' in read(root/'control-plane-updates'/prepared['id'])['kinds']
     (source/'pyproject.toml').write_bytes(changed)
     with pytest.raises(ValueError,match='Dependency changes'):
         stage(root,live,source,{'pyproject.toml':sha(changed)},{'verified':True})
