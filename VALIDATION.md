@@ -1344,3 +1344,9 @@ Confirmed original failure: direct external public /health returned 14/14 HTTP20
 ## 2026-12-04 — 0.29.0 handoff verification
 
 Focused source tests: `tests/test_task_handoff.py`, `tests/test_yak_handoff_adapter.py`, `tests/test_api.py`, `tests/test_conversations.py`, `tests/test_selfdevelop_start_objective_type.py` and `tests/test_selfdevelop_mcp_blocker.py`, 37 passed. The adapter test copied the actual MellowYak project-index scripts to an isolated temporary source tree and checked claim, prepare, wrong-token rejection, accept, retry, old-owner update rejection, new-owner continuation and retained events. The Hub tests checked same-project scope, stale revision, active task, pending action and idempotent acceptance. These are fixture tests; live MCP and installed-service activation require separate evidence.
+
+## 2026-12-06 - Supervisor V2 ChatGPT-first development milestone
+
+- Focused supervisor/binding regression: 54 passed in 25.61s after Project URL identity, later mirrored replies and local activity/failure observation changes.
+- After independent ChatGPT advisory exchange, shared API/MCP and UI source integration: 56 passed in 26.43s (same three focused files, including two new real SQLite fixture tests). The new tests demonstrate persistent provider selection, preview, human confirmation, provenance, duplicate/stale rejection and pause without local inference or external sending.
+- Actual browser UI rendering, client URL metadata discovery for opaque MCP keys, independent remote ChatGPT responses, automated feedback delivery and installed V2 acceptance have NOT been verified. No service restart or final release performed.

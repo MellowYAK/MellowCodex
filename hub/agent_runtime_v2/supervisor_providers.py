@@ -86,7 +86,7 @@ _CONTEXT_FIELDS = (
     "objective_identity", "original_goal", "original_constraints",
     "plan_summary", "verified_steps", "missing_criteria",
     "verified_evidence", "ready_steps", "remaining_acceptance", "recent_actions",
-    "recent_task_goals", "advisory", "continuity_due", "continuity_reminders",
+    "recent_task_goals", "advisory", "continuity_due", "continuity_reminders", "local_activity",
     "scope_review_candidates", "repeated_read_evidence", "review_instruction",
 )
 
@@ -111,7 +111,7 @@ def prepare_review_context(context: Mapping, basis: str, *,
     data = {key: context[key] for key in _CONTEXT_FIELDS if key in context}
     reply = context.get("reply_review")
     if isinstance(reply, Mapping):
-        allowed = ("classification", "reply_id", "source", "historical")
+        allowed = ("classification", "reply_id", "request_id", "source", "historical")
         clean_reply = {key: reply[key] for key in allowed if key in reply}
         if include_reply_excerpt and "excerpt" in reply:
             clean_reply["excerpt"] = reply["excerpt"]

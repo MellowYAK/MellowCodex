@@ -23,13 +23,57 @@
       if(s.pending_feedback)body.append(el('p','משוב ממתין לאימות מסירה. אין לשלוח שוב באופן אוטומטי.'));
       if(s.guidance)body.append(el('h3','הנחיית המפקח'),el('p',s.guidance));
       if(s.state==='done')body.append(button('הגדרת יעד חדש',()=>safe(async()=>{newPlan=true;dirty=true;await render(id)})));
+      const provider=s.review_provider||'local';
+      const providerPanel=el('section');
+      providerPanel.append(el('h3','מפקח חכם'));
+      const providerChoice=selectField('ספק מפקח',[['local','מודל מקומי'],['chatgpt','ChatGPT — שיחת ביקורת נפרדת']]);
+      providerChoice.input.value=provider;
+      const rolePrompt=el('textarea');rolePrompt.rows=2;rolePrompt.maxLength=1200;
+      rolePrompt.value=s.review_role_prompt||'';rolePrompt.placeholder='דגש נוסף למפקח (רשות)';
+      providerPanel.append(providerChoice.wrap,rolePrompt);
+      const saveProvider=button('שמור מפקח',()=>safe(async()=>{
+        if(opened!==id||selected!==id)throw Error('השיחה שנבחרה השתנתה');
+        await api(path(id)+'/provider',{expected_revision:s.revision,provider:providerChoice.input.value,role_prompt:rolePrompt.value});
+        dirty=false;await render(id);
+      }));
+      providerPanel.append(saveProvider);
+      providerPanel.addEventListener('input',()=>{dirty=true});
+      if(!s.enabled||s.pending_feedback){providerChoice.input.disabled=true;rolePrompt.disabled=true;saveProvider.disabled=true}
+      if(provider==='chatgpt'){
+        providerPanel.append(el('p','מצב ביקורת נפרדת: ללא מודל מקומי. הצג את חבילת הראיות לפני שיתוף; אין שליחה או המשך ביצוע אוטומטיים.'));
+        const preview=el('textarea');preview.rows=7;preview.readOnly=true;
+        const reply=el('textarea');reply.rows=5;reply.placeholder='הדבק כאן תשובת ביקורת JSON מהשיחה הנפרדת';
+        const confirmReview=field('בדקתי את התשובה וברצוני לשמור אותה כהמלצה בלבד','checkbox',false);
+        let exchange=null;
+        const prepare=button('הכן חבילת ביקורת',()=>safe(async()=>{
+          if(dirty&&!exchange)throw Error('שמור את בחירת המפקח לפני הכנת חבילה');
+          const current=await api(path(id));
+          exchange=await api(path(id)+'/external-preview',{expected_revision:current.state.revision});
+          preview.value=exchange.prompt;reply.value='';confirmReview.input.checked=false;dirty=true;
+        }));
+        const copy=button('העתק חבילת ביקורת',()=>safe(async()=>{
+          if(!exchange)throw Error('הכן חבילת ביקורת תחילה');
+          await navigator.clipboard.writeText(preview.value);
+          toast('חבילת הביקורת הועתקה; לא נשלחה הודעה');
+        }));
+        const submit=button('שמור ביקורת',()=>safe(async()=>{
+          if(!exchange||!confirmReview.input.checked)throw Error('נדרשת חבילה פעילה ובדיקת המשתמש');
+          const current=await api(path(id));
+          await api(path(id)+'/external-import',{expected_revision:current.state.revision,reply_text:reply.value,user_confirmed:true});
+          dirty=false;await render(id);
+        }));
+        providerPanel.append(prepare,preview,copy,reply,confirmReview.wrap,submit);
+        if(s.external_review_history?.length)providerPanel.append(el('p','ביקורות חיצוניות שמורות: '+s.external_review_history.length));
+        if(!s.enabled||s.pending_feedback){prepare.disabled=true;submit.disabled=true}
+      }
+      body.append(providerPanel);
       const semantic=v.semantic_review;
       const reviewBox=el('section');
       function showSemantic(result){
         reviewBox.replaceChildren();
         if(!result)return;
         const data=result.review||{};
-        reviewBox.append(el('h3','הערכת מודל מקומי (ייעוץ בלבד)'),el('p',result.current?'מבוססת על הראיות הנוכחיות':'הראיות השתנו; הערכה קודמת בלבד'),
+        reviewBox.append(el('h3',data.provider==='chatgpt'?'ביקורת ChatGPT שסופקה על ידי המשתמש (ייעוץ בלבד)':'הערכת מודל מקומי (ייעוץ בלבד)'),el('p',result.current?'מבוססת על הראיות הנוכחיות':'הראיות השתנו; הערכה קודמת בלבד'),
           el('p',data.classification||''),el('p',data.explanation||''));
         if(result.current&&data.next_step_id){
           const nextStep=plan.steps.find(x=>x.id===data.next_step_id);
@@ -45,7 +89,7 @@
       if(s.automatic_feedback&&s.feedback_url!==v.connection.url){
         body.append(el('p','כתובת השיחה השתנתה. יש לכבות את המשוב החיצוני ולבחור מחדש בהפעלתו עבור הכתובת הנוכחית.'));
       }
-      if(s.enabled&&!s.pending_feedback){
+      if(provider==='local'&&s.enabled&&!s.pending_feedback){
         const assessButton=button('הערכת ראיות באמצעות המודל המקומי',()=>safe(async()=>{
           if(dirty){toast('שמור את ההגדרות או רענן לפני הערכה חדשה');return}
           assessButton.disabled=true;dirty=true;
@@ -68,7 +112,22 @@
         body.append(next);
         if(review.repeated_read_evidence)body.append(el('p','זוהו קריאות חוזרות ללא ראיה חדשה: '+review.repeated_read_evidence.consecutive_redundant_reads));
         if(review.scope_review_candidates?.length)body.append(el('p','פעולות לבדיקה מול היקף המשימה: '+review.scope_review_candidates.length+' (חשד בלבד)'));
-        if(review.reply_review)body.append(el('p','מצב הערכת התגובה: '+review.reply_review.classification));
+        if(review.reply_review){
+          const observed=review.reply_review;
+          body.append(el('p','מצב הערכת התגובה: '+observed.classification));
+          if(observed.excerpt){
+            body.append(el('h3',observed.historical?'תגובה קודמת (לא עדכנית)':'תגובה אחרונה שנקלטה'),
+              el('p',observed.excerpt),
+              el('p','הטקסט נועד לביקורת בלבד; אינו אישור לפעולה או לשליחה אוטומטית.'));
+          }
+        }
+        if(review.local_activity){
+          const activity=review.local_activity;
+          body.append(el('p','פעילות מקומית אחרונה: '+new Date(activity.last_observed_at*1000).toLocaleString()));
+          if(activity.idle_threshold_reached)body.append(el('p','לא נרשמה פעילות מקומית חדשה מעבר לסף שנקבע. מצב ההקלדה בצ׳אט המרוחק אינו ידוע.'));
+        }
+        const failed=(review.recent_actions||[]).filter(a=>a.reported_failure);
+        if(failed.length)body.append(el('p','פעולות אחרונות שדיווחו על כשל: '+failed.length));
         if(review.verified_evidence?.length)body.append(el('p','ראיות מאומתות: '+review.verified_evidence.length));
         if(review.advisory)body.append(el('p',review.advisory.classification+' · '+review.advisory.message));
         if(review.continuity_due?.length){
@@ -79,6 +138,7 @@
     const form=el('form');form.addEventListener('input',()=>{dirty=true});
     const fields={enabled:field('פיקוח פעיל','checkbox',s.enabled),automatic_feedback:field('אפשר משוב אוטומטי לשיחה המקושרת','checkbox',s.automatic_feedback),automatic_review:field('הערכה סמנטית מקומית אוטומטית (ייעוץ בלבד)','checkbox',s.automatic_review??false),idle_seconds:field('השהיית חוסר פעילות (שניות)','number',s.idle_seconds||30),max_no_progress:field('משובים מרביים ללא התקדמות','number',s.max_no_progress||3),max_feedback:field('מגבלת משובים כוללת','number',s.max_feedback||20),remind_index:field('תזכורת לעדכון האינדקס הקיים','checkbox',s.remind_index??true),remind_checkpoint:field('תזכורת לעדכון נקודת המשך','checkbox',s.remind_checkpoint??true)};
     for(const [k,min,max] of [['idle_seconds',10,3600],['max_no_progress',1,10],['max_feedback',1,100]]){fields[k].input.min=min;fields[k].input.max=max;fields[k].input.required=true}
+    if(s.review_provider==='chatgpt'){fields.automatic_review.input.checked=false;fields.automatic_review.input.disabled=true;}
     if(!plan)fields.enabled.input.checked=true;
     if(plan&&s.state==='done')fields.enabled.input.disabled=true;
     if(!plan){fields.automatic_feedback.input.checked=false;fields.automatic_review.input.checked=false;}

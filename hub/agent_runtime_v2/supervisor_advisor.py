@@ -38,7 +38,9 @@ def basis(service, chat_id):
               "actions":action_stamps,
               "progress_signature":state.get("progress_signature"),
               "observed_reply_signature":state.get("reply_signature"),
-              "automatic_review":bool(state.get("automatic_review"))}
+              "automatic_review":bool(state.get("automatic_review")),
+              "review_provider":state.get("review_provider","local"),
+              "review_role_prompt":state.get("review_role_prompt","")}
     digest=hashlib.sha256(json.dumps(identity,sort_keys=True,ensure_ascii=False).encode()).hexdigest()
     return state,plan,tasks,digest
 
@@ -56,6 +58,8 @@ def review_status(service,chat_id):
 
 async def review_plan(engine,service,chat_id,expected_revision):
     initial,plan,tasks,digest=basis(service,chat_id)
+    if initial.get("review_provider","local")!="local":
+        raise Conflict("Use the selected external review exchange; local inference is not selected")
     if initial["revision"]!=expected_revision:
         raise Conflict("Refresh the supervision state before requesting review")
     if not initial.get("enabled") or initial.get("pending_feedback"):
@@ -134,7 +138,8 @@ async def maybe_review(engine,service,chat_id):
     not a reason to replay the same attempt. Explicit review remains available.
     """
     state=service.read(chat_id)
-    if (not state.get("enabled") or not state.get("automatic_review")
+    if (state.get("review_provider","local")!="local"
+            or not state.get("enabled") or not state.get("automatic_review")
             or state.get("pending_feedback") or state.get("recommend_send")
             or state.get("state") not in ("monitoring","waiting")
             or state.get("reason") in ("feedback_delivered","unreconciled_action")

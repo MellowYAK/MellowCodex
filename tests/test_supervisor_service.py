@@ -186,3 +186,88 @@ def test_play_recovery_does_not_replay_supervisor_draft():
     controller.state={"supervisor_feedback":True,"continuous":True,
                       "pending_outbound_text":"previous supervisor message"}
     assert asyncio.run(controller.reconcile_submission()) is False
+
+
+def test_chatgpt_independent_review_exchange(tmp_path,monkeypatch):
+    import hub.app as module
+    import hub.mcp_gateway as gateway
+    from hub.agent_runtime_v2.supervisor_chatgpt import import_exchange
+
+    store,chats,chat,log,svc,anchor,plan,state,request=setup(tmp_path)
+    reviewed(store,anchor,"A")
+    state=svc.evaluate(chat)
+    monkeypatch.setattr(module,"store",store)
+    monkeypatch.setattr(module.app.state,"bridge",SimpleNamespace(
+        transcript=log,supervisor=svc),raising=False)
+
+    async def local(path,data=None,**kwargs):
+        if path.endswith("/provider"):
+            return await module.execution_supervision_provider(chat,module.SupervisorProviderSettings(**data))
+        if path.endswith("/external-preview"):
+            return await module.execution_supervision_external_preview(chat,module.ExecutionSupervisionReview(**data))
+        if path.endswith("/external-import"):
+            return await module.execution_supervision_external_import(chat,module.SupervisorExternalReply(**data))
+        if path.endswith("/supervision"):
+            return await module.execution_supervision_status(chat)
+        raise AssertionError(path)
+
+    monkeypatch.setattr(gateway,"local",local)
+
+    async def check():
+        view=await gateway.execution_supervisor_provider(chat,state["revision"],"chatgpt","Focus on incomplete work")
+        assert view["state"]["review_provider"]=="chatgpt"
+        assert view["state"]["automatic_review"] is False
+        assert not view["state"]["automatic_feedback"]
+        assert Supervisor(Store(store.path)).read(chat)["review_provider"]=="chatgpt"
+        with pytest.raises(ValueError):
+            svc.configure(chat,view["state"]["revision"],automatic_review=True)
+        preview=await gateway.execution_supervisor_external_preview(chat,view["state"]["revision"])
+        assert not preview["remote_sent"] and preview["advisory_only"]
+        assert "Focus on incomplete work" in preview["prompt"]
+        assert "Review evidence:" in preview["prompt"]
+        assert svc.read(chat)["verified_steps"]==["step1"]
+        same=await gateway.execution_supervisor_external_preview(chat,preview["revision"])
+        assert same["review_id"]==preview["review_id"]
+        reply=json.dumps({"review_id":preview["review_id"],
+            "context_digest":preview["context_digest"],
+            "review":{"classification":"incomplete","explanation":"The second effect is missing.",
+                      "next_step_id":"step2","evidence_action_ids":["not-a-recorded-action"]}})
+        with pytest.raises(ValueError):
+            import_exchange(svc,chat,same["revision"],reply,False)
+        result=await gateway.execution_supervisor_external_import(chat,same["revision"],reply,True)
+        assert result["current"] and result["advisory_only"] and not result["remote_sent"]
+        assert result["review"]["provider"]=="chatgpt"
+        assert result["review"]["source"]=="user_supplied_external_review"
+        assert result["review"]["evidence_action_ids"]==[]
+        assert result["review"]["next_step_id"]=="step2"
+        persisted=await gateway.execution_supervisor_status(chat)
+        assert persisted["semantic_review"]["current"]
+        assert persisted["state"]["verified_steps"]==["step1"]
+        assert persisted["state"]["enabled"]
+        assert len(persisted["state"]["external_review_history"])==1
+        assert persisted["state"]["external_review_pending"] is None
+        with pytest.raises(Conflict):
+            import_exchange(svc,chat,persisted["state"]["revision"],reply,True)
+        paused=svc.configure(chat,persisted["state"]["revision"],enabled=False)
+        with pytest.raises(Conflict):
+            await gateway.execution_supervisor_external_preview(chat,paused["revision"])
+
+    asyncio.run(check())
+
+
+def test_chatgpt_external_review_stale_evidence_rejected(tmp_path):
+    from hub.agent_runtime_v2.supervisor_chatgpt import configure_provider,prepare_exchange,import_exchange
+
+    store,chats,chat,log,svc,anchor,plan,state,request=setup(tmp_path)
+    reviewed(store,anchor,"A")
+    state=svc.evaluate(chat)
+    state=configure_provider(svc,chat,state["revision"],"chatgpt")
+    preview=prepare_exchange(svc,chat,state["revision"])
+    reply=json.dumps({"review_id":preview["review_id"],
+        "context_digest":preview["context_digest"],
+        "review":{"classification":"incomplete","explanation":"Second step pending"}})
+    log.append(chat,"user","user_to_chatgpt","New information in the same objective")
+    state=svc.read(chat)
+    with pytest.raises(Conflict):
+        import_exchange(svc,chat,state["revision"],reply,True)
+    assert not svc.read(chat).get("semantic_review")

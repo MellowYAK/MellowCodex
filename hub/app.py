@@ -177,6 +177,36 @@ async def execution_supervision_settings(chat_id:str,body:ExecutionSupervisionSe
     app.state.bridge.supervisor.configure(chat_id,data.pop('expected_revision'),**data)
     return supervision_view(chat_id)
 
+class SupervisorProviderSettings(BaseModel):
+    expected_revision:int=Field(ge=1)
+    provider:Literal["local","chatgpt"]
+    role_prompt:str=Field(default="",max_length=1200)
+
+
+class SupervisorExternalReply(BaseModel):
+    expected_revision:int=Field(ge=1)
+    reply_text:str=Field(max_length=12000)
+    user_confirmed:bool=False
+
+
+@app.post('/api/chats/{chat_id}/supervision/provider')
+async def execution_supervision_provider(chat_id:str,body:SupervisorProviderSettings):
+    from .agent_runtime_v2.supervisor_chatgpt import configure_provider
+    configure_provider(app.state.bridge.supervisor,chat_id,body.expected_revision,body.provider,body.role_prompt)
+    return supervision_view(chat_id)
+
+
+@app.post('/api/chats/{chat_id}/supervision/external-preview')
+async def execution_supervision_external_preview(chat_id:str,body:ExecutionSupervisionReview):
+    from .agent_runtime_v2.supervisor_chatgpt import prepare_exchange
+    return prepare_exchange(app.state.bridge.supervisor,chat_id,body.expected_revision)
+
+
+@app.post('/api/chats/{chat_id}/supervision/external-import')
+async def execution_supervision_external_import(chat_id:str,body:SupervisorExternalReply):
+    from .agent_runtime_v2.supervisor_chatgpt import import_exchange
+    return import_exchange(app.state.bridge.supervisor,chat_id,body.expected_revision,body.reply_text,body.user_confirmed)
+
 # Owner-approved frozen Safe Mode is managed by an independent offline runtime.
 SAFE_MODE_ROOT = Path('E:/AI/safe-mode')
 
