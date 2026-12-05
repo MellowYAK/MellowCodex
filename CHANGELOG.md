@@ -1,3 +1,8 @@
+## Unreleased — Guard owner handover
+
+- Added versioned Guard source and an owner-approved prepare/handover path. Preparing a release leaves the active pointer unchanged; handover verifies package hashes, ownership receipts and the exact relay before switching, with a journal and rollback attempt.
+- Activated Guard release `0.1.1-b7d9e86eed069841` after reconciling two stale receipts for absent processes. An interrupted handover was recovered through owner checks and the official relay reconciliation path. Dependency environment replacement, authenticated external MCP verification and post-start rollback remain open.
+
 ## 0.30.0 ? 2026-12-05 (activated release)
 
 - Connected the existing V2 plan store, execution-supervision service and feedback review context.

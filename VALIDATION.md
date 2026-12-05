@@ -1,3 +1,7 @@
+## 2026-12-05 — Guard owner handover
+
+The 23 release source files copied to `guard_runtime/` matched the installed release manifest SHA256 values. PowerShell parser checks for install, handover and stop returned zero errors. Installer DryRun and elevated handover DryRun passed; the latter identified two stale receipts. The owner-installed release is `0.1.1-b7d9e86eed069841`. Exact Guard and gateway receipts and running PIDs matched that release, the signed relay reported `running` and `owned=true`, local ports 8898/8896 accepted TCP, and the unauthenticated local `/guard/mcp` request returned 401. The interrupted handover journal was recovered to `ACTIVE_VERIFIED` after owner checks. No authenticated external MCP call or dependency environment swap was verified.
+
 ## 2026-12-05 — 0.30.0 activation and deployment gate
 
 Candidate 9c082a1d603b4f9cadc5daf56059e9c4 revision 1 retained verified evidence: 210 passed in 44.79s. The new control-plane gate tests passed 10/10 in 1.37s. A separate isolated updater self-replacement and rollback test passed 1/1 in 0.43s. The patch-worker version-only gate test passed 1/1 in 0.27s; this later change is source-only until independently activated. Version-only pyproject updates are accepted while dependency changes remain blocked. Control-plane update 09a5b5b76a5742bb95c2a88117dcad56 reached ACTIVE_VERIFIED; local Hub and MCP Gateway returned HTTP 200. External ChatGPT feedback was not exercised.
