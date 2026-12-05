@@ -41,3 +41,12 @@ Next work: prepare and atomically adopt a separate dependency environment, inclu
 - קבצים ששונו בפרק זה: `hub/guardian/control_plane.py`, `tests/test_control_plane_update.py`, `CHANGELOG.md`, `VALIDATION.md`, קובץ מצב זה.
 - מצב תנאי קבלה: חוזה תוכן עדכון IMPLEMENTED; הכנת סביבה נפרדת PENDING; owner hub_python PENDING; פריסה וקבלה חיה PENDING. אין DONE.
 - פעולה מדויקת הבאה: לממש הכנת סביבת Python נפרדת על בסיס lockfile מאומת, ולאחריה לקשור את מעבר `hub_python` ואת השחזור ל־Guard owner handover.
+
+## CONTINUE checkpoint — revision 4
+
+- עדכון אחרון: 2026-12-05 22:24:18 +02:00.
+- שלב פעיל: שלב 2 IN_PROGRESS. `stage` מכין סביבת Python נפרדת רק כאשר השתנו תלויות, באמצעות uv ו־lockfile בנתיב יומן העדכון, ורושם hash ל־lockfile ול־python.exe. `read` מאמת את הזהות. `activate` חוסם עד למסלול בעלים עבור `hub_python`, לפני עצירת שירותים.
+- אימות: 12/12 בדיקות control-plane ממוקדות עברו (1.29 שניות לאחר תיקון preflight). בדיקת הסביבה משתמשת במתאם מבודד; לא בוצע build או switch חי של סביבה.
+- קבצים ששונו: `hub/guardian/control_plane.py`, `tests/test_control_plane_update.py`, `CHANGELOG.md`, `VALIDATION.md`, קובץ זה.
+- פריסה: לא בוצעה; MellowCodex נשאר סגור לפי בקשת המשתמש. אין לטעון שהחלפת סביבות הושלמה.
+- פעולה מדויקת הבאה: לקשור את סביבת ה־Python המוכנה למעבר `hub_python` דרך Guard owner handover, להוסיף rollback מתואם, ואז לבצע מחזור קבלה חי יחיד.

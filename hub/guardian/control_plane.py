@@ -58,6 +58,21 @@ def classify_changes(live, source, files):
             kinds.add('guard_release')
     return sorted(kinds)
 
+def prepare_environment(root, job, lock_bytes):
+    """Build the next interpreter outside the active environment."""
+    uv=root/'tools'/'uv'/'uv.exe'
+    base=Path(getattr(sys,'_base_executable',sys.executable)).resolve()
+    if not uv.is_file() or not base.is_file():
+        raise ValueError('Pinned uv and base Python are required for dependency updates')
+    lock=job/'environment.lock.txt'
+    lock.write_bytes(lock_bytes)
+    target=job/'environment'
+    python=target/'Scripts'/'python.exe'
+    subprocess.run([str(uv),'venv','--python',str(base),str(target)],check=True,timeout=180)
+    subprocess.run([str(uv),'pip','sync','--python',str(python),str(lock)],check=True,timeout=900)
+    if not python.is_file():raise RuntimeError('Prepared interpreter missing')
+    return {'python':str(python),'python_sha256':sha(python.read_bytes()),'lock_sha256':sha(lock_bytes)}
+
 def stage(root,live,source,files,evidence,ports=(8876,8897)):
     root=Path(root).resolve();live=Path(live).resolve();source=Path(source).resolve()
     if not evidence.get('verified'):raise ValueError('Verified candidate tests required')
@@ -67,6 +82,7 @@ def stage(root,live,source,files,evidence,ports=(8876,8897)):
         if rel.endswith('.py'):ast.parse(data,filename=rel)
     kinds=classify_changes(live,source,files)
     # Dependency/environment replacement requires an independently prepared venv.
+    needs_environment=False
     for rel in ('requirements.lock.txt','pyproject.toml'):
         if rel in files:
             baseline=safe(live,rel)
@@ -74,7 +90,9 @@ def stage(root,live,source,files,evidence,ports=(8876,8897)):
                 raise ValueError('Dependency metadata missing from live environment')
             old=baseline.read_bytes();new=safe(source,rel).read_bytes()
             if old!=new and (rel!='pyproject.toml' or not version_only_pyproject_change(old,new)):
-                raise ValueError('Dependency changes need a separately prepared environment')
+                needs_environment=True
+    if needs_environment and not safe(source,'requirements.lock.txt').is_file():
+        raise ValueError('Candidate dependency lock missing')
     parent=root/'control-plane-updates';parent.mkdir(exist_ok=True)
     identifier=uuid.uuid4().hex;job=parent/identifier;job.mkdir()
     changes=[]
@@ -87,9 +105,12 @@ def stage(root,live,source,files,evidence,ports=(8876,8897)):
                 p=safe(job/folder,rel);p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(data)
         changes.append({'path':rel,'old':sha(old) if old is not None else None,'new':digest})
     if not changes:raise ValueError('No changes to stage')
+    environment=None
+    if needs_environment:
+        environment=prepare_environment(root,job,safe(source,'requirements.lock.txt').read_bytes())
     (job/'supervisor.py').write_bytes(Path(__file__).read_bytes())
     manifest={'id':identifier,'live':str(live),'root':str(root),'kinds':kinds,'python':sys.executable,'runtime_python':str(Path(getattr(sys,'_base_executable',sys.executable)).resolve()),
-              'ports':list(ports),'changes':changes,'supervisor_sha256':sha((job/'supervisor.py').read_bytes())}
+              'ports':list(ports),'changes':changes,'environment':environment,'supervisor_sha256':sha((job/'supervisor.py').read_bytes())}
     atomic(job/'manifest.json',manifest)
     atomic(job/'status.json',{'state':'PREPARED','id':identifier})
     return {'id':identifier,'state':'PREPARED','changed_paths':[c['path'] for c in changes]}
@@ -98,6 +119,13 @@ def read(job):
     manifest=json.loads((job/'manifest.json').read_text())
     if manifest['id']!=job.name:raise ValueError('Release identity mismatch')
     if sha((job/'supervisor.py').read_bytes())!=manifest['supervisor_sha256']:raise ValueError('Supervisor changed')
+    environment=manifest.get('environment')
+    if environment:
+        if sha((job/'environment.lock.txt').read_bytes())!=environment['lock_sha256']:
+            raise ValueError('Prepared dependency lock changed')
+        python=Path(environment['python'])
+        if not python.resolve().is_relative_to(job.resolve()) or sha(python.read_bytes())!=environment['python_sha256']:
+            raise ValueError('Prepared interpreter changed')
     for c in manifest['changes']:
         for version in ('new','old'):
             if c[version] and sha(safe(job/version,c['path']).read_bytes())!=c[version]:
@@ -215,6 +243,8 @@ class Services:
 
 def activate(job,driver=None,recover=False):
     job=Path(job);m=read(job);driver=driver or Services(m)
+    if m.get('environment'):
+        raise ValueError('Dependency environment activation requires owner hub_python handover')
     # All updaters use the same OS-owned fence, outside the replaceable source.
     import msvcrt
     lock=job.parent/'update.lock'
