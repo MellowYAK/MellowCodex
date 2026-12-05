@@ -44,6 +44,9 @@ def test_dependency_change_prepares_separate_environment_and_blocks_unowned_acti
     driver=FakeServices()
     with pytest.raises(ValueError,match='owner hub_python handover'):activate(job,driver)
     assert driver.stops==0
+    monkeypatch.setattr(updater,'owner_environment_selected',lambda manifest:True)
+    assert activate(job,driver)['state']=='ACTIVE_VERIFIED'
+    assert driver.started_python==read(job)['environment']['python']
 
 def test_detached_release_can_replace_its_own_control_plane_and_restore(tmp_path):
     root=tmp_path/'root';live=tmp_path/'live';source=tmp_path/'source'
@@ -62,10 +65,10 @@ def test_detached_release_can_replace_its_own_control_plane_and_restore(tmp_path
     assert (live/path).read_text()=='VERSION=2\n'
 
 class FakeServices:
-    def __init__(self,health=(True,)):self.health=iter(health);self.stops=0;self.starts=0
+    def __init__(self,health=(True,)):self.health=iter(health);self.stops=0;self.starts=0;self.started_python=None
     def idle(self):pass
     def stop(self):self.stops+=1
-    def start(self):self.starts+=1
+    def start(self,python=None):self.starts+=1;self.started_python=python
     def healthy(self):return next(self.health)
 
 def prepared(tmp_path):
