@@ -1199,3 +1199,7 @@ Explicit local owner feedback-only browser binding for an existing MCP chat. No 
 ## 0.32.0rc13
 
 - Exact target selection rejects ambiguous saved tabs and unresolved pending messages; opening a saved conversation never selects an unrelated newly opened tab. Add one read-only multi-supervisor connection inventory with separate historical receipt fields.
+
+## 0.32.0rc14
+
+- Bound native browser open IPC and CDP refresh, reuse returned inventory, retain exact new target identity and expose setup phase on timeout. No automatic repeat of a failed opening or uncertain submission.

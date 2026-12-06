@@ -1433,3 +1433,7 @@ Source 0c32efd62f61b066c41a0b7999d3b5a32a45ff39; task 2525eadf26034dbf843d816690
 ## 2026-12-06 RC13 target registry
 
 - 70 focused tests passed in 16.72s. Existing bridge regressions plus ambiguous targets, pending message preservation, exact newly opened target and independent per-chat connection inventory. Tests use isolated stores and simulated browser targets, not live message delivery.
+
+## 2026-12-06 RC14 native browser setup
+
+- Live failed PLAY setup created one local test chat and one blank homepage; no verified bootstrap delivery. Existing composer selector uniquely matched; fresh CDP attach 0.547 s, inventory 0.156 s, renderer observation 0.032 s. Stale persistent transport is a hypothesis, not an established cause. 65 focused tests passed in 14.12 s after hardening. No live send or retry performed by these tests.

@@ -1702,7 +1702,9 @@ async def gpt_new_conversation(body:GPTListen):
             await asyncio.wait_for(controller.select_context(chat['id']),45)
             return await controller.listen(body.project_id,body.max_steps,chat_id=chat['id'],already_locked=True)
         except Exception as exc:
-            detail=str(exc) or 'Browser setup timed out. Inspect the newly opened ChatGPT tab and complete login if required; no automatic retry was made.'
+            stage=getattr(controller.bridge,'opening_stage','unknown')
+            detail=str(exc) or ('Browser setup timed out at '+stage+'. Inspect the existing ChatGPT tab; no automatic retry was made.')
+            controller.state['play_setup_stage']=stage
             if controller.state.get('phase')!='send_uncertain':controller.state.update(enabled=False,phase='connection_attention',error=detail)
             controller.save()
             controller.transcript.append(chat['id'],'local_agent','agent_status','PLAY setup requires attention: '+detail,status='needs_review')
