@@ -98,3 +98,13 @@ Choose ChatGPT, prepare and inspect the preview, approve sharing, copy the short
 
 ### Integrated 0.32.0rc3 preview
 Open an independent authenticated ChatGPT MCP conversation yourself. In the existing local supervision UI select ChatGPT, inspect the preview, approve sharing, and copy the invitation. The reviewer uses external_mcp_fetch then external_mcp_submit. Review the returned draft locally and explicitly confirm it. The confirmed current annotation is advisory only. Approval and confirmation require the existing same-origin browser session, not the MCP key. The preview does not prove a remote reviewer identity, delivery or a live connection. No local model or paid API required for this manual independent exchange. Live acceptance pending.
+
+### 0.32.0rc4 — independent monitoring and lifecycle
+
+Multiple different local chats can each register an independent supervision objective. The existing browser delivery lane remains exclusive; local monitoring does not require the browser. This does not add multiple simultaneous objectives within one chat or automatic remote reviewer sessions.
+
+Use execution_supervisor_list (include_deleted optional), execution_supervisor_status for the selected current revision, then execution_supervisor_lifecycle with operation pause/resume/cancel/delete and explicit user_confirmed=true on the user's instruction. Delete is archival, not deletion of source, tasks or evidence. Unresolved feedback cannot be cancelled or deleted until reconciled. Closed objectives require a new objective rather than implicit resume.
+
+For user-authorized step edits use execution_supervisor_edit_plan with the full revised plan, same task/goal/constraints/final criteria, version incremented by one, matching step versions and valid dependencies. Editing pauses monitoring and disables automatic feedback, and invalidates old review authorization. Resume recomputes progress from recorded evidence.
+
+Hub endpoints: GET /api/execution-supervisors; POST /api/chats/{chat_id}/supervision/lifecycle; POST /api/chats/{chat_id}/supervision/plan-edit. The existing supervision dialog exposes these controls. The source candidate is not yet installed; refresh the connector after successful activation to discover the new tools.

@@ -1152,3 +1152,11 @@ Validation: focused Hub, isolated MellowYak adapter, conversation/API and SelfDe
 
 ## 0.32.0rc3 (integrated preview)
 S1-S3 merged. Independent approved MCP evidence retrieval and advisory return, owner UI confirmation, current advisory projection, lifecycle/history UI. No automated remote session, no new continuation authorization. Live remote acceptance remains pending.
+
+## 0.32.0rc4 (source candidate)
+
+- Independent per-chat supervisors may monitor concurrently; shared automatic browser delivery remains an exclusive, explicitly authorized lane.
+- Added supervisor listing, pause, resume, cancellation, archival deletion and versioned step editing, wired to the authenticated Hub API, MCP and existing UI.
+- Cancellation/deletion preserves underlying tasks and historical plan/evidence records. Plan edits preserve the original goal, constraints and final acceptance criteria, pause supervision, revoke obsolete review grants and disable automatic feedback until explicitly reconfigured.
+- The existing scheduler evaluates all active independent supervisors before considering browser delivery.
+- Focused two-chat real-SQLite acceptance passed. Installation, live GUI and independent remote review delivery are not yet verified for RC4.
