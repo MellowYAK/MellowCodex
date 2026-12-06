@@ -1445,3 +1445,7 @@ Source 0c32efd62f61b066c41a0b7999d3b5a32a45ff39; task 2525eadf26034dbf843d816690
 ## 2026-12-06 RC16 outbound identity
 
 - Live RC14 legacy attempt had no persisted target; both observed homepages were empty. No global non-delivery conclusion. 71 focused tests passed in 15.54s after correcting two fixture page constructors to include URL. No real message replay or delivery verified.
+
+## RC16 revision 3 acceptance correction
+
+- Candidate 5cc0081d5f74432aaaf051e8df55e091 revision 3: 75/75 tests passed in 17.05s, verified=true. Original acceptance test bytes restored, verified hashes unchanged; sender uses fresh observed URL plus same page/target/instance checks. No live message delivery yet established.

@@ -1211,3 +1211,5 @@ Explicit local owner feedback-only browser binding for an existing MCP chat. No 
 ## 0.32.0rc16
 
 - Persist exact outbound browser target and instance before composer input, reject changes before submission, and record send failure stage. Legacy uncertain bootstrap with missing target is not automatically reconciled against another tab.
+
+RC16 acceptance correction: restore original acceptance tests; verify current URL via existing observation before composer fill and submission.

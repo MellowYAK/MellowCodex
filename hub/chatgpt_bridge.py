@@ -341,10 +341,10 @@ class ChatGPTBridge:
         page=self.browser.page
         target=self.tab_id
         instance=getattr(self.browser,'instance',None)
-        def check_target():
+        def check_target(observed):
             if (self.browser.page is not page or self.tab_id!=target
                     or getattr(self.browser,'instance',None)!=instance
-                    or page.url!=state['url']):
+                    or observed.get('url')!=state['url']):
                 raise SubmissionBlocked('target_changed','Original message target changed; no submission attempted.')
         composer=page.locator(COMPOSER)
         self.opening_stage='send_prepare'
@@ -396,9 +396,9 @@ class ChatGPTBridge:
         # the same page viewport before addressing the composer; never reupload.
         self.opening_stage='send_viewport'
         await self.browser.connect()
-        check_target()
-        if expected_turn is not None:check_turn(await self.read(),owned_draft='')
-        check_target()
+        current=await self.read()
+        check_target(current)
+        if expected_turn is not None:check_turn(current,owned_draft='')
         self.opening_stage='send_fill'
         await composer.fill(text,timeout=8000)
         self.opening_stage='send_button_wait'
@@ -412,8 +412,9 @@ class ChatGPTBridge:
         # Keyboard activation avoids pointer-stability waits on background Qt
         # tabs and uses normal browser input rather than an untrusted JS click.
         # Activate once; only a new matching message proves delivery.
-        if expected_turn is not None:check_turn(await self.read(),owned_draft=text)
-        check_target()
+        current=await self.read()
+        check_target(current)
+        if expected_turn is not None:check_turn(current,owned_draft=text)
         self.opening_stage='send_activation'
         if getattr(self,'on_submission',None):self.on_submission()
         await send.press('Enter',timeout=8000)
