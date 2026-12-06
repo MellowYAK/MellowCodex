@@ -1,5 +1,11 @@
 # Execution Supervisor - 0.31.0
 
+## Stage 4.3 owner-operated upgrade preparation
+
+The existing Install-PortableOwnerBroker.ps1 supports explicit Upgrade with ExpectedBundleSha256 and ExpectedCurrentSha256 (service, client, control order), and configured ExpectedUserSid. DryRun validates exact archive and installed baseline without changing services. Non-dry run requires the genuinely elevated configured owner and an interactive approval phrase. Existing policy/config/ACL are not overwritten. Backup remains in the protected installation for recovery. Fresh install still refuses overwrite.
+The Hub source recognizes only the two exact reviewed client hashes, not an arbitrary installed binary. Deploy the compatible Hub through its supported release gate before the owner upgrades the broker; otherwise the old Hub will fail closed on the new binary. Guard health must be verified before activation. Live owner approval, real service restart, two-session authorization and dispatch remain unverified. No automatic continuation or execution authority is added.
+
+
 ## Stage 4.3 protected consent matching diagnostic
 
 execution_supervisor_consent_status compares the current revalidated SDK connector fingerprint and supplied exact chat/URL against the protected broker consent record. The native data path returns only a minimal comparison result; the gateway revalidates identity after the call. This is a read-only diagnostic, not a credential, owner proof or dispatch authorization. The existing protected client pin and owner-only grant mutation/readback are preserved. Actual service integration and trusted authorization still require verification; no delivery path is enabled by this change.

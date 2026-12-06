@@ -6,11 +6,19 @@ import subprocess
 from .owner_policy import Snapshot, Override, Tier
 CLIENT = Path(r'C:\ProgramData\MellowOwnerBroker\bin\MellowOwnerClient.exe')
 
+# Explicit reviewed old and candidate binaries during the owner-controlled transition.
+# Keep the old pin for rollback; never accept an arbitrary local hash.
+REVIEWED_CLIENT_SHA256 = frozenset({
+    '5d303edd6e749e1d025cf9f2ab844c19652d69f83ef1986c1f82ab2f4c55e7e2',
+    '95729ef0baffea9c47294c81c14e80e3a5b0478f91673e9ba1bb13aa27495fa3',
+})
+
+
 def _call(request=None, chat_id=''):
     if not CLIENT.is_file():
         return {'ok':False,'error':'Protected owner service is not installed'}
     try:
-        if hashlib.sha256(CLIENT.read_bytes()).hexdigest() != '5d303edd6e749e1d025cf9f2ab844c19652d69f83ef1986c1f82ab2f4c55e7e2':
+        if hashlib.sha256(CLIENT.read_bytes()).hexdigest() not in REVIEWED_CLIENT_SHA256:
             return {'ok':False,'error':'Owner client hash differs from reviewed build'}
         args=[str(CLIENT),'request'] if request is not None else [str(CLIENT),'status','--chat',chat_id]
         result=subprocess.run(args,input=json.dumps(request,sort_keys=True,ensure_ascii=True)+'\n' if request is not None else None,
