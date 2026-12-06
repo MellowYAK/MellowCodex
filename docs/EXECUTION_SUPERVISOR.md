@@ -140,3 +140,7 @@ Use execution_supervisor_connection_status for the exact local chat. It distingu
 ### RC12 MCP advisory pull
 
 During an existing authorized turn, execution_supervisor_pull_advisory returns current recorded criteria and classification as informational status, with a stable digest. On explicit user instruction to acknowledge the retrieved advisory, execution_supervisor_ack_advisory records the exact current revision and digest in the existing supervisor record. Acknowledgment is separate from browser delivery, does not grant continuation or approve work, and cannot prove task completion. No new polling loop, remote message, automatic dispatch or browser navigation. Existing automatic feedback authorization and receipt checks remain unchanged.
+
+### RC13 target registry
+
+execution_supervisor_connections lists saved identities and target observations for all registered supervisors in one snapshot. The original owner-controlled binding remains necessary; no new send, browser input or automatic tab switching. Automatic delivery receipts, owner-requested status receipts and MCP caller acknowledgments are separate. Historical receipt data does not grant delivery permission. The existing bridge rejects ambiguous targets and pending-message switches and selects only an exact saved URL when opening a saved conversation. Live cross-chat delivery remains unverified.

@@ -1195,3 +1195,7 @@ Explicit local owner feedback-only browser binding for an existing MCP chat. No 
 ## 0.32.0rc12
 
 - Add informational MCP advisory pull and explicit acknowledgment on the existing supervisor record, with deterministic advisory digest and stale-receipt rejection. Existing browser delivery and authorization gates are unchanged.
+
+## 0.32.0rc13
+
+- Exact target selection rejects ambiguous saved tabs and unresolved pending messages; opening a saved conversation never selects an unrelated newly opened tab. Add one read-only multi-supervisor connection inventory with separate historical receipt fields.

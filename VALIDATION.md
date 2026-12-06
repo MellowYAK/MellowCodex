@@ -1429,3 +1429,7 @@ Source 0c32efd62f61b066c41a0b7999d3b5a32a45ff39; task 2525eadf26034dbf843d816690
 ## 2026-12-06 RC12 informational advisory
 
 - 26 focused tests passed in 13.49s. Isolated SQLite verifies stable advisory identity, persistence across restart, stale and inactive rejection, MCP/API routing and existing feedback regression. Caller acknowledgment is not proof of remote browser delivery. No live external message was sent.
+
+## 2026-12-06 RC13 target registry
+
+- 70 focused tests passed in 16.72s. Existing bridge regressions plus ambiguous targets, pending message preservation, exact newly opened target and independent per-chat connection inventory. Tests use isolated stores and simulated browser targets, not live message delivery.
