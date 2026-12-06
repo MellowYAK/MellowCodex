@@ -634,11 +634,29 @@ class BridgeController:
         """One optional feedback poll, on the existing browser lane."""
         if time.monotonic()-self._supervisor_poll_at<5:return
         self._supervisor_poll_at=time.monotonic()
+        # First evaluate every independent local record. A busy shared browser
+        # must not hide another chat's progress; a stale CAS in one chat must
+        # not starve the others. Remote delivery remains a separate lane.
+        monitored=[]
         for chat_id in self.supervisor.active():
-            state=self.supervisor.evaluate(chat_id)
-            if state.get("automatic_review") and not self.state.get("enabled") and not self.state.get("pending_outbound_text"):
+            try:
+                state=self.supervisor.evaluate(chat_id)
+                if state.get("enabled"):
+                    monitored.append(chat_id)
+            except (OSError,RuntimeError,ValueError,KeyError,Conflict) as exc:
+                self._supervisor_error=type(exc).__name__+': '+str(exc)[:300]
+        for chat_id in monitored:
+            state=self.supervisor.read(chat_id)
+            if state.get("enabled") and state.get("automatic_review") and not self.state.get("enabled") and not self.state.get("pending_outbound_text"):
                 from .agent_runtime_v2.supervisor_advisor import maybe_review
-                state=await maybe_review(self.engine,self.supervisor,chat_id)
+                try:
+                    await maybe_review(self.engine,self.supervisor,chat_id)
+                except (OSError,RuntimeError,ValueError,KeyError,Conflict) as exc:
+                    self._supervisor_error=type(exc).__name__+': '+str(exc)[:300]
+        # Browser sends are still serialized by the original engine lock,
+        # exact binding, reservation, consent and receipt checks below.
+        for chat_id in monitored:
+            state=self.supervisor.read(chat_id)
             if not state.get('enabled') or not state.get('automatic_feedback'):continue
             if state.get('reason') in ('task_requires_attention','unreconciled_action','active_execution'):continue
             if state.get('pending_feedback') or self.state.get('pending_outbound_text'):continue
