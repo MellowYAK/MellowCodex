@@ -57,3 +57,24 @@ def test_gateway_revocation_during_query(monkeypatch,access):
     monkeypatch.setattr(broker,'feedback_consent_match',match)
     result=asyncio.run(gateway.execution_supervisor_consent_status(CHAT,URL))
     assert not result['consent_matches'] and not result['connector_authenticated']
+
+
+@pytest.mark.parametrize('digest,verified', [
+    ('5d303edd6e749e1d025cf9f2ab844c19652d69f83ef1986c1f82ab2f4c55e7e2', True),
+    ('95729ef0baffea9c47294c81c14e80e3a5b0478f91673e9ba1bb13aa27495fa3', True),
+    ('0'*64, False),
+])
+def test_exact_transition_client_pins(tmp_path,monkeypatch,digest,verified):
+    from types import SimpleNamespace
+    client=tmp_path/'client.exe'
+    client.write_bytes(b'fixture')
+    monkeypatch.setattr(broker,'CLIENT',client)
+    monkeypatch.setattr(broker.hashlib,'sha256',lambda data:SimpleNamespace(hexdigest=lambda:digest))
+    calls=[]
+    def run(*args,**kwargs):
+        calls.append(args)
+        return SimpleNamespace(returncode=0,stdout='{"ok":true,"server_identity_verified":true}')
+    monkeypatch.setattr(broker.subprocess,'run',run)
+    result=broker._call(chat_id=CHAT)
+    assert result['ok'] is verified
+    assert bool(calls) is verified

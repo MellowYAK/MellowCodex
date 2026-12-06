@@ -1,3 +1,7 @@
+## Unreleased - owner-operated protected broker upgrade
+
+- Add explicit Upgrade mode to existing native installer, with reviewed package and current binary identities, owner confirmation, retained rollback, and no configuration or policy replacement. Pin the two exact reviewed client builds for controlled transition.
+
 ## Unreleased - protected consent matching diagnostic
 
 - Add read-only comparison of exact chat, target, status-only scope and connector pairing fingerprint against recorded protected owner consent. No grant details or dispatch authority exposed.

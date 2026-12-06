@@ -1,3 +1,9 @@
+## 2026-12-06 - Stage 4.3 protected upgrade preparation
+
+- Task 7aad0704e28c4f6ca75a6f075c49cf01 rev9: corrected PowerShell HOME automatic variable collision; parser and real installed-baseline dry run passed, wrong package and baseline rejected, fresh install still rejects existing service. No service change.
+- Task 7f5a7cc9bfc943bdb1f59c039d976d4b rev9: corrected null File.Replace backup path marshaling, isolated replacement/restoration passed, 13 focused Python tests passed in 2.02s, including exact transition client pins. No live restart, rollback or owner authorization tested.
+- Existing package from 2d18343a974903a27a46dbd89d437afa962f76c5 retained; SHA256 8293630bfc5d83a78a78349b1364d324766821f351e5958d8c98176af2a14ab8. Guard external connector responds but independent supervisor health remains unverified; no activation.
+
 ## 2026-12-06 - Stage 4.3 protected consent matching
 
 - Task 4383804005ef4beb8e75348b8cb6d4f9: 11 native assertions and 10 isolated Python tests passed (1.83s), exit 0. Tests cover mismatch, absent and expired grant, revocation, reload, no mutation, malformed receipt and revoked OAuth during query. Synthetic records and mocked IPC only; compiled native fixture removed.
