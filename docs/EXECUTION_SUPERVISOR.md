@@ -95,3 +95,6 @@ The reviewed preview is now active in the installed Hub/MCP services, verified t
 
 ## 0.32.0rc2 preview: independent MCP review handoff
 Choose ChatGPT, prepare and inspect the preview, approve sharing, copy the short invitation into a separate authenticated ChatGPT MCP conversation. The new read-only external_mcp_fetch tool retrieves the exact approved current evidence for ten minutes. Review remains advisory and confirmed import is required. This is a user-initiated pull exchange, not an automatic remote chat session or worker execution grant.
+
+### Integrated 0.32.0rc3 preview
+Open an independent authenticated ChatGPT MCP conversation yourself. In the existing local supervision UI select ChatGPT, inspect the preview, approve sharing, and copy the invitation. The reviewer uses external_mcp_fetch then external_mcp_submit. Review the returned draft locally and explicitly confirm it. The confirmed current annotation is advisory only. Approval and confirmation require the existing same-origin browser session, not the MCP key. The preview does not prove a remote reviewer identity, delivery or a live connection. No local model or paid API required for this manual independent exchange. Live acceptance pending.

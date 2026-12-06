@@ -1149,3 +1149,6 @@ Added authenticated MCP prepare, accept and cancel tools for chat task handoff. 
 Validation: focused Hub, isolated MellowYak adapter, conversation/API and SelfDevelop regression tests passed (37 tests). Live MCP calls and service restart are reported separately in VALIDATION.md. Projects without a compatible task-index adapter can transfer Hub tasks but not external file claims. The project-index CLI's owner string is a local coordination field, not an OS security boundary.
 
 - V2 development: explicitly approved expiring MCP pull handoff for an inspected independent review preview; no copying full evidence, no automatic remote session or message sending.
+
+## 0.32.0rc3 (integrated preview)
+S1-S3 merged. Independent approved MCP evidence retrieval and advisory return, owner UI confirmation, current advisory projection, lifecycle/history UI. No automated remote session, no new continuation authorization. Live remote acceptance remains pending.

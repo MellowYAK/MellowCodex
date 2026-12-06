@@ -20,7 +20,7 @@
     lifecycle.append(el('h3','מצב הפיקוח והחיבור'),
       el('p',(s.enabled?'פיקוח מופעל':'פיקוח אינו מופעל')+' · '+(s.state||'לא הוגדר יעד')+' · '+(s.reason||'')),
       el('p','כתובת שיחת הביצוע: '+(connection.url||'טרם נשמרה')),
-      el('p','מצב חיבור מדווח: '+(connection.feedback_connection||connection.state||connection.status||'לא אומת')),
+      el('p','מצב חיבור מדווח: '+(connection.feedback_connection||connection.state||connection.status||(connection.url?'כתובת שמורה; חיבור חי לא אומת':'לא מחובר'))),
       el('p','כתובת שמורה אינה הוכחה לחיבור פעיל או למסירת הודעה.'));
     if(plan){
       lifecycle.append(el('p','ספק ביקורת: '+(s.review_provider==='chatgpt'?'ChatGPT חיצוני':'מודל מקומי')),
