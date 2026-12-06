@@ -274,6 +274,22 @@ def _require_review_owner_ui(request:Request):
         raise Conflict("Explicit confirmation in the authenticated local application is required")
 
 
+@app.get('/api/chats/{chat_id}/supervision/advisory')
+async def execution_supervision_pull_advisory(chat_id:str):
+    return app.state.bridge.supervisor.pull_advisory(chat_id)
+
+
+class SupervisorAdvisoryReceipt(BaseModel):
+    expected_revision:int=Field(ge=1)
+    advisory_id:str=Field(pattern=r"^[a-f0-9]{64}$")
+
+
+@app.post('/api/chats/{chat_id}/supervision/advisory/ack')
+async def execution_supervision_ack_advisory(chat_id:str,body:SupervisorAdvisoryReceipt):
+    return app.state.bridge.supervisor.acknowledge_advisory(
+        chat_id,body.expected_revision,body.advisory_id)
+
+
 class SupervisorFeedbackBind(BaseModel):
     expected_revision:int=Field(ge=1)
     expected_url:str=Field(min_length=1,max_length=2048)
