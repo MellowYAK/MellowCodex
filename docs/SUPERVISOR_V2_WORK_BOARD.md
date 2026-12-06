@@ -1,6 +1,6 @@
 # MellowCodex — Supervisor V2: לוח עבודה מרכזי לכל הצ'אטים
 
-**גרסת לוח: 6 | תאריך פתיחה: 2026-12-06 | מטרה: השלמה בפועל של מפקח ChatGPT עצמאי.**
+**גרסת לוח: 7 | תאריך פתיחה: 2026-12-06 | מטרה: השלמה בפועל של מפקח ChatGPT עצמאי.**
 
 ## 1. נקודת האמת והיקף העבודה
 
@@ -20,7 +20,7 @@
 |---|---|---|---|---|---|
 | S1 | חיבור דו-כיווני למפקח ChatGPT: קבלת ראיות והחזרת ביקורת | IMPLEMENTED — awaiting integration | b9037c5b291c4bab961359ef19f2d9f3 | feature/supervisor-v2-s1-b9037c5b / db71668aebd95783ab08e24eb1c9a5d020dab69f | קבלת ביקורת אמיתית ומיוחסת מהצ'אט המפקח במסלול נתמך, שיוך ראיות, תוקף, הרשאה, מניעת כפילות; לא להציג קלט מדומה כחיבור |
 | S2 | שילוב ביקורת ומשוב | IMPLEMENTED — awaiting integration | b9037c5b291c4bab961359ef19f2d9f3 | feature/supervisor-v2-s2-b9037c5b / 4e63c8d4fd967aec03b11fd20a568d98e52a13ef | ביקורת עדכנית מוצגת לצ'אט המבצע במסלול מורשה; מצב לא גמור ניכר; מסירה נבדקת; אין הרשאת ביצוע מתוך טקסט ביקורת, אין עקיפת מגבלות |
-| S3 | מחזור פיקוח וממשק | CLAIMED | b9037c5b291c4bab961359ef19f2d9f3 | feature/supervisor-v2-s3-b9037c5b / 5cc98a0 | מצב ספק וחיבור, ראיות, ביקורת אחרונה, סטטוס מסירה, היסטוריה, השהיה/סיום מוצגים באופן אמין; הגדרות משותפות ל־UI ול־MCP |
+| S3 | מחזור פיקוח וממשק | IMPLEMENTED — awaiting integration | b9037c5b291c4bab961359ef19f2d9f3 | feature/supervisor-v2-s3-b9037c5b / f9355885ce2634a0cb8ca869ac417ebae71477e6 | מצב ספק וחיבור, ראיות, ביקורת אחרונה, סטטוס מסירה, היסטוריה, השהיה/סיום מוצגים באופן אמין; הגדרות משותפות ל־UI ול־MCP |
 | S4 | אינטגרציה, קבלה אחת כוללת, פרסום ופריסה | WAITING — תלוי S1–S3 | פנוי; אינטגרטור אחד בלבד | — | מיזוג שינויים ללא דריסה; בדיקות מקוריות וממוקדות נשמרות; קבלת קצה־לקצה ממשית; גרסה סופית 0.32.0 רק אם התקבלה; Guard ACTIVE_VERIFIED; תיעוד |
 
 סטטוסים: OPEN = פנוי, CLAIMED = שויך לבעלים אחד, IN_PROGRESS = עבודה בפועל, IMPLEMENTED = הקוד הושלם בענף (לא בהכרח משולב), VERIFIED = הראיות נבדקו ותנאי השלב התקיימו, DONE = השלב מוזג ואומת מול תנאי הסיום, BLOCKED = חסם אמיתי מתועד, WAITING = תלות שטרם הושלמה. אין לסמן DONE על סמך הודעה, קומיט בלבד, בדיקה מדומה או exit code בלבד. S4 לא יכול להיות DONE לפני S1–S3.
@@ -70,6 +70,9 @@ S4 / אינטגרטור: hub/app.py, hub/mcp_gateway.py, גרסאות, README, C
 
 | 2026-12-06T13:36:27.2177816+02:00 | b9037c5b / S3 | CLAIMED; E:\AI\worktrees\supervisor-v2-s3-b9037c5b; supervision UI only; shared route contract for S4 | 5cc98a02003afa429841525eac87c0d6c38c6716 | S1/S2 delivered |
 
+
+| 2026-12-06T13:38:46.7478065+02:00 | b9037c5b / S3 | IMPLEMENTED; source published; handoff to S4 | f9355885ce2634a0cb8ca869ac417ebae71477e6; task 68f2eaf886ca4cc1bd28c1068671357b | node --check passed; GUI not run |
+
 ## 6. תבנית עדכון חדשה
 
 - Worker/chat ID:
@@ -112,3 +115,12 @@ S4 / אינטגרטור: hub/app.py, hub/mcp_gateway.py, גרסאות, README, C
 - feedback_review_packet הקיים ו-reserve_feedback הקיים כוללים תמצית מובנית של ביקורת חיצונית מאושרת ועדכנית כאשר זמינה; ללא העברת טקסט חופשי או הוראות מהביקורת בהודעה אוטומטית. לא שונו תנאי הזכאות לשליחה, הסכמת המשתמש, אות המשך, זהות שיחה, מגבלות, budget, קבלת receipt, השהיה או עצירה. המלצה אינה גורמת לביצוע או לשליחה. ביקורת שפג תוקפה לא תוצג כעדכנית.
 - אינטגרטור S4: מזג עם S1 ו-S3; בדוק קבלת ביקורת MCP שאושרה ולאחר מכן הצגתה ומשוב במסלול המורשה, כולל מניעת מסירה במצב לא ודאי. מבחן הקוד הנוכחי משתמש במסלול manual import הקיים; אימות משולב עם S1 return עדיין נדרש. אין להציג חיבור או מסירה חיה כמאומתים.
 - מסירת קוד הסתיימה. אין לתפוס S3 או S4 ללא הקצאה חדשה. לא בוצעה פריסה/כיבוי.
+
+### S3 — מסירה לאינטגרטור (b9037c5b, 2026-12-06)
+
+- מצב IMPLEMENTED / WAITING_INTEGRATION. ענף feature/supervisor-v2-s3-b9037c5b; commit f9355885ce2634a0cb8ca869ac417ebae71477e6; baseline 5cc98a02003afa429841525eac87c0d6c38c6716.
+- Worktree E:\AI\worktrees\supervisor-v2-s3-b9037c5b. קובץ יחיד hub/static/supervision.js. אין תלויות חדשות. ראיה task 68f2eaf886ca4cc1bd28c1068671357b; node --check עבר, git diff check עבר, remote verified. לא בוצע GUI חי.
+- הממשק מציג מצב פיקוח, ספק, כתובת מול חיבור מדווח, קבלת מסירה, תקלה, היסטוריית ביקורות, השהיה וחידוש באמצעות settings הקיים. טיוטת MCP שחזרה מוצגת לבדיקה ולאישור מפורש; אין שליחה אוטומטית חדשה.
+- חוזה S4: חבר POST /api/chats/{chat_id}/supervision/external-mcp-confirm עם expected_revision, submission_id, user_confirmed אל confirm_mcp_submission של S1, תחת בקרת הבעלים הקיימת. חבר כלי execution_supervisor_external_mcp_submit עם chat_id, review_id, context_digest, reply_text אל submit_mcp_handoff; אין לאפשר למפקח לאשר בעצמו. שמור authentication ו-error mapping הקיימים.
+- supervision_view צריך להחזיר confirmed_external_annotation מאותו revision דרך confirmed_external_annotation(...,inspection=True) של S2; None אם לא עדכני. יש לשמר state.external_review_pending.mcp_submission, history, connection ו-receipt הקיימים; לבדוק גישה לפי בעלים ולוודא שאין חשיפת מידע שלא אושר. הממשק משתמש רק בנתונים הקיימים ואינו יוצר state עצמאי.
+- S4 יבדוק GUI חי, מסלול קבלה ואישור, מצב stale, שינוי שיחה, השהיה, היסטוריה וקבלת מסירה, ביחד עם S1/S2. טרם בוצעה אינטגרציה/פריסה/קבלה חיה. כל S1–S3 נמסרו; אין לסמן DONE לפני קבלה. אין כיבוי מחשב.
