@@ -174,6 +174,27 @@
  }
  savedConnection.append(el('h3','השיחה המקושרת'),connectionUrl,transportSelect,favoriteLabel,
   button('שמור קישור והעדפות',()=>safe(async()=>{if(!selected){if(!project)throw Error('בחר תיקיית פרויקט תחילה');const created=await api('/chats',{project_id:project});await select(created.id)}const body={transport:transportSelect.value,favorite:favorite.checked};if(connectionUrl.value.trim())body.url=connectionUrl.value.trim();await api('/chats/'+selected+'/connection',body);await loadConnection();connectionInfo.textContent='נשמר. ההעדפה תופעל בחיבור הבא; טרם בוצעה התחברות.'})),connectionInfo,el('h3','שיחות מועדפות'),favorites);
+ const conversationTabs=el('select');conversationTabs.setAttribute('aria-label','בחר שיחת ChatGPT פתוחה');
+ let tabChoices=[],tabOwner=null;
+ const loadConversationTabs=button('מצא שיחות פתוחות',()=>safe(async()=>{
+   if(!selected)throw Error('בחר שיחה מקומית תחילה');
+   const id=selected,result=await api('/chats/'+id+'/connection/tabs');
+   if(selected!==id)return;
+   tabOwner=id;tabChoices=result.items;
+   conversationTabs.replaceChildren();
+   const placeholder=el('option','בחר שיחה פתוחה');placeholder.value='';conversationTabs.append(placeholder);
+   for(const t of tabChoices){const option=el('option',(t.title||'ChatGPT')+' · '+t.url);option.value=t.id;conversationTabs.append(option)}
+   connectionInfo.textContent=tabChoices.length?'בחר שיחה מהרשימה; לא נשלחה הודעה.':'לא נמצאו שיחות ChatGPT פתוחות בדפדפן המקומי.';
+ }));
+ const saveConversationTab=button('שייך שיחה שנבחרה',()=>safe(async()=>{
+   const choice=tabChoices.find(t=>t.id===conversationTabs.value);
+   if(!choice||!selected||selected!==tabOwner)throw Error('רענן ובחר שיחה פתוחה עבור השיחה המקומית הנוכחית');
+   const id=selected;
+   if(!confirm('לשמור את קישור השיחה שנבחרה? הפעולה אינה שולחת הודעות.'))return;
+   await api('/chats/'+id+'/connection/tab',{tab_id:choice.id,expected_url:choice.url});
+   if(selected===id){await loadConnection();connectionInfo.textContent='הקישור נשמר מהדפדפן; לא נשלחה הודעה.'}
+ }));
+ savedConnection.append(loadConversationTabs,conversationTabs,saveConversationTab);
  chatConnection.insertBefore(savedConnection,$('gpt-close'));
  $('chatgpt-bridge').addEventListener('click',()=>safe(loadConnection));
  window.restoreChatConnection=async id=>{const c=await api('/chats/'+id+'/connection');if(c.url&&c.transport==='play'){await api('/chatgpt/context',{chat_id:id})}};

@@ -1283,6 +1283,39 @@ async def chat_connection_save(chat_id:str,body:ChatConnectionInput):
             return result
         return bridge.transcript.configure(chat_id,**body.model_dump())
 
+class ChatConnectionTabInput(BaseModel):
+    tab_id:str=Field(min_length=1,max_length=200)
+    expected_url:str=Field(min_length=1,max_length=600)
+
+
+@app.get('/api/chats/{chat_id}/connection/tabs')
+async def chat_connection_tabs(chat_id:str):
+    from .bridge_transcript import existing_conversation_tabs
+    bridge=app.state.bridge
+    bridge.transcript.connection(chat_id)
+    return {"items":existing_conversation_tabs(await bridge.bridge.browser.tabs()),
+            "read_only":True,"connected":False}
+
+
+@app.post('/api/chats/{chat_id}/connection/tab')
+async def chat_connection_select_tab(chat_id:str,body:ChatConnectionTabInput):
+    from .bridge_transcript import selected_conversation_url
+    bridge=app.state.bridge
+    async with engine.lock:
+        current=bridge.transcript.connection(chat_id)
+        if bridge.state.get('chat_id')==chat_id and (
+                bridge.state.get('enabled') or bridge.state.get('pending_outbound_text')):
+            raise Conflict('Stop active handoff and reconcile any uncertain send before changing its connection')
+        url=selected_conversation_url(await bridge.bridge.browser.tabs(),body.tab_id,body.expected_url)
+        if current["url"] and current["url"]!=url:
+            raise Conflict("Existing link differs; use explicit connection reconfiguration")
+        result=bridge.transcript.configure(chat_id,url=url)
+        if bridge.state.get('chat_id')==chat_id:
+            bridge.state['chat_id']=None
+            bridge.save()
+        return {**result,"remote_sent":False,"source":"user_selected_existing_tab"}
+
+
 class InputPreference(BaseModel):
     mode:Literal['auto','quiet','physical']
 

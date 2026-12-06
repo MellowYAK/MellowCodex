@@ -1354,3 +1354,7 @@ Focused source tests: `tests/test_task_handoff.py`, `tests/test_yak_handoff_adap
 ## 2026-12-06 - Supervisor V2 optional OpenAI API review (development)
 
 Focused binding and supervisor tests: 57 passed in 26.53s. The added isolated SQLite and mocked HTTP transport test exercised exact preview approval, official endpoint and tool-free structured request, refusal without retry, persisted advisory result and duplicate rejection. No real API key was read, no remote request was made, and no actual provider response or live deployment was verified.
+
+## 2026-12-06 - V2 existing browser conversation locator
+
+116 focused tests passed in 38.58s (test_mcp_feedback_binding.py, test_chatgpt_bridge.py, test_supervisor_service.py, test_supervisor_service_release.py). Includes exact selected-tab URL revalidation and saved ordinary/Project URL restoration. The first source edit stopped on a PowerShell literal-matcher error after four scoped files were changed; the same task was corrected and the full targeted regression passed. No live browser tab or remote chat was accessed.

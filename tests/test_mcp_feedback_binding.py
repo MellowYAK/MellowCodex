@@ -130,3 +130,18 @@ def test_later_mirrored_reply_and_local_idle_are_advisory(tmp_path):
         "result_recorded":True,"exit_code":1,"reported_failure":True}
     assert transcript.local(None) is None
     assert transcript.local("https://chatgpt.com/") is None
+
+
+def test_existing_tab_locator_is_explicit_and_revalidated():
+    from hub.bridge_transcript import existing_conversation_tabs,selected_conversation_url
+    project_url="https://chatgpt.com/g/g-p-fixture/c/project-conversation"
+    inventory={"tabs":[{"id":"p","title":"Project","url":project_url},
+                       {"id":"home","url":"https://chatgpt.com/"},
+                       {"id":"other","url":"https://example.com/c/x"},
+                       {"id":"plain","url":"https://chatgpt.com/c/ordinary"}]}
+    assert [t["id"] for t in existing_conversation_tabs(inventory)]==["p","plain"]
+    assert selected_conversation_url(inventory,"p",project_url)==project_url
+    with pytest.raises(ValueError):
+        selected_conversation_url(inventory,"p","https://chatgpt.com/c/different")
+    with pytest.raises(ValueError):
+        selected_conversation_url(inventory,"home","https://chatgpt.com/")
