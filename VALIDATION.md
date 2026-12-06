@@ -1371,3 +1371,10 @@ Focused binding and supervisor tests: 57 passed in 26.53s. The added isolated SQ
 
 ## 2026-12-06 - Independent MCP review handoff
 Focused new handoff test passed in 1.41s. Exact human-approved preview retrieval, approval rejection and expiry verified with isolated SQLite. Original acceptance tests unchanged. Two initial patch matchers failed before writes; corrected source edit succeeded. No live second-chat reviewer or automated feedback delivery verified.
+
+## 2026-12-06 — RC3 integrated preview active
+
+- S1 db71668aebd95783ab08e24eb1c9a5d020dab69f, S2 4e63c8d4fd967aec03b11fd20a568d98e52a13ef, S3 f9355885ce2634a0cb8ca869ac417ebae71477e6 merged without conflicts. Integrated release source 5677d230e57a64c083625f2498c5b9d7ad8a2bdb.
+- Candidate bdb667e09a6948069b76a21fb3601af1 revision 2. First suite 181 passed, one isolated route fixture missing app.state.bridge; corrected fixture initialization only, assertions unchanged. Official candidate test: 182 passed in 54.12s, verified true, unchanged original acceptance files, receipt test-37a8cfe2d3464105b0744f14b901645f.json.
+- Guard update 6fa23774429c41218bfac396ac39693e ACTIVE_VERIFIED. Activation call disconnected; same journal observed STARTING then ACTIVE_VERIFIED, no replay. No dependencies changed. Installed version 0.32.0rc3 and all 12 changed file hashes verified. Live authenticated OpenAPI confirms all four review exchange endpoints; supervision view includes confirmed external annotation.
+- User requested deployment before separate live feedback test. Live independent ChatGPT session, reviewer identity, actual delivery and GUI acceptance NOT_RUN. Integrated preview installed, not final 0.32.0 acceptance. No computer shutdown. New connector tools may require normal client refresh.
