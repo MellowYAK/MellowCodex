@@ -38,6 +38,21 @@
       }));
       bind.disabled=!!s.pending_feedback;
       lifecycle.append(bind);
+      const advisory=button('שלח משוב מצב חד-פעמי',()=>safe(async()=>{
+        if(opened!==id||selected!==id||!lifecycle.isConnected)throw Error('השיחה השתנתה');
+        if(dirty)throw Error('שמור הגדרות תחילה');
+        if(!confirm('לשלוח לשיחה המחוברת רק את מזהי השלבים המאומתים והקריטריונים הפתוחים? ההודעה תבקש אישור קבלה בלבד, ללא ביצוע עבודה נוספת.'))return;
+        advisory.disabled=true;dirty=true;
+        try{
+          const result=await api(path(id)+'/status-advisory',{expected_revision:s.revision,expected_url:connection.url,user_confirmed:true});
+          if(!result.sent||!result.receipt||!result.advisory_only)throw Error('מסירה לא אומתה; אין לשלוח שוב');
+          alert('משוב מצב נמסר ואומת. מזהה הודעה: '+result.receipt);
+        }finally{dirty=false;if(advisory.isConnected)advisory.disabled=false}
+        await render(id);
+      }));
+      advisory.disabled=!s.automatic_feedback||!!s.pending_feedback;
+      lifecycle.append(advisory);
+
     }
     if(plan){
       lifecycle.append(el('p','ספק ביקורת: '+(s.review_provider==='chatgpt'?'ChatGPT חיצוני':'מודל מקומי')),
