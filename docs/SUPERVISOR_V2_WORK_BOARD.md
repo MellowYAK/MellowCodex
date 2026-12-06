@@ -1,6 +1,6 @@
 # MellowCodex — Supervisor V2: לוח עבודה מרכזי לכל הצ'אטים
 
-**גרסת לוח: 8 | תאריך פתיחה: 2026-12-06 | מטרה: השלמה בפועל של מפקח ChatGPT עצמאי.**
+**גרסת לוח: 9 | תאריך פתיחה: 2026-12-06 | מטרה: השלמה בפועל של מפקח ChatGPT עצמאי.**
 
 ## 1. נקודת האמת והיקף העבודה
 
@@ -18,10 +18,10 @@
 
 | מזהה | משימה | מצב | בעלים / צ'אט | ענף עבודה / קומיט | תנאי לסיום |
 |---|---|---|---|---|---|
-| S1 | חיבור דו-כיווני למפקח ChatGPT: קבלת ראיות והחזרת ביקורת | IMPLEMENTED — awaiting integration | b9037c5b291c4bab961359ef19f2d9f3 | feature/supervisor-v2-s1-b9037c5b / db71668aebd95783ab08e24eb1c9a5d020dab69f | קבלת ביקורת אמיתית ומיוחסת מהצ'אט המפקח במסלול נתמך, שיוך ראיות, תוקף, הרשאה, מניעת כפילות; לא להציג קלט מדומה כחיבור |
-| S2 | שילוב ביקורת ומשוב | IMPLEMENTED — awaiting integration | b9037c5b291c4bab961359ef19f2d9f3 | feature/supervisor-v2-s2-b9037c5b / 4e63c8d4fd967aec03b11fd20a568d98e52a13ef | ביקורת עדכנית מוצגת לצ'אט המבצע במסלול מורשה; מצב לא גמור ניכר; מסירה נבדקת; אין הרשאת ביצוע מתוך טקסט ביקורת, אין עקיפת מגבלות |
-| S3 | מחזור פיקוח וממשק | IMPLEMENTED — awaiting integration | b9037c5b291c4bab961359ef19f2d9f3 | feature/supervisor-v2-s3-b9037c5b / f9355885ce2634a0cb8ca869ac417ebae71477e6 | מצב ספק וחיבור, ראיות, ביקורת אחרונה, סטטוס מסירה, היסטוריה, השהיה/סיום מוצגים באופן אמין; הגדרות משותפות ל־UI ול־MCP |
-| S4 | אינטגרציה, קבלה אחת כוללת, פרסום ופריסה | CLAIMED | b9037c5b291c4bab961359ef19f2d9f3 | feature/supervisor-v2 / 5cc98a0 | מיזוג שינויים ללא דריסה; בדיקות מקוריות וממוקדות נשמרות; קבלת קצה־לקצה ממשית; גרסה סופית 0.32.0 רק אם התקבלה; Guard ACTIVE_VERIFIED; תיעוד |
+| S1 | חיבור דו-כיווני למפקח ChatGPT: קבלת ראיות והחזרת ביקורת | INTEGRATED — live acceptance pending | b9037c5b291c4bab961359ef19f2d9f3 | feature/supervisor-v2-s1-b9037c5b / db71668aebd95783ab08e24eb1c9a5d020dab69f | קבלת ביקורת אמיתית ומיוחסת מהצ'אט המפקח במסלול נתמך, שיוך ראיות, תוקף, הרשאה, מניעת כפילות; לא להציג קלט מדומה כחיבור |
+| S2 | שילוב ביקורת ומשוב | INTEGRATED — live acceptance pending | b9037c5b291c4bab961359ef19f2d9f3 | feature/supervisor-v2-s2-b9037c5b / 4e63c8d4fd967aec03b11fd20a568d98e52a13ef | ביקורת עדכנית מוצגת לצ'אט המבצע במסלול מורשה; מצב לא גמור ניכר; מסירה נבדקת; אין הרשאת ביצוע מתוך טקסט ביקורת, אין עקיפת מגבלות |
+| S3 | מחזור פיקוח וממשק | INTEGRATED — live acceptance pending | b9037c5b291c4bab961359ef19f2d9f3 | feature/supervisor-v2-s3-b9037c5b / f9355885ce2634a0cb8ca869ac417ebae71477e6 | מצב ספק וחיבור, ראיות, ביקורת אחרונה, סטטוס מסירה, היסטוריה, השהיה/סיום מוצגים באופן אמין; הגדרות משותפות ל־UI ול־MCP |
+| S4 | אינטגרציה, קבלה אחת כוללת, פרסום ופריסה | DEPLOYED — ACTIVE_VERIFIED; live acceptance pending | b9037c5b291c4bab961359ef19f2d9f3 | feature/supervisor-v2 / 5677d23 | מיזוג שינויים ללא דריסה; בדיקות מקוריות וממוקדות נשמרות; קבלת קצה־לקצה ממשית; גרסה סופית 0.32.0 רק אם התקבלה; Guard ACTIVE_VERIFIED; תיעוד |
 
 סטטוסים: OPEN = פנוי, CLAIMED = שויך לבעלים אחד, IN_PROGRESS = עבודה בפועל, IMPLEMENTED = הקוד הושלם בענף (לא בהכרח משולב), VERIFIED = הראיות נבדקו ותנאי השלב התקיימו, DONE = השלב מוזג ואומת מול תנאי הסיום, BLOCKED = חסם אמיתי מתועד, WAITING = תלות שטרם הושלמה. אין לסמן DONE על סמך הודעה, קומיט בלבד, בדיקה מדומה או exit code בלבד. S4 לא יכול להיות DONE לפני S1–S3.
 
@@ -76,6 +76,9 @@ S4 / אינטגרטור: hub/app.py, hub/mcp_gateway.py, גרסאות, README, C
 
 | 2026-12-06T13:41:24.3395189+02:00 | b9037c5b / S4 | CLAIMED integration and authorized release | 5cc98a0 | S1-S3 delivered |
 
+
+| 2026-12-06T13:49:30.1039423+02:00 | b9037c5b / S4 | INTEGRATED AND DEPLOYED RC3 | 5677d23; 182 passed; update 6fa23774429c41218bfac396ac39693e ACTIVE_VERIFIED; validation fee135b2dfb6c63b5dd99e244c4162139523126f | Live acceptance pending; no shutdown |
+
 ## 6. תבנית עדכון חדשה
 
 - Worker/chat ID:
@@ -127,3 +130,12 @@ S4 / אינטגרטור: hub/app.py, hub/mcp_gateway.py, גרסאות, README, C
 - חוזה S4: חבר POST /api/chats/{chat_id}/supervision/external-mcp-confirm עם expected_revision, submission_id, user_confirmed אל confirm_mcp_submission של S1, תחת בקרת הבעלים הקיימת. חבר כלי execution_supervisor_external_mcp_submit עם chat_id, review_id, context_digest, reply_text אל submit_mcp_handoff; אין לאפשר למפקח לאשר בעצמו. שמור authentication ו-error mapping הקיימים.
 - supervision_view צריך להחזיר confirmed_external_annotation מאותו revision דרך confirmed_external_annotation(...,inspection=True) של S2; None אם לא עדכני. יש לשמר state.external_review_pending.mcp_submission, history, connection ו-receipt הקיימים; לבדוק גישה לפי בעלים ולוודא שאין חשיפת מידע שלא אושר. הממשק משתמש רק בנתונים הקיימים ואינו יוצר state עצמאי.
 - S4 יבדוק GUI חי, מסלול קבלה ואישור, מצב stale, שינוי שיחה, השהיה, היסטוריה וקבלת מסירה, ביחד עם S1/S2. טרם בוצעה אינטגרציה/פריסה/קבלה חיה. כל S1–S3 נמסרו; אין לסמן DONE לפני קבלה. אין כיבוי מחשב.
+
+### S4 — פריסה משולבת
+
+## 2026-12-06 — RC3 integrated preview active
+
+- S1 db71668aebd95783ab08e24eb1c9a5d020dab69f, S2 4e63c8d4fd967aec03b11fd20a568d98e52a13ef, S3 f9355885ce2634a0cb8ca869ac417ebae71477e6 merged without conflicts. Integrated release source 5677d230e57a64c083625f2498c5b9d7ad8a2bdb.
+- Candidate bdb667e09a6948069b76a21fb3601af1 revision 2. First suite 181 passed, one isolated route fixture missing app.state.bridge; corrected fixture initialization only, assertions unchanged. Official candidate test: 182 passed in 54.12s, verified true, unchanged original acceptance files, receipt test-37a8cfe2d3464105b0744f14b901645f.json.
+- Guard update 6fa23774429c41218bfac396ac39693e ACTIVE_VERIFIED. Activation call disconnected; same journal observed STARTING then ACTIVE_VERIFIED, no replay. No dependencies changed. Installed version 0.32.0rc3 and all 12 changed file hashes verified. Live authenticated OpenAPI confirms all four review exchange endpoints; supervision view includes confirmed external annotation.
+- User requested deployment before separate live feedback test. Live independent ChatGPT session, reviewer identity, actual delivery and GUI acceptance NOT_RUN. Integrated preview installed, not final 0.32.0 acceptance. No computer shutdown. New connector tools may require normal client refresh.
