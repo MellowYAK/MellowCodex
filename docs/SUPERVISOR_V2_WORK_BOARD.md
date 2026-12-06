@@ -1,6 +1,6 @@
 # MellowCodex — Supervisor V2: לוח עבודה מרכזי לכל הצ'אטים
 
-**גרסת לוח: 18 | תאריך פתיחה: 2026-12-06 | מטרה: השלמה בפועל של מפקח ChatGPT עצמאי.**
+**גרסת לוח: 19 | תאריך פתיחה: 2026-12-06 | מטרה: השלמה בפועל של מפקח ChatGPT עצמאי.**
 
 ## 1. נקודת האמת והיקף העבודה
 
@@ -203,3 +203,10 @@ S4 / אינטגרטור: hub/app.py, hub/mcp_gateway.py, גרסאות, README, C
 - Preflight f90717b8e40d407eb86b960d9def6e54 rev5 verified running original protected broker and fresh-install-only installer that refuses an existing service/directory; no tracked native upgrade script found. Guard Hub/MCP scope does not replace this component.
 - Package task 01f69203423c4abfa056e26190184d7e rev5, exit 0: compiled all three native executables from 2d18343a974903a27a46dbd89d437afa962f76c5, exact archive members and hashes verified. One unsigned release artifact plus sidecar retained in the local artifact inventory, not published as binaries. Bundle SHA256 8293630bfc5d83a78a78349b1364d324766821f351e5958d8c98176af2a14ab8, 51433 bytes. New client hash differs from installed reviewed pin; pin not changed.
 - Stage 4.3 remains open, live acceptance blocked on supported protected upgrade and genuine owner approval. Existing matching diagnostic is not dispatch authority; no owner identity inferred from a supplied fingerprint. No deployment, protected state write, live delivery or MellowYak change. No further diagnostic-only substeps added.
+
+### Stage 4.3 — owner-controlled upgrade prepared
+
+- User explicitly authorized development and is present for genuine Windows UAC approval. Source 9f24a01103dce62756d3338ac89c5e97f345813c published; existing installer now supports explicit owner-operated upgrade with verified package/baseline, owner confirmation and retained rollback. Fresh install refusal intact. No live upgrade or elevation.
+- Tasks 7aad0704e28c4f6ca75a6f075c49cf01 and 7f5a7cc9bfc943bdb1f59c039d976d4b rev9: real baseline dry run, negative checks, isolated replace/restore and 13 focused Python tests passed. Initial HOME collision and null backup-path errors fixed and retested. No dependencies added, fixture removed.
+- Existing verified package from 2d18343 reused. Source Hub accepts only the two exact reviewed client builds for transition. Installed Hub still has old-only pin. Guard status reports unverified independent health although external connector and Hub respond. Activate compatible Hub only through verified supported release gate before owner-operated broker upgrade. No permission changes, no live consent or two-session acceptance.
+- Stage 4.3 remains open. No additional roadmap steps, no Yak changes.
