@@ -809,6 +809,14 @@ async def execution_supervisor_start(chat_id:str,request_message_id:str,plan:dic
     return await local('/api/chats/'+ident(chat_id)+'/supervision/start',dict(request_message_id=request_message_id,plan=plan,idle_seconds=idle_seconds,max_no_progress=max_no_progress,max_feedback=max_feedback,automatic_feedback=automatic_feedback,remind_index=remind_index,remind_checkpoint=remind_checkpoint,automatic_review=automatic_review))
 
 @mcp.tool(annotations=WRITE)
+async def execution_supervisor_register_proposal(chat_id:str,request_message_id:str,anchor_task_id:str,steps:list[dict],completion:list[dict],constraints:list[str]|None=None,user_confirmed:bool=False)->dict:
+    """When the human explicitly asks to create a supervisor in natural language, read status for the exact saved original request and existing task in this chat. Translate the user's requirements into ordered steps [{objective, criteria:[{description,tool,result_equals,optional source_task_id,optional continuity_kind}]}] and completion criteria of the same shape. Preserve all user constraints. Server supplies exact saved goal, IDs and dependencies and validates the existing V2 plan. Use concrete expected tool fields, never fabricate evidence or infer permissions. If required criteria or anchor are unknown, do not register a guessed plan. user_confirmed=true only for an explicit human request. No local inference, task execution, automatic feedback, or remote messages. Existing lifecycle/settings tools manage the resulting record."""
+    return await local('/api/chats/'+ident(chat_id)+'/supervision/register-proposal',
+        dict(request_message_id=request_message_id,anchor_task_id=anchor_task_id,steps=steps,
+             completion=completion,constraints=constraints or [],user_confirmed=user_confirmed))
+
+
+@mcp.tool(annotations=WRITE)
 async def execution_supervisor_configure(chat_id:str,expected_revision:int,enabled:bool|None=None,automatic_feedback:bool|None=None,idle_seconds:int|None=None,max_no_progress:int|None=None,max_feedback:int|None=None,remind_index:bool|None=None,remind_checkpoint:bool|None=None,automatic_review:bool|None=None)->dict:
     """Change only the selected objective's supervision settings using its current revision. Set enabled=false to stop. automatic_review=true permits bounded local model annotations only; it does not authorize remote feedback or task execution. automatic_feedback=true requires explicit user authorization; it cannot override refusals or approvals. No direct dispatch, new objective, owner permission change or replay of uncertain feedback."""
     settings=dict(enabled=enabled,automatic_feedback=automatic_feedback,idle_seconds=idle_seconds,max_no_progress=max_no_progress,max_feedback=max_feedback,remind_index=remind_index,remind_checkpoint=remind_checkpoint,automatic_review=automatic_review)

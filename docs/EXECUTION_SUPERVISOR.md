@@ -128,3 +128,7 @@ After explicitly binding the MCP conversation, the owner can confirm one informa
 ### RC9 MCP lifecycle restore
 
 List including deleted, read the exact selected record and current revision, and call execution_supervisor_lifecycle with operation=restore only on explicit human instruction. The original plan and evidence remain intact. Restore leaves the record paused with automatic feedback and automatic review disabled. No new objective or work is created. Explicit resume and fresh opt-in are separate. Existing cancelled objectives and uncertain deliveries are not restored.
+
+### RC10 compact proposal registration
+
+After an explicit human request to create supervision, the MCP caller reads status, chooses the exact mirrored original request and existing anchor, and interprets natural language into ordered steps with concrete expected tool fields. Call execution_supervisor_register_proposal with steps (objective, criteria), completion criteria, original constraints and user_confirmed=true. The server generates IDs/dependencies and uses the saved request verbatim, then delegates to existing start validation. If exact required criteria are unknown, do not guess. No local inference, new task execution or remote delivery. The existing full-plan start remains supported.
