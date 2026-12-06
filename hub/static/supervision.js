@@ -23,6 +23,17 @@
       el('p','כתובת שיחת הביצוע: '+(connection.url||'טרם נשמרה')),
       el('p','מצב חיבור מדווח: '+(connection.feedback_connection||connection.state||connection.status||(connection.url?'כתובת שמורה; חיבור חי לא אומת':'לא מחובר'))),
       el('p','כתובת שמורה אינה הוכחה לחיבור פעיל או למסירת הודעה.'));
+    if(plan&&!terminal&&s.enabled&&connection.transport==='mcp'&&connection.url){
+      const bind=button('חבר דפדפן למשוב בלבד',()=>safe(async()=>{
+        if(opened!==id||selected!==id||!lifecycle.isConnected)throw Error('השיחה השתנתה');
+        if(!confirm('לחבר את הדפדפן לשיחה השמורה בלבד? החיבור לא ישלח הודעה ולא ישנה הרשאות משוב.'))return;
+        const result=await api(path(id)+'/feedback-bind',{expected_revision:s.revision,expected_url:connection.url,user_confirmed:true});
+        if(!result.binding_verified||result.url!==connection.url||result.remote_sent!==false)throw Error('החיבור לא אומת');
+        alert('זהות השיחה אומתה בזמן החיבור. מצב MCP נשמר ולא נשלחה הודעה בפעולת החיבור.');
+      }));
+      bind.disabled=!!s.pending_feedback;
+      lifecycle.append(bind);
+    }
     if(plan){
       lifecycle.append(el('p','ספק ביקורת: '+(s.review_provider==='chatgpt'?'ChatGPT חיצוני':'מודל מקומי')),
         el('p','משוב אוטומטי: '+(s.automatic_feedback?'מוגדר; כפוף לאימות והסכמה':'כבוי')),

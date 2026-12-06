@@ -218,6 +218,40 @@ class BridgeController:
         if was_enabled:
             await self.listen(chat['project_id'],maximum,chat_id=chat_id,already_locked=True)
         self.save();return chat
+    async def bind_feedback_context(self,chat_id,expected_revision,expected_url):
+        """User-selected feedback connection only; never submit a message."""
+        if self.engine.lock.locked():
+            raise Conflict("Browser busy; wait for the current operation")
+        async with self.engine.lock:
+            def validate():
+                state=self.supervisor.read(chat_id)
+                conn=self.transcript.connection(chat_id)
+                if (not state.get("enabled") or state.get("revision")!=expected_revision
+                        or conn["transport"]!="mcp" or not expected_url
+                        or conn["url"]!=expected_url
+                        or self.transcript.local(expected_url)!=chat_id):
+                    raise Conflict("Supervisor or saved conversation changed; refresh and select again")
+                if (self.state.get("enabled") or self.state.get("pending_outbound_text")
+                        or self.supervisor.feedback_delivery_pending()
+                        or getattr(self.bridge,"pending",None)
+                        or (self.transcript.session(chat_id) or {}).get("pending_outbound_text")
+                        or any(not job.done() for job in self.engine.jobs.values())):
+                    raise Conflict("Browser busy or delivery unresolved; existing work is preserved")
+            validate()
+            # Existing browser path; the MCP transport is not changed.
+            await self.select_context(chat_id,feedback_only=True)
+            observed=await self.bridge.read()
+            validate()
+            if (self.state.get("chat_id")!=chat_id
+                    or getattr(self.bridge,"bound_url",None)!=expected_url
+                    or observed.get("url")!=expected_url
+                    or not observed.get("composer")
+                    or any(observed.get(k) for k in ("login_required","conversation_load_error","overlay"))):
+                raise Conflict("Exact conversation not ready; check the selected browser tab")
+            return {"chat_id":chat_id,"transport":"mcp","url":expected_url,
+                    "binding_verified":True,"observed_at":time.time(),
+                    "remote_sent":False}
+
     async def listen(self,project_id,max_steps=8,initial_request=None,chat_id=None,already_locked=False):
         if self.state.get('pending_outbound_text'):
             raise ValueError('Reconcile the pending message before starting a new PLAY connection; it will not be resent automatically')

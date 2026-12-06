@@ -254,6 +254,21 @@ def _require_review_owner_ui(request:Request):
         raise Conflict("Explicit confirmation in the authenticated local application is required")
 
 
+class SupervisorFeedbackBind(BaseModel):
+    expected_revision:int=Field(ge=1)
+    expected_url:str=Field(min_length=1,max_length=2048)
+    user_confirmed:bool=False
+
+
+@app.post('/api/chats/{chat_id}/supervision/feedback-bind')
+async def execution_supervision_feedback_bind(chat_id:str,body:SupervisorFeedbackBind,request:Request):
+    _require_review_owner_ui(request)
+    if not body.user_confirmed:
+        raise Conflict("Explicit local browser selection is required")
+    return await app.state.bridge.bind_feedback_context(
+        chat_id,body.expected_revision,body.expected_url)
+
+
 class SupervisorMCPHandoff(BaseModel):
     expected_revision:int=Field(ge=1)
     review_id:str=Field(min_length=1,max_length=80)
