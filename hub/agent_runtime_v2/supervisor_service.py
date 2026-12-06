@@ -77,25 +77,30 @@ class Supervisor:
             rows=db.execute("SELECT chat_id,document FROM execution_supervision ORDER BY chat_id").fetchall()
         return [r["chat_id"] for r in rows if json.loads(r["document"]).get("enabled")]
 
+    def feedback_delivery_pending(self):
+        """A reserved or uncertain delivery fences the shared browser."""
+        with self.store.connect() as db:
+            return any(json.loads(row["document"]).get("pending_feedback")
+                       for row in db.execute("SELECT document FROM execution_supervision"))
+
     def _check_feedback_lane(self, db, chat_id, state):
-        """Independent monitoring is concurrent; browser delivery is exclusive."""
-        if not (state.get("enabled") and state.get("automatic_feedback")):
+        """Only an actual new reservation occupies the shared lane."""
+        if not state.get("pending_feedback"):
             return
-        rows=db.execute("SELECT chat_id,document FROM execution_supervision WHERE chat_id<>?",(chat_id,)).fetchall()
-        for row in rows:
-            other=json.loads(row["document"])
-            if other.get("pending_feedback") or (other.get("enabled") and other.get("automatic_feedback")):
-                raise Conflict("Shared automatic feedback browser is occupied; independent monitoring remains available")
+        if not state.get("enabled") or not state.get("automatic_feedback"):
+            raise Conflict("Feedback requires current authorization")
+        rows=db.execute("SELECT document FROM execution_supervision WHERE chat_id<>?",(chat_id,)).fetchall()
+        if any(json.loads(row["document"]).get("pending_feedback") for row in rows):
+            raise Conflict("Shared browser has a reserved or uncertain delivery")
 
     def _save(self, snapshot, **changes):
         state={**snapshot,**changes}
         identity={k:state.pop(k) for k in ("chat_id","task_id","plan_version","revision")}
         with self.store.connect() as db:
             db.execute("BEGIN IMMEDIATE")
-            # Admission and write share one transaction so two independent
-            # supervisors cannot acquire the browser delivery lane concurrently.
-            if ((changes.get("enabled") is True and not snapshot.get("enabled"))
-                    or (changes.get("automatic_feedback") is True and not snapshot.get("automatic_feedback"))):
+            # Configuration does not hold the browser. Reservation and CAS
+            # share one transaction, including uncertain delivery fencing.
+            if changes.get("pending_feedback") and not snapshot.get("pending_feedback"):
                 self._check_feedback_lane(db,identity["chat_id"],state)
             cur=db.execute("""UPDATE execution_supervision SET revision=revision+1,document=?
                 WHERE chat_id=? AND task_id=? AND plan_version=? AND revision=?""",
@@ -271,7 +276,6 @@ class Supervisor:
                 current["task_id"],current["plan_version"],"supervision.archived",current)
         with self.store.connect() as db:
             db.execute("BEGIN IMMEDIATE")
-            self._check_feedback_lane(db,chat_id,settings)
             if current["revision"]:
                 cur=db.execute("UPDATE execution_supervision SET task_id=?,plan_version=?,revision=revision+1,document=? WHERE chat_id=? AND revision=?",
                     (plan.task_id,plan.version,json.dumps(settings,ensure_ascii=False),chat_id,current["revision"]))
