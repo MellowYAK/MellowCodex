@@ -92,3 +92,6 @@ ChatGPT review preview includes the current bounded mirrored reply excerpt and s
 ### Installed development preview 0.32.0rc1
 
 The reviewed preview is now active in the installed Hub/MCP services, verified through official update fe3a92d04661446990b78a5e163e7d10, 176 passing candidate tests and exact 14-file installed hash verification. The new live HTTP routes are registered, and the previously rejected user-supplied Project conversation URL now saves. A saved URL does not connect or authorize sending. Existing local supervisor stays active; new external advisory paths are available locally. The existing external client tool catalog needs its normal supported refresh to expose the new functions. No full automatic second-chat reviewer or live feedback delivery is claimed. See VALIDATION.md.
+
+## 0.32.0rc2 preview: independent MCP review handoff
+Choose ChatGPT, prepare and inspect the preview, approve sharing, copy the short invitation into a separate authenticated ChatGPT MCP conversation. The new read-only external_mcp_fetch tool retrieves the exact approved current evidence for ten minutes. Review remains advisory and confirmed import is required. This is a user-initiated pull exchange, not an automatic remote chat session or worker execution grant.

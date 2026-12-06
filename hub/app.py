@@ -207,6 +207,26 @@ async def execution_supervision_external_import(chat_id:str,body:SupervisorExter
     from .agent_runtime_v2.supervisor_chatgpt import import_exchange
     return import_exchange(app.state.bridge.supervisor,chat_id,body.expected_revision,body.reply_text,body.user_confirmed)
 
+class SupervisorMCPHandoff(BaseModel):
+    expected_revision:int=Field(ge=1)
+    review_id:str=Field(min_length=1,max_length=80)
+    context_digest:str=Field(min_length=64,max_length=64)
+    user_confirmed:bool=False
+
+
+@app.post('/api/chats/{chat_id}/supervision/external-mcp-approve')
+async def execution_supervision_external_mcp_approve(chat_id:str,body:SupervisorMCPHandoff):
+    from .agent_runtime_v2.supervisor_chatgpt import approve_mcp_handoff
+    data=body.model_dump()
+    return approve_mcp_handoff(app.state.bridge.supervisor,chat_id,data.pop("expected_revision"),**data)
+
+
+@app.get('/api/chats/{chat_id}/supervision/external-mcp/{review_id}/{context_digest}')
+async def execution_supervision_external_mcp_fetch(chat_id:str,review_id:str,context_digest:str):
+    from .agent_runtime_v2.supervisor_chatgpt import fetch_mcp_handoff
+    return fetch_mcp_handoff(app.state.bridge.supervisor,chat_id,review_id,context_digest)
+
+
 class SupervisorAPIReview(BaseModel):
     expected_revision:int=Field(ge=1)
     review_id:str=Field(min_length=1,max_length=80)

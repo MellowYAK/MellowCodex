@@ -928,3 +928,5 @@ An optional, explicitly approved OpenAI API advisory request is also implemented
 The V2 development branch also offers an existing-browser-tab selection for a saved ChatGPT conversation link, including Project routes. It avoids manual URL copying without inferring which opaque MCP session belongs to a browser tab. This feature remains unreleased pending deployment and live acceptance.
 
 Deployment update: 0.32.0rc1 was activated through the official candidate update path, with 176 passing candidate tests and all 14 changed installed-file hashes verified. The development preview is active; final V2 acceptance and automatic second-chat feedback are still open. See VALIDATION.md.
+
+0.32.0rc2 development preview adds approved MCP pull review handoff without copying the full evidence. It remains distinct from automatic remote supervision and delivery; see docs/EXECUTION_SUPERVISOR.md.

@@ -817,3 +817,12 @@ async def execution_supervisor_external_import(chat_id:str,expected_revision:int
 async def execution_supervisor_external_api_review(chat_id:str,expected_revision:int,review_id:str,context_digest:str,model:str="gpt-4.1-mini",user_confirmed:bool=False)->dict:
     """Run ONE independent advisory review through the official OpenAI Responses API, without tools. First show the exact current preview to the human. Only after explicit human approval to disclose it and incur API charges set user_confirmed=true. Requires OPENAI_API_KEY in the Hub environment, not passed in chat. Refusal, uncertain transport, or stale evidence is not retried. No execution, continuation or completion authority."""
     return await local('/api/chats/'+ident(chat_id)+'/supervision/external-api-review',dict(expected_revision=expected_revision,review_id=review_id,context_digest=context_digest,model=model,user_confirmed=user_confirmed),timeout=80)
+
+
+@mcp.tool(annotations=READ)
+async def execution_supervisor_external_mcp_fetch(chat_id:str,review_id:str,context_digest:str)->dict:
+    """Retrieve the exact current advisory preview explicitly approved in the local supervisor UI. Only for a user-initiated authenticated MCP review. No automatic connection, execution, browser action, or continuation authority. Expired, stale or unapproved handoffs are rejected. Return advisory JSON for human inspection; existing external-import requires explicit confirmation."""
+    if (len(review_id)!=32 or len(context_digest)!=64 or
+        any(c not in "0123456789abcdef" for c in review_id+context_digest)):
+        raise ValueError("Invalid review identifiers")
+    return await local('/api/chats/'+ident(chat_id)+'/supervision/external-mcp/'+review_id+'/'+context_digest)
