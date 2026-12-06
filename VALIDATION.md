@@ -1397,3 +1397,10 @@ Focused new handoff test passed in 1.41s. Exact human-approved preview retrieval
 ## 2026-12-06 — RC6 feedback-only binding
 
 Source 0c32efd62f61b066c41a0b7999d3b5a32a45ff39; task 2525eadf26034dbf843d816690cd88af. 11 passed in 3.04s, exit 0, test_supervisor_feedback_bind.py and test_mcp_feedback_binding.py. Node syntax check passed. Real SQLite, simulated browser; no actual remote send. Live owner UI binding and delivery remain unverified. Browser selection is explicit and shared; no automatic switching among competing supervisors.
+
+### RC6 installed acceptance — 2026-12-06
+
+- Candidate b84e3766e8504613af0d65816642315a revision 1: 14 passed in 8.32s, verified true, test-a1c457caade54c538df9226ace9ee7c1.json.
+- Guard update e64bff2f8f614e39a6149130208ba720 ACTIVE_VERIFIED. Activation transport returned INVALID_ARGUMENT during restart; reconciled same journal STARTING then ACTIVE_VERIFIED without replay.
+- Installed 0.32.0rc6 and six exact file hashes matched. No dependency changes.
+- New owner UI feedback-bind route and button are installed. Actual browser observation and remote delivery NOT_RUN. Explicit local owner connection is required; no change to continuation gates or user consent.
