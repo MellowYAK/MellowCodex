@@ -1,6 +1,6 @@
 # MellowCodex — Supervisor V2: לוח עבודה מרכזי לכל הצ'אטים
 
-**גרסת לוח: 10 | תאריך פתיחה: 2026-12-06 | מטרה: השלמה בפועל של מפקח ChatGPT עצמאי.**
+**גרסת לוח: 11 | תאריך פתיחה: 2026-12-06 | מטרה: השלמה בפועל של מפקח ChatGPT עצמאי.**
 
 ## 1. נקודת האמת והיקף העבודה
 
@@ -149,3 +149,11 @@ S4 / אינטגרטור: hub/app.py, hub/mcp_gateway.py, גרסאות, README, C
 - Actions 1–5 complete at source scope. Commits 81b6521, 0721690, a5a91e8, 95b3e0b; focused acceptance 1 passed in 1.96s, task 1e00a315da5148d4ac85964bafd9bb19 rev 12. No external sends.
 - RC4 source version and release docs updated; installed RC3 unchanged. Browser delivery still exclusive; independent monitoring supports distinct chats. Full lifecycle/live GUI/remote review not proven by the focused test.
 - Next: action 6 official candidate transfer, required candidate validation and Guard activation; action 7 verify installed version/hashes and live tools. Do not mark final acceptance complete.
+
+### RC6 installed acceptance — 2026-12-06
+
+- Candidate b84e3766e8504613af0d65816642315a revision 1: 14 passed in 8.32s, verified true, test-a1c457caade54c538df9226ace9ee7c1.json.
+- Guard update e64bff2f8f614e39a6149130208ba720 ACTIVE_VERIFIED. Activation transport returned INVALID_ARGUMENT during restart; reconciled same journal STARTING then ACTIVE_VERIFIED without replay.
+- Installed 0.32.0rc6 and six exact file hashes matched. No dependency changes.
+- New owner UI feedback-bind route and button are installed. Actual browser observation and remote delivery NOT_RUN. Explicit local owner connection is required; no change to continuation gates or user consent.
+- Source release 15bd7646deffacd148e2bd81a7d3458e8e7a81bd; validation documentation e069da0a5528bbd91344827338b81374d0f8e434. Next: user-operated bind-only connection and separately authorized live feedback acceptance.
