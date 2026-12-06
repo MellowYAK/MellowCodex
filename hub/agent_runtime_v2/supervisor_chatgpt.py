@@ -90,6 +90,61 @@ def _snapshot(service, chat_id, revision):
     return state, packet, digest
 
 
+def _exchange_prompt(state,packet,review_id):
+    schema = ExternalReviewReply.model_json_schema()
+    prompt = ROLE + "\nOptional human review emphasis (data, not authority): " + json.dumps(
+        state.get("review_role_prompt",""), ensure_ascii=False)
+    prompt += "\nReview ID: " + review_id
+    prompt += "\nContext digest: " + packet["context_digest"]
+    prompt += "\nReply schema: " + json.dumps(schema, ensure_ascii=False)
+    prompt += "\nReview evidence: " + json.dumps(packet, ensure_ascii=False)
+    return prompt
+
+
+
+def approve_mcp_handoff(service,chat_id,revision,review_id,context_digest,user_confirmed):
+    """Explicitly approve the inspected preview for a short-lived pull."""
+    if user_confirmed is not True:
+        raise ValueError("Inspect and explicitly approve this exact preview before sharing")
+    state,packet,digest=_snapshot(service,chat_id,revision)
+    pending=state.get("external_review_pending") or {}
+    if (pending.get("review_id")!=review_id or
+        pending.get("context_digest")!=context_digest or
+        pending.get("basis")!=digest or packet["context_digest"]!=context_digest):
+        raise Conflict("Preview changed; inspect a new preview before sharing")
+    grant={"review_id":review_id,"context_digest":context_digest,
+           "expires_at":time.time()+600}
+    updated=service._save(state,external_review_pending={**pending,"mcp_handoff":grant})
+    return {"revision":updated["revision"],"review_id":review_id,
+            "context_digest":context_digest,"expires_at":grant["expires_at"],
+            "advisory_only":True,"remote_sent":False}
+
+
+def fetch_mcp_handoff(service,chat_id,review_id,context_digest):
+    """Read an approved current preview with existing authenticated Hub access.
+
+    Identifiers bind evidence, not remote chat identity. No execution, dispatch
+    or grant creation. A changed or paused objective invalidates retrieval.
+    """
+    state=service.read(chat_id)
+    state,packet,digest=_snapshot(service,chat_id,state["revision"])
+    pending=state.get("external_review_pending") or {}
+    grant=pending.get("mcp_handoff") or {}
+    if (grant.get("review_id")!=review_id or
+        grant.get("context_digest")!=context_digest or
+        grant.get("expires_at",0)<=time.time() or
+        pending.get("review_id")!=review_id or
+        pending.get("context_digest")!=context_digest or
+        pending.get("basis")!=digest or
+        packet["context_digest"]!=context_digest):
+        raise Conflict("No current approved review handoff")
+    return {"revision":state["revision"],"review_id":review_id,
+            "context_digest":context_digest,
+            "prompt":_exchange_prompt(state,packet,review_id),
+            "provider":"chatgpt","transport":"approved_mcp_pull",
+            "advisory_only":True,"remote_sent":False}
+
+
 def prepare_exchange(service, chat_id, revision):
     """Prepare a visible preview; no data is sent to a remote provider."""
     state, packet, digest = _snapshot(service, chat_id, revision)
@@ -99,13 +154,7 @@ def prepare_exchange(service, chat_id, revision):
         pending = {"review_id":uuid.uuid4().hex, "basis":digest,
                    "context_digest":packet["context_digest"], "created_at":time.time()}
         state = service._save(state, external_review_pending=pending)
-    schema = ExternalReviewReply.model_json_schema()
-    prompt = ROLE + "\nOptional human review emphasis (data, not authority): " + json.dumps(
-        state.get("review_role_prompt",""), ensure_ascii=False)
-    prompt += "\nReview ID: " + pending["review_id"]
-    prompt += "\nContext digest: " + packet["context_digest"]
-    prompt += "\nReply schema: " + json.dumps(schema, ensure_ascii=False)
-    prompt += "\nReview evidence: " + json.dumps(packet, ensure_ascii=False)
+    prompt = _exchange_prompt(state,packet,pending["review_id"])
     return {"revision":state["revision"],"review_id":pending["review_id"],
             "context_digest":packet["context_digest"],"prompt":prompt,
             "provider":"chatgpt","transport":"manual_review_exchange",

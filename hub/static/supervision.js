@@ -64,6 +64,28 @@
           dirty=false;await render(id);
         }));
         providerPanel.append(prepare,preview,copy,reply,confirmReview.wrap,submit);
+        const invite=el('textarea');invite.rows=4;invite.readOnly=true;
+        invite.placeholder='הזמנה קצרה לצ׳אט מפקח המחובר ל־MCP';
+        const approveHandoff=button('אשר שיתוף עם מפקח MCP',()=>safe(async()=>{
+          if(!exchange)throw Error('הכן ובדוק את מלוא חבילת הביקורת תחילה');
+          if(opened!==id||selected!==id)throw Error('השיחה המקומית השתנתה');
+          if(!confirm('לאפשר קריאת חבילת הראיות המוצגת דרך MCP מורשה למשך עשר דקות? אין שליחה אוטומטית או הרשאת ביצוע.'))return;
+          const current=await api(path(id));
+          const grant=await api(path(id)+'/external-mcp-approve',{expected_revision:current.state.revision,review_id:exchange.review_id,context_digest:exchange.context_digest,user_confirmed:true});
+          invite.value='Review the explicitly approved evidence as an independent advisory reviewer. Call execution_supervisor_external_mcp_fetch with '+JSON.stringify({chat_id:id,review_id:grant.review_id,context_digest:grant.context_digest})+'. Return the structured review for my inspection. Do not execute or send messages to the worker. This invitation expires in 10 minutes.';
+          dirty=true;
+        }));
+        const copyInvite=button('העתק הזמנה קצרה למפקח',()=>safe(async()=>{
+          if(!invite.value)throw Error('אשר את השיתוף תחילה');
+          await navigator.clipboard.writeText(invite.value);
+          toast('ההזמנה הועתקה, ללא תוכן הראיות וללא שליחה');
+        }));
+        providerPanel.append(el('p','מפקח MCP: פתח שיחת ChatGPT נפרדת המחוברת ל־MellowCodex, אשר את החבילה ושלח לה את ההזמנה הקצרה. לאחר בדיקת התשובה אשר שמירת ביקורת. אין צורך להעתיק את הראיות.'),approveHandoff,invite,copyInvite);
+        if(s.external_review_pending?.mcp_handoff){
+          const expires=new Date(s.external_review_pending.mcp_handoff.expires_at*1000);
+          providerPanel.append(el('p','אישור שיתוף אחרון עד '+expires.toLocaleTimeString()+'; התוקף תלוי גם בראיות העדכניות.'));
+        }
+        if(!s.enabled||s.pending_feedback)approveHandoff.disabled=true;
         const apiModel=field('מודל OpenAI API','text','gpt-4.1-mini');
         const apiReview=button('בקש ביקורת ישירה דרך OpenAI API',()=>safe(async()=>{
           if(!exchange)throw Error('הכן ובדוק חבילת ביקורת תחילה');
