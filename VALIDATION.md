@@ -1386,3 +1386,10 @@ Focused new handoff test passed in 1.41s. Exact human-approved preview retrieval
 - Initial run failed in fixture setup because the second temporary project directory did not exist. Corrected directory creation only, preserved every assertion, ran the same focused test successfully.
 - Python AST, JS syntax and Git diff checks passed in implementation steps. No claim of new full suite, complete lifecycle acceptance, GUI runtime, actual remote feedback or installed RC4 verification. The previous RC3 suite is historical evidence, not RC4 acceptance. No dependency changes.
 - This action publishes source/version/docs only. Official candidate preparation, required validation and Guard activation are separate subsequent actions. Existing installed RC3 and live supervision records remain unchanged.
+
+## 2026-12-06 — RC5 shared feedback reservation
+
+- Source fix dc7c22cc4474e36842620ee5b4415437950b70df.
+- 44 passed in 25.37s: test_supervisor_feedback_lane.py, test_supervisor_multi_lifecycle.py, test_supervisor_service.py, test_supervisor_service_release.py.
+- Isolated fixture verifies two authorized feedback configurations, exclusive persisted reservation, uncertain delivery fencing, simulated receipt and release. No actual remote message sent.
+- Existing RC4 was independently installed and verified; live RC4 registration/cancellation isolation and partial-step recognition succeeded. RC5 deployment and live feedback receipt remain separate acceptance.
