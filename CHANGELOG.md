@@ -1,3 +1,7 @@
+## Unreleased - authenticated connector pairing identity
+
+- Expose a read-only, non-secret connector fingerprint derived from the revalidated SDK OAuth context. Stable over token refresh, distinct across grants, unavailable after revocation. Does not grant owner or dispatch authority.
+
 ## Unreleased - owner feedback consent dialog
 
 - Add a native, UAC-protected OwnerControl feedback dialog with explicit grant/revoke confirmation and exact receipt validation. No Qt dependency, new network endpoint, or change to executor permissions.

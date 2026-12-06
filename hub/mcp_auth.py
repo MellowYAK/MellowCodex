@@ -69,6 +69,19 @@ def authenticated_grant_identity(access):
         return None
     return {'subject':data['subject'],'client_id':data['client_id']}
 
+def authenticated_connector_fingerprint(access):
+    """Stable, non-secret pairing identifier; never an authorization credential."""
+    identity=authenticated_grant_identity(access)
+    if identity is None:
+        return None
+    canonical=json.dumps(
+        ['mellow-feedback-connector-v1', PUBLIC+'/mcp', SCOPE,
+         identity['client_id'], identity['subject']],
+        ensure_ascii=True,separators=(',',':'))
+    return digest(canonical)
+
+
+
 class Provider:
     async def get_client(self,client_id):
         with db() as c:data=get(c,'client',client_id)

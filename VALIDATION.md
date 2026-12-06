@@ -1,3 +1,8 @@
+## 2026-12-06 - Stage 4.3 connector pairing source milestone
+
+- Focused pytest tests/test_stage4_connector_pairing.py tests/test_stage4_oauth_identity.py: 14 passed in 4.55s, exit 0, task bcd4980c12084e5488ba8e67731c6d48. Five new tests cover refresh, grant isolation, revocation, substituted identity and read-only gateway result. No real OAuth tokens or owner consent used.
+- Stage 4.3 remains open: fingerprint is not a credential or independent owner proof. Protected broker client hash pin and trust boundary still require a supported verified integration before any delivery. No live service, grants or delivery changed.
+
 ## 2026-12-06 - Stage 4.2 owner consent workflow source
 
 - Native synthetic fixture tests/FeedbackOwnerRequestTests.cs: 17/17 assertions passed, exit 0, task 2057e77f5d7d4d85aed999d82a5e8cbc. Final OwnerControl compilation passed. Generated fixture and executable removed.
