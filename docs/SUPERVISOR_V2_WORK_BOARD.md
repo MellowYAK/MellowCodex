@@ -1,6 +1,6 @@
 # MellowCodex — Supervisor V2: לוח עבודה מרכזי לכל הצ'אטים
 
-**גרסת לוח: 13 | תאריך פתיחה: 2026-12-06 | מטרה: השלמה בפועל של מפקח ChatGPT עצמאי.**
+**גרסת לוח: 14 | תאריך פתיחה: 2026-12-06 | מטרה: השלמה בפועל של מפקח ChatGPT עצמאי.**
 
 ## 1. נקודת האמת והיקף העבודה
 
@@ -171,3 +171,9 @@ S4 / אינטגרטור: hub/app.py, hub/mcp_gateway.py, גרסאות, README, C
 - Published source 3fa85b4c47ea6f7568d8a6ea315ad4d3f27597b8, remote verified, clean integration worktree. Seven broker source inputs match main; existing broker behavior unchanged.
 - OAuth provider validates live grant, client, resource, scope and expiry. SDK context revalidation is available for connector identity only, not independent owner authority. Synthetic focused tests: 9/9 in 1.27s, task a1a4c1de42694f6e851edf96ff94922b rev5. Source publication task d0bdcc656b9147d78f542057a29a50f2 rev5.
 - Stage 4 still IN_PROGRESS; no persistent feedback grant, remote owner enrollment, live feedback delivery, protected broker update or Guard activation performed. RC16 remains installed baseline. Next: independently verified owner enrollment and narrowly scoped persistent authorization contract, then MCP/Bridge integration, revocation/restart tests and approved deployment. Guard covers Hub/MCP only; native broker install/update requires its existing owner-authorized procedure.
+
+### Stage 4.1 — protected native consent source milestone
+
+- Source 4a25438569fc80ddfbc2dcd30d0093d85b10cba2 published and remote verified, clean worktree. Existing protected owner control pipe now has a separate exact-chat/status-only consent record with expiry, independent revision, revocation and fail-closed validation. Data pipe cannot create, read or revoke the record; no dispatch authority.
+- Native fixture 21/21 assertions passed, task b89042f7431945bb8ea478963011c5a7 revision 5. Three native targets compiled on earlier same-step source (d2799b5a6a7e4d188a2b14b4b44544e4); final code compiled in fixture. Temporary build outputs removed. Publication task 744e69195e2544faad821c17d1e4a519.
+- Stage 4.1 source milestone only, IN_PROGRESS. Owner-facing remote enrollment/approval, trusted connector fingerprint binding, native installer/update, actual restart persistence and live delivery remain NOT_RUN. RC16 unchanged. Next: design and implement supported owner-authenticated approval workflow without weakening existing control pipe or claiming connector authentication as owner identity.
