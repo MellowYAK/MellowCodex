@@ -49,3 +49,22 @@ def authorize_action(request):
     if not data.get('ok') or data.get('server_identity_verified') is not True:
         return {'allowed':False,'reason':'owner_broker_unavailable'}
     return data
+
+def feedback_consent_match(chat_id, expected_url, fingerprint):
+    """Read-only pairing diagnostic, never permission to dispatch."""
+    from .bridge_transcript import is_conversation_url
+    import re
+    if (not isinstance(chat_id,str) or not re.fullmatch('[a-f0-9]{32}',chat_id)
+            or not is_conversation_url(expected_url) or not isinstance(fingerprint,str)
+            or not re.fullmatch('[a-f0-9]{64}',fingerprint)):
+        return {'broker_verified':False,'consent_matches':False,'dispatch_authorized':False}
+    data=_call(request=dict(command='feedback_consent_match',chat_id=chat_id,
+                            target_url=expected_url,connector_fingerprint=fingerprint,
+                            scope='status_advisory'))
+    verified=(isinstance(data,dict) and data.get('ok') is True
+              and data.get('server_identity_verified') is True
+              and type(data.get('consent_matches')) is bool
+              and data.get('dispatch_authorized') is False)
+    return {'broker_verified':verified,
+            'consent_matches':verified and data['consent_matches'],
+            'dispatch_authorized':False}

@@ -1,3 +1,8 @@
+## 2026-12-06 - Stage 4.3 protected consent matching
+
+- Task 4383804005ef4beb8e75348b8cb6d4f9: 11 native assertions and 10 isolated Python tests passed (1.83s), exit 0. Tests cover mismatch, absent and expired grant, revocation, reload, no mutation, malformed receipt and revoked OAuth during query. Synthetic records and mocked IPC only; compiled native fixture removed.
+- Actual protected service IPC, independent connector authority, owner approval, restart and live delivery NOT_RUN. Existing reviewed client hash, owner control authorization and delivery paths unchanged.
+
 ## 2026-12-06 - Stage 4.3 connector pairing source milestone
 
 - Focused pytest tests/test_stage4_connector_pairing.py tests/test_stage4_oauth_identity.py: 14 passed in 4.55s, exit 0, task bcd4980c12084e5488ba8e67731c6d48. Five new tests cover refresh, grant isolation, revocation, substituted identity and read-only gateway result. No real OAuth tokens or owner consent used.

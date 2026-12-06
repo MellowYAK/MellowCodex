@@ -76,6 +76,18 @@ static class FeedbackGrantPolicy {
   answer["consent_recorded"]=expires>now;answer["expires_at"]=expires;answer["scope"]=Text(grant,"scope");answer["target_url"]=Text(grant,"target_url");answer["connector_fingerprint"]=Text(grant,"connector_fingerprint");
   return answer;
  }
+ // Read-only pairing diagnostic. A supplied fingerprint is not a credential.
+ internal static Dictionary<string,object> CheckPairing(Dictionary<string,object> policy,Dictionary<string,object> q,long now){
+  var result=new Dictionary<string,object>{{"ok",true},{"consent_matches",false},{"dispatch_authorized",false}};
+  if(q.Count!=5||Text(q,"command")!="feedback_consent_match"||Text(q,"scope")!=Scope||
+     !Match(Text(q,"target_url"),@"\Ahttps://chatgpt\.com/(?:g/[A-Za-z0-9_-]{1,200}/)?c/[A-Za-z0-9_-]{1,128}\z")||
+     !Match(Text(q,"connector_fingerprint"),@"\A[a-f0-9]{64}\z"))return result;
+  var record=Status(policy,q,now);
+  result["consent_matches"]=(bool)record["consent_recorded"]&&
+     Text(record,"scope")==Scope&&Text(record,"target_url")==Text(q,"target_url")&&
+     Text(record,"connector_fingerprint")==Text(q,"connector_fingerprint");
+  return result;
+ }
  internal static void Apply(Dictionary<string,object> policy,Dictionary<string,object> q,long now){
   string cmd=Text(q,"command"),chat=Chat(q);long revision=Revision(policy);
   if(Integer(q,"expected_feedback_revision",-1)!=revision)throw new Exception("Stale feedback grant revision");
@@ -124,6 +136,7 @@ static class Program {
  }
  internal static object Data(Dictionary<string,object> q){string cmd=Str(q,"command");
  if(cmd=="status")return Snapshot(Str(q,"chat_id"));
+ if(cmd=="feedback_consent_match")return FeedbackGrantPolicy.CheckPairing(Policy,q,Epoch());
  if(cmd=="authorize")return CheckAction(q,true);
  if(cmd!="execute")throw new Exception("Command not exposed to executor");
  string op=Str(q,"operation");if(op!="identity"&&op!="service_query")throw new Exception("Unsupported elevated operation; arbitrary shell forbidden");
