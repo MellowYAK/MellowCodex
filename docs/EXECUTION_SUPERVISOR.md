@@ -124,3 +124,7 @@ The supervision button is directly below New chat, not inside the collapsed tool
 ### RC8 status-only advisory
 
 After explicitly binding the MCP conversation, the owner can confirm one informational status advisory (verified step IDs and open criterion IDs) in the local supervisor dialog. It asks for acknowledgement only, does not execute work or grant continuation, and uses the existing browser sender and observed message receipt. Busy, blocked, changed and unresolved turns are not sent or retried. Automatic continuation gates remain unchanged; this is not a substitute for automatic feedback acceptance.
+
+### RC9 MCP lifecycle restore
+
+List including deleted, read the exact selected record and current revision, and call execution_supervisor_lifecycle with operation=restore only on explicit human instruction. The original plan and evidence remain intact. Restore leaves the record paused with automatic feedback and automatic review disabled. No new objective or work is created. Explicit resume and fresh opt-in are separate. Existing cancelled objectives and uncertain deliveries are not restored.

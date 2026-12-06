@@ -1179,3 +1179,7 @@ Explicit local owner feedback-only browser binding for an existing MCP chat. No 
 ## 0.32.0rc8
 
 - Add explicit owner-confirmed status-only advisory to the already bound MCP conversation using the existing exact-turn browser send and observed receipt. Not automatic continuation.
+
+## 0.32.0rc9
+
+- MCP lifecycle restore recovers a user-deleted supervisor to paused with its original task, plan and evidence. Resume and new feedback authorization remain separate explicit operations.
