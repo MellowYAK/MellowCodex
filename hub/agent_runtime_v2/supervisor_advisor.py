@@ -56,6 +56,67 @@ def review_status(service,chat_id):
     return {"current":saved.get("basis")==digest,"review":saved}
 
 
+def confirmed_external_annotation(service, chat_id, revision, *, inspection=False):
+    """Project only the accepted, evidence-current external annotation.
+
+    No submission awaiting confirmation is eligible. This projection does not
+    grant authorization, alter a verifier result or trigger a send. Inspection
+    may show bounded untrusted explanation; automated feedback gets only
+    structured facts and IDs validated against the original evidence.
+    """
+    from .supervisor_chatgpt import _snapshot
+    state = service.read(chat_id)
+    if state.get("revision") != revision:
+        raise Conflict("Supervisor changed before annotation projection")
+    review = state.get("semantic_review")
+    if (not state.get("enabled") or state.get("pending_feedback")
+            or state.get("review_provider") != "chatgpt"
+            or not isinstance(review, dict)
+            or review.get("advisory_only") is not True
+            or review.get("source") not in (
+                "approved_mcp_handoff", "user_supplied_external_review",
+                "openai_api_review")
+            or not state.get("external_review_history")
+            or state["external_review_history"][-1] != review):
+        return None
+    try:
+        current, packet, digest = _snapshot(service, chat_id, revision)
+    except (Conflict, ValueError, KeyError):
+        return None
+    if (review.get("basis") != digest
+            or review.get("context_digest") != packet["context_digest"]
+            or not current_review_context(packet, digest)):
+        return None
+    classification = review.get("classification")
+    if classification not in ("incomplete", "repeated_reads", "scope_review",
+                              "documentation_pending", "blocked", "uncertain"):
+        return None
+    known = {a["id"] for a in packet.get("recent_actions", [])}
+    known.update(e["action_id"] for e in packet.get("verified_evidence", [])
+                 if e.get("action_id"))
+    ready = {item["id"] for item in packet.get("ready_steps", [])}
+    candidate = review.get("next_step_id", "")
+    if classification in ("blocked", "uncertain") or candidate not in ready:
+        candidate = ""
+    result = {
+        "classification": classification,
+        "evidence_action_ids": [i for i in review.get("evidence_action_ids", [])
+                                if i in known],
+        "source": review["source"], "advisory_only": True,
+        "current": True, "context_digest": packet["context_digest"],
+        "reviewer_identity_verified": False,
+    }
+    # No external text or recommended action is added to automated messages.
+    # The displayed next-step ID is an advisory reference to the original plan.
+    if inspection:
+        result["explanation"] = sanitize(review.get("explanation", ""))
+        result["next_step_id"] = candidate
+        result["recorded_at"] = review.get("recorded_at")
+    if service.read(chat_id)["revision"] != revision:
+        raise Conflict("Supervisor changed during annotation projection")
+    return result
+
+
 async def review_plan(engine,service,chat_id,expected_revision):
     initial,plan,tasks,digest=basis(service,chat_id)
     if initial.get("review_provider","local")!="local":
