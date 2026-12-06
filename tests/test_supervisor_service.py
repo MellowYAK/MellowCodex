@@ -338,3 +338,33 @@ def test_openai_advisory_api_review(tmp_path,monkeypatch):
         assert len(requests)==2
 
     asyncio.run(check())
+
+
+def test_chatgpt_preview_observed_latest_reply_and_activity(tmp_path):
+    from hub.agent_runtime_v2.supervisor_chatgpt import configure_provider,prepare_exchange,import_exchange
+
+    store,chats,chat,log,svc,anchor,plan,state,request=setup(tmp_path)
+    reviewed(store,anchor,"A")
+    log.append(chat,"user","user_to_chatgpt","Continue the existing goal")
+    log.append(chat,"chatgpt","chatgpt_to_agent","The first effect passed; second remains")
+    state=svc.evaluate(chat)
+    state=configure_provider(svc,chat,state["revision"],"chatgpt")
+    preview=prepare_exchange(svc,chat,state["revision"])
+    packet=json.loads(preview["prompt"].split("Review evidence: ",1)[1])
+    assert packet["reply_review"]["excerpt"]=="The first effect passed; second remains"
+    assert packet["reply_review"]["source"]=="mirrored_mcp_correspondence"
+    assert packet["reply_review"]["automatic_send_eligible"] is False
+    assert packet["local_activity"]["remote_generation"]=="unknown"
+    assert "idle_threshold_reached" not in packet["local_activity"]
+    assert "excerpt" in preview["disclosure_notice"]
+    assert not preview["remote_sent"]
+    reply=json.dumps({"review_id":preview["review_id"],
+        "context_digest":preview["context_digest"],
+        "review":{"classification":"incomplete","explanation":"Second effect missing"}})
+    log.append(chat,"user","user_to_chatgpt","A further user message")
+    with pytest.raises(Conflict):
+        import_exchange(svc,chat,svc.read(chat)["revision"],reply,True)
+    newer=prepare_exchange(svc,chat,svc.read(chat)["revision"])
+    newer_packet=json.loads(newer["prompt"].split("Review evidence: ",1)[1])
+    assert not newer_packet.get("reply_review")
+    assert newer["context_digest"]!=preview["context_digest"]
