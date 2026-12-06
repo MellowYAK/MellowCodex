@@ -1203,3 +1203,7 @@ Explicit local owner feedback-only browser binding for an existing MCP chat. No 
 ## 0.32.0rc14
 
 - Bound native browser open IPC and CDP refresh, reuse returned inventory, retain exact new target identity and expose setup phase on timeout. No automatic repeat of a failed opening or uncertain submission.
+
+## 0.32.0rc15
+
+- Failed PLAY bootstrap without a task cannot enter task feedback or submit a draft during reconciliation. Invalid task phase is stopped without altering outbound evidence. Distinguish bootstrap connection, observation, send and receipt phases.
