@@ -140,7 +140,11 @@ class ChatGPTBridge:
             matching=[t for t in candidates if t['url']==target]
             if matching:
                 self._restore_attempts.pop(target,None)
-                tab_id=next((t['id'] for t in matching if t['id']==self.tab_id),matching[0]['id'])
+                known=next((t['id'] for t in matching if t['id']==self.tab_id),None)
+                if len(matching)>1 and known is None:
+                    return {'connected':False,'tabs':candidates,'url':target,
+                            'reason':'Multiple tabs match the saved conversation; select the exact existing tab.'}
+                tab_id=known or matching[0]['id']
             else:
                 now=time.monotonic();count,last=self._restore_attempts.get(target,(0,None))
                 if count<2 and (last is None or now-last>=30):
@@ -264,8 +268,15 @@ class ChatGPTBridge:
         return True
 
     async def open_conversation(self,url=None):
+        if self.pending:
+            raise ObservationError('Reconcile the pending message before opening another conversation')
         inventory=await self.browser.tabs()
         matching=[t for t in inventory['tabs'] if url and t['url']==url]
+        if len(matching)>1:
+            known=[t for t in matching if t['id']==self.tab_id and self.bound_url==url]
+            if len(known)!=1:
+                raise ObservationError('Multiple tabs match the saved conversation; select the exact existing tab.')
+            matching=known
         if len(matching)==1:
             self.tab_id=None;self.pending=None;self.bound_url=None
             result=await self.connect(matching[0]['id'])
@@ -277,7 +288,10 @@ class ChatGPTBridge:
         await self.browser.new_tab(url or 'https://chatgpt.com/')
         for _ in range(40):
             inventory=await self.browser.tabs()
-            new=[t for t in inventory['tabs'] if t['id'] not in before and urlsplit(t['url']).hostname=='chatgpt.com']
+            new=[t for t in inventory['tabs'] if t['id'] not in before and urlsplit(t['url']).hostname=='chatgpt.com'
+                 and (not url or t['url']==url)]
+            if len(new)>1:
+                raise ObservationError('New conversation target is ambiguous; no tab selected.')
             if len(new)==1:
                 self.tab_id=None;self.pending=None;self.bound_url=None
                 result=await self.connect(new[0]['id'])

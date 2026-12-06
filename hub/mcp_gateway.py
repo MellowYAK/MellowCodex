@@ -822,6 +822,12 @@ async def execution_supervisor_start(chat_id:str,request_message_id:str,plan:dic
     return await local('/api/chats/'+ident(chat_id)+'/supervision/start',dict(request_message_id=request_message_id,plan=plan,idle_seconds=idle_seconds,max_no_progress=max_no_progress,max_feedback=max_feedback,automatic_feedback=automatic_feedback,remind_index=remind_index,remind_checkpoint=remind_checkpoint,automatic_review=automatic_review))
 
 @mcp.tool(annotations=READ)
+async def execution_supervisor_connections(include_deleted:bool=False)->dict:
+    """Inspect saved supervisor connection identities, existing exact browser target metadata and historical receipts in one read-only snapshot. No browser navigation, selection, message content read, send or permission change. Receipts have separate automatic, owner-requested and MCP acknowledgment fields; presence is not a current send grant."""
+    return await local('/api/execution-supervisors/connections?include_deleted='+('true' if include_deleted else 'false'))
+
+
+@mcp.tool(annotations=READ)
 async def execution_supervisor_connection_status(chat_id:str)->dict:
     """Inspect the exact saved conversation and existing browser target for this local supervisor. Read-only: never opens, selects, reloads or sends to a tab. A bound target observation does not establish authenticated turn readiness or permission to send. Use an existing authorized binding; if missing, the existing owner-controlled binding route is required."""
     return await local('/api/chats/'+ident(chat_id)+'/supervision/connection-status')

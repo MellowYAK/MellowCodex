@@ -117,6 +117,11 @@ async def execution_supervision_connection_status(chat_id:str):
     return await app.state.bridge.supervisor_connection_status(chat_id)
 
 
+@app.get('/api/execution-supervisors/connections')
+async def execution_supervision_connections(include_deleted:bool=False):
+    return await app.state.bridge.supervisor_connections(include_deleted)
+
+
 class ExecutionSupervisionProposal(BaseModel):
     request_message_id:str
     anchor_task_id:str

@@ -267,6 +267,65 @@ class BridgeController:
             return dict(result,status="ambiguous_target" if len(matching)>1
                         else "saved_target_not_bound")
 
+    async def supervisor_connections(self,include_deleted=False):
+        """One target inventory snapshot; no tab selection, content read or send."""
+        records=self.supervisor.list_supervisors(include_deleted=include_deleted)
+        rows=[]
+        for record in records:
+            chat_id=record["chat_id"]
+            conn=self.transcript.connection(chat_id)
+            state=self.supervisor.read(chat_id)
+            session=self.transcript.session(chat_id) or {}
+            if self.state.get("chat_id")==chat_id:
+                session=self.state
+            rows.append({"chat_id":chat_id,"task_id":record["task_id"],
+                         "revision":state["revision"],"lifecycle":state["state"],
+                         "url":conn["url"],"transport":conn["transport"],
+                         "feedback_authorized":bool(state.get("enabled") and state.get("automatic_feedback")
+                             and conn["url"] and state.get("feedback_url")==conn["url"]),
+                         "status":"not_observed","target_count":None,"binding_matches":False,
+                         "send_ready":False,"last_automatic_receipt":state.get("last_feedback_receipt"),
+                         "last_status_advisory_receipt":session.get("last_status_advisory_receipt"),
+                         "last_mcp_advisory_receipt":state.get("mcp_advisory_receipt")})
+        def result(status,observed_at=None):
+            return {"status":status,"observed_at":observed_at,"connections":rows,
+                    "remote_sent":False,"navigation_performed":False}
+        if self.engine.lock.locked():
+            return result("browser_busy")
+        async with self.engine.lock:
+            if (self.state.get("enabled") or self.state.get("pending_outbound_text")
+                    or self.supervisor.feedback_delivery_pending()
+                    or getattr(self.bridge,"pending",None)
+                    or any(not job.done() for job in self.engine.jobs.values())):
+                return result("browser_busy")
+            try:
+                targets=await self.bridge.browser.targets()
+            except Exception:
+                return result("browser_unavailable")
+            for row in rows:
+                chat_id=row["chat_id"];url=row["url"]
+                if not url:
+                    row["status"]="no_saved_url";continue
+                try:
+                    if self.transcript.local(url)!=chat_id:
+                        row["status"]="identity_conflict";continue
+                except ValueError:
+                    row["status"]="identity_conflict";continue
+                if (self.transcript.remote(chat_id)!=url
+                        or self.supervisor.read(chat_id)["revision"]!=row["revision"]):
+                    row["status"]="changed_during_observation";continue
+                matching=[t for t in targets if t.get("url")==url]
+                row["target_count"]=len(matching)
+                bound=bool(self.state.get("chat_id")==chat_id
+                           and getattr(self.bridge,"bound_url",None)==url
+                           and getattr(self.bridge,"tab_id",None)
+                           and any(t.get("id")==self.bridge.tab_id for t in matching))
+                row["binding_matches"]=bound
+                row["status"]=("bound_target_present" if bound else
+                    "ambiguous_target" if len(matching)>1 else
+                    "saved_target_not_bound" if matching else "saved_url_not_open")
+            return result("observed",time.time())
+
     async def bind_feedback_context(self,chat_id,expected_revision,expected_url):
         """User-selected feedback connection only; never submit a message."""
         if self.engine.lock.locked():
