@@ -105,22 +105,14 @@ class Supervisor:
                 raise Conflict("Supervisor changed; refresh before acting")
         return {**identity,**state,"revision":identity["revision"]+1}
 
-    def start(self, chat_id, plan_data, request_message_id, *, idle_seconds=30,
-              max_no_progress=3,max_feedback=20,automatic_feedback=False,
-              remind_index=True,remind_checkpoint=True,automatic_review=False):
-        self.ensure()
-        plan=TaskPlan.model_validate(plan_data)
-        if plan.version!=1 or not 1<=len(plan.steps)<=40:
-            raise ValueError("Use a new version-1 objective with 1–40 bounded steps")
-        bound(self.store,chat_id,plan.task_id)
-        if not 10<=idle_seconds<=3600 or not 1<=max_no_progress<=10 or not 1<=max_feedback<=100:
-            raise ValueError("Invalid supervision limits")
+    @staticmethod
+    def _validate_plan(plan):
+        if not 1<=len(plan.steps)<=40:
+            raise ValueError("Use 1–40 bounded steps")
         # Final criteria share the last step evidence namespace in the V2
         # verifier. Distinct IDs prevent a step result from proving a different final criterion.
         if {c.id for c in plan.steps[-1].acceptance}&{c.id for c in plan.completion_criteria}:
             raise ValueError("Final criterion IDs must differ from last-step criterion IDs")
-        if type(automatic_review) is not bool:
-            raise ValueError("automatic_review must be boolean")
         if not any(c.required for c in plan.completion_criteria):
             raise ValueError("The objective needs mandatory final acceptance evidence")
         for step in plan.steps:
@@ -139,6 +131,111 @@ class Supervisor:
             kind=criterion.expected.get("continuity_kind")
             if kind is not None and kind not in ("index","checkpoint"):
                 raise ValueError("Invalid continuity criterion kind")
+    def _validate_plan_bindings(self,chat_id,plan):
+        bound(self.store,chat_id,plan.task_id)
+        # All dependencies must precede their consuming step for the existing verifier.
+        prior=set()
+        for step in plan.steps:
+            if not set(step.dependencies)<=prior:raise ValueError("Order steps topologically")
+            prior.add(step.id)
+        for criterion in [c for s in plan.steps for c in s.acceptance]+list(plan.completion_criteria):
+            if criterion.expected.get("source_task_id"):bound(self.store,chat_id,criterion.expected["source_task_id"])
+
+    def list_supervisors(self, *, include_deleted=False):
+        """Lifecycle summaries, not private conversation or review contents."""
+        self.ensure()
+        with self.store.connect() as db:
+            rows=db.execute("SELECT * FROM execution_supervision ORDER BY chat_id").fetchall()
+        result=[]
+        for row in rows:
+            data=json.loads(row["document"])
+            if data.get("state")=="deleted" and not include_deleted:continue
+            result.append({"chat_id":row["chat_id"],"task_id":row["task_id"],
+                "plan_version":row["plan_version"],"revision":row["revision"],
+                "state":data.get("state"),"enabled":bool(data.get("enabled")),
+                "reason":data.get("reason"),"pending_feedback":bool(data.get("pending_feedback")),
+                "automatic_feedback":bool(data.get("automatic_feedback"))})
+        return result
+
+    def lifecycle(self,chat_id,revision,operation,*,user_confirmed=False):
+        """Change only supervision, never the underlying work or its evidence."""
+        if user_confirmed is not True:
+            raise ValueError("Explicit user instruction is required for lifecycle changes")
+        if operation not in ("pause","resume","cancel","delete"):
+            raise ValueError("Unknown supervision lifecycle operation")
+        state=self.read(chat_id)
+        if revision==0 or state["revision"]!=revision:
+            raise Conflict("Read the current supervisor revision")
+        bound(self.store,chat_id,state["task_id"])
+        if operation=="pause":
+            return self.configure(chat_id,revision,enabled=False)
+        if operation=="resume":
+            return self.configure(chat_id,revision,enabled=True)
+        terminal="cancelled" if operation=="cancel" else "deleted"
+        if state.get("state")==terminal:return state
+        if state.get("state")=="deleted":
+            raise Conflict("Deleted supervision cannot be resumed or cancelled")
+        if state.get("pending_feedback"):
+            raise Conflict("Reconcile uncertain feedback before cancellation or deletion")
+        # A tombstone preserves revision and plan/evidence history, and prevents
+        # stale approvals from matching a subsequently registered objective.
+        return self._save(state,enabled=False,state=terminal,
+            reason="user_"+operation,recommend_send=False,automatic_feedback=False,
+            automatic_review=False,feedback_url=None,external_review_pending=None,
+            semantic_review_attempt=None,guidance="",lifecycle_changed_at=time.time())
+
+    def edit_plan(self,chat_id,revision,plan_data,*,user_confirmed=False):
+        """Revise steps only with user authorization; retain original goal."""
+        if user_confirmed is not True:
+            raise ValueError("Explicit user instruction is required for plan edits")
+        state=self.read(chat_id)
+        if revision==0 or state["revision"]!=revision:
+            raise Conflict("Read the current supervisor revision")
+        if state.get("state") in ("done","cancelled","deleted") or state.get("pending_feedback"):
+            raise Conflict("Closed objective or uncertain feedback cannot be edited")
+        previous=self.plan(state)
+        plan=TaskPlan.model_validate(plan_data)
+        if (plan.task_id!=previous.task_id or plan.version!=previous.version+1
+                or plan.goal!=previous.goal or plan.constraints!=previous.constraints
+                or plan.completion_criteria!=previous.completion_criteria):
+            raise ValueError("Preserve original goal, task, constraints and final criteria; advance plan version by one")
+        self._validate_plan(plan)
+        self._validate_plan_bindings(chat_id,plan)
+        # Recompute progress from existing verified action records on next
+        # evaluation. Never carry forward stale grants, annotations or sends.
+        data={k:v for k,v in state.items() if k not in ("chat_id","task_id","plan_version","revision")}
+        data.update(state="paused",enabled=False,reason="user_plan_edited",
+            recommend_send=False,automatic_feedback=False,automatic_review=False,
+            feedback_url=None,external_review_pending=None,semantic_review=None,
+            semantic_review_attempt=None,review_context=None,progress_signature=None,
+            reply_signature=None,verified_steps=[],missing_criteria=[],guidance="",
+            lifecycle_changed_at=time.time())
+        with self.store.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row=db.execute("SELECT revision,task_id,plan_version FROM execution_supervision WHERE chat_id=?",(chat_id,)).fetchone()
+            head=db.execute("SELECT revision,version FROM agent_plan_heads WHERE task_id=?",(plan.task_id,)).fetchone()
+            if (not row or row["revision"]!=revision or row["task_id"]!=plan.task_id
+                    or row["plan_version"]!=previous.version or not head or head["version"]!=previous.version):
+                raise Conflict("Supervisor changed during plan edit")
+            self.plans._write_plan_in_transaction(db,plan,head["revision"])
+            updated=db.execute("UPDATE execution_supervision SET plan_version=?,revision=revision+1,document=? WHERE chat_id=? AND revision=?",
+                (plan.version,json.dumps(data,ensure_ascii=False),chat_id,revision))
+            if updated.rowcount!=1:raise Conflict("Supervisor changed during plan edit")
+        return self.read(chat_id)
+
+    def start(self, chat_id, plan_data, request_message_id, *, idle_seconds=30,
+              max_no_progress=3,max_feedback=20,automatic_feedback=False,
+              remind_index=True,remind_checkpoint=True,automatic_review=False):
+        self.ensure()
+        plan=TaskPlan.model_validate(plan_data)
+        if plan.version!=1 or not 1<=len(plan.steps)<=40:
+            raise ValueError("Use a new version-1 objective with 1–40 bounded steps")
+        bound(self.store,chat_id,plan.task_id)
+        if not 10<=idle_seconds<=3600 or not 1<=max_no_progress<=10 or not 1<=max_feedback<=100:
+            raise ValueError("Invalid supervision limits")
+        self._validate_plan(plan)
+        if type(automatic_review) is not bool:
+            raise ValueError("automatic_review must be boolean")
         with self.store.connect() as db:
             msg=db.execute("SELECT text,created FROM bridge_messages WHERE chat_id=? AND id=? AND speaker='user'",
                            (chat_id,request_message_id)).fetchone()
@@ -150,7 +247,7 @@ class Supervisor:
             return current  # idempotent registration, never an implicit resume
         # Monitoring belongs to the individual chat, not the shared browser.
         # Automatic delivery admission is checked atomically below.
-        if current["revision"] and (current.get("state")!="done" or current.get("pending_feedback")):
+        if current["revision"] and (current.get("state") not in ("done","cancelled","deleted") or current.get("pending_feedback")):
             raise Conflict("A previous objective is unfinished; do not replace it")
         if current["revision"] and msg[1]<=current["request_created"]:
             raise Conflict("A new objective requires a new original user request")
@@ -159,13 +256,7 @@ class Supervisor:
         feedback_url=BridgeTranscript(self.store).remote(chat_id) if automatic_feedback else None
         if automatic_feedback and not mcp_conversation_url("",feedback_url):
             raise ValueError("Save the actual conversation URL before enabling feedback")
-        # All dependencies must precede their consuming step for the existing verifier.
-        prior=set()
-        for step in plan.steps:
-            if not set(step.dependencies)<=prior:raise ValueError("Order steps topologically")
-            prior.add(step.id)
-        for criterion in [c for s in plan.steps for c in s.acceptance]+list(plan.completion_criteria):
-            if criterion.expected.get("source_task_id"):bound(self.store,chat_id,criterion.expected["source_task_id"])
+        self._validate_plan_bindings(chat_id,plan)
         if not saved:self.plans.write_plan(plan,0)
         settings=dict(enabled=True,state="monitoring",request_message_id=request_message_id,request_created=msg[1],
                       idle_seconds=idle_seconds,max_no_progress=max_no_progress,max_feedback=max_feedback,
@@ -196,6 +287,8 @@ class Supervisor:
             raise Conflict("Read the current supervisor revision")
         if state.get("pending_feedback") and (settings.get("enabled") is True or settings.get("automatic_feedback") is True):
             raise Conflict("Reconcile uncertain feedback before resuming")
+        if state.get("state") in ("cancelled","deleted"):
+            raise Conflict("Closed supervision cannot be configured; register a new objective")
         if state.get("state")=="done" and settings.get("enabled") is True:
             raise Conflict("Verified objective is complete")
         allowed={"enabled","automatic_feedback","idle_seconds","max_no_progress","max_feedback",
