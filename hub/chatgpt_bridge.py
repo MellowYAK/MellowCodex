@@ -3,6 +3,7 @@ import asyncio,json,time,re,hashlib
 from pathlib import Path
 from urllib.parse import urlsplit
 from .browser import Browser
+from .bridge_transcript import is_conversation_url
 from .errors import ObservationError
 from .config import STATE
 
@@ -135,7 +136,7 @@ class ChatGPTBridge:
         # A reconnect is to the persisted conversation, never whichever tab is
         # currently active (or a homepage left behind by a navigation failure).
         target=self.bound_url or self.preferred_url
-        if not tab_id and target and urlsplit(target).path.startswith('/c/'):
+        if not tab_id and target and is_conversation_url(target):
             matching=[t for t in candidates if t['url']==target]
             if matching:
                 self._restore_attempts.pop(target,None)
@@ -190,7 +191,7 @@ class ChatGPTBridge:
         old=self.bound_url or self.preferred_url or ''
         if tab_id!=self.tab_id or '/c/local-chatgpt:' not in unquote(old) or not self.pending:return False
         parsed=urlsplit(page.url)
-        if parsed.hostname!='chatgpt.com' or not parsed.path.startswith('/c/') or 'local-chatgpt:' in unquote(parsed.path):return False
+        if not is_conversation_url(page.url) or 'local-chatgpt:' in unquote(parsed.path):return False
         state=await asyncio.wait_for(page.evaluate(STATE_JS),8)
         expected=self.pending.get('text','')
         matches=[m for m in state.get('user_messages',[]) if m.get('id') and m['id'] not in self.pending.get('user_ids',[]) and expected and submitted_text_matches(expected,m.get('text',''))]

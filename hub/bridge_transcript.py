@@ -15,6 +15,29 @@ def conversation_identity(url):
     return match.group(1)
 
 
+def is_conversation_url(url):
+    try:
+        conversation_identity(url)
+    except ValueError:
+        return False
+    return True
+
+
+def existing_conversation_tabs(inventory):
+    """List existing conversation locators, never infer current chat identity."""
+    return [{"id":t["id"],"url":t["url"],"title":str(t.get("title",""))[:200]}
+            for t in inventory.get("tabs",[])
+            if isinstance(t.get("id"),str) and is_conversation_url(t.get("url"))]
+
+
+def selected_conversation_url(inventory,tab_id,expected_url):
+    """Verify the exact user-selected locator again when saving."""
+    matches=[t for t in existing_conversation_tabs(inventory) if t["id"]==tab_id]
+    if len(matches)!=1 or matches[0]["url"]!=expected_url:
+        raise ValueError("Selected conversation changed; refresh the browser list")
+    return matches[0]["url"]
+
+
 def mcp_conversation_url(conversation_key, explicit_url=None):
     """Use an actual URL or URL-bearing client key; never guess opaque IDs."""
     key_url = None

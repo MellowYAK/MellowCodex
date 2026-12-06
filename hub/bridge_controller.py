@@ -3,6 +3,7 @@ import asyncio,json,uuid,hashlib,time
 from pathlib import Path
 from .conversations import Conversations
 from .store import Conflict
+from .bridge_transcript import is_conversation_url
 from .chatgpt_bridge import action_from_reply,submitted_text_matches,SubmissionBlocked
 
 def additional_evidence_image(image_path,file_paths):
@@ -249,7 +250,7 @@ class BridgeController:
             # A new conversation has no /c/ URL until the first send is accepted.
             # record_delivery links the resulting URL to this same local chat.
             from urllib.parse import urlsplit
-            if urlsplit(current.get('url','')).path.startswith('/c/'):
+            if is_conversation_url(current.get('url','')):
                 self.transcript.link(chat['id'],current['url'])
             presentation=self.state.get('presentation','split')
             self.state={'enabled':True,'continuous':True,'phase':'sending','steps':0,'seen':[],'chat_id':chat['id'],'objective':'','max_steps':max_steps,'action_ids':[],'run_id':uuid.uuid4().hex,'user_cursor':len(current['users']),'own_user_indices':[],'connection':'connected','presentation':presentation}
