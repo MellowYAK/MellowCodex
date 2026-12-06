@@ -1,3 +1,10 @@
+## OwnerBroker source import - 2026-12-06
+
+- Original source copied byte-for-byte. Existing candidate executables and installed executables matched by SHA-256. Rebuild output hashes differ; reproducible binary equivalence is not established.
+- Three native executables compiled successfully on Windows x64. PowerShell parser checks passed for build, packaging and main installer scripts.
+- Generated ZIP exact four members and manifest, individual SHA-256 and bundle sidecar verified. Existing package overwrite refused. Installer DryRun completed without creating target directory.
+- No installed services, owner permissions or runtime state changed. Actual clean PC installation, owner approval and upgrade acceptance not tested. Guard bundle remains required.
+
 ## 2026-12-06 - Supervisor V2 review context (development)
 
 Focused Python assertions exercised the actual review-context constructor with an isolated plan fixture: plan criterion pending state and objective identity, evidence basis and schema version, known secret redaction, default exclusion of reply excerpt and raw top-level tool output, stale basis and modified snapshot rejection. Exit 0; exact output: review_context: provenance, redaction, stale_rejection. This is a focused fixture, not a guarantee of comprehensive redaction or live external review acceptance. No information was sent externally.

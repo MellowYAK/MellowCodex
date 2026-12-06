@@ -1,3 +1,7 @@
+## Unreleased - OwnerBroker source integration (2026-12-06)
+
+- Import native OwnerBroker source and build inputs; compile/package locally when Windows setup lacks a broker payload. Preserve existing owner consent, protected installer checks, and separate Guard package requirement. Source publication only; clean install and deployment not tested.
+
 ## 0.32.0rc1 - 2026-12-06 (V2 development preview)
 
 - Select local or independent ChatGPT advisory review; inspect and import review evidence manually or use an explicitly approved OpenAI API request with a separately configured key. No local model required for external review.
