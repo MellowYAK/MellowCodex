@@ -1413,3 +1413,7 @@ Source 0c32efd62f61b066c41a0b7999d3b5a32a45ff39; task 2525eadf26034dbf843d816690
 ## 2026-12-06 RC8 status advisory
 
 - 36 focused tests passed in 17.80s. Owner confirmation, exact turn, blocked state, no duplicate for same reply, mocked receipt and existing supervisor regression verified. No live remote delivery claimed.
+
+## 2026-12-06 RC9 lifecycle restore
+
+- Five focused tests passed in 5.28s, covering restore, stale revision, explicit confirmation, rejection of cancelled records, MCP/API integration and existing concurrent supervision/feedback reservation. No live archived record modified.

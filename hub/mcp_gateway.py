@@ -780,8 +780,8 @@ async def execution_supervisor_list(include_deleted:bool=False)->dict:
 
 
 @mcp.tool(annotations=WRITE)
-async def execution_supervisor_lifecycle(chat_id:str,expected_revision:int,operation:Literal["pause","resume","cancel","delete"],user_confirmed:bool=False)->dict:
-    """On explicit human instruction only, pause, resume, cancel or archive/delete the exact selected supervision record. Obtain its current revision with status. Delete preserves plan/evidence history and does not delete chats, tasks, source or artifacts. No new execution or delivery authority; unresolved delivery remains protected. Do not use to override a user stop, refusal, approval or policy boundary."""
+async def execution_supervisor_lifecycle(chat_id:str,expected_revision:int,operation:Literal["pause","resume","cancel","delete","restore"],user_confirmed:bool=False)->dict:
+    """On explicit human instruction only, pause, resume, cancel, archive/delete or restore the exact selected supervision record. Restore a user-deleted record to paused without enabling monitoring or feedback; resume and fresh feedback opt-in require separate explicit user instructions. Obtain its current revision with status. Delete preserves plan/evidence history and does not delete chats, tasks, source or artifacts. No new execution or delivery authority; unresolved delivery remains protected. Do not use to override a user stop, refusal, approval or policy boundary."""
     return await local('/api/chats/'+ident(chat_id)+'/supervision/lifecycle',
         dict(expected_revision=expected_revision,operation=operation,user_confirmed=user_confirmed))
 

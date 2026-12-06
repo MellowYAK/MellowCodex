@@ -181,7 +181,7 @@ async def execution_supervision_settings(chat_id:str,body:ExecutionSupervisionSe
 
 class SupervisorLifecycleChange(BaseModel):
     expected_revision:int=Field(ge=1)
-    operation:Literal["pause","resume","cancel","delete"]
+    operation:Literal["pause","resume","cancel","delete","restore"]
     user_confirmed:bool=False
 
 

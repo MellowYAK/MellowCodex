@@ -166,12 +166,24 @@ class Supervisor:
         """Change only supervision, never the underlying work or its evidence."""
         if user_confirmed is not True:
             raise ValueError("Explicit user instruction is required for lifecycle changes")
-        if operation not in ("pause","resume","cancel","delete"):
+        if operation not in ("pause","resume","cancel","delete","restore"):
             raise ValueError("Unknown supervision lifecycle operation")
         state=self.read(chat_id)
         if revision==0 or state["revision"]!=revision:
             raise Conflict("Read the current supervisor revision")
         bound(self.store,chat_id,state["task_id"])
+        if operation=="restore":
+            # Recover the archived record, not its prior delivery authority.
+            # Explicit resume and fresh feedback opt-in remain separate.
+            if state.get("state")!="deleted" or state.get("reason")!="user_delete":
+                raise Conflict("Only a user-deleted supervision can be restored")
+            if state.get("pending_feedback"):
+                raise Conflict("Reconcile uncertain feedback before restoring")
+            self.plan(state)
+            return self._save(state,state="paused",enabled=False,reason="user_restored",
+                recommend_send=False,automatic_feedback=False,automatic_review=False,
+                feedback_url=None,external_review_pending=None,semantic_review=None,
+                semantic_review_attempt=None,guidance="",lifecycle_changed_at=time.time())
         if operation=="pause":
             return self.configure(chat_id,revision,enabled=False)
         if operation=="resume":
