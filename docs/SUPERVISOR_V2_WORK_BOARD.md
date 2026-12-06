@@ -1,6 +1,6 @@
 # MellowCodex — Supervisor V2: לוח עבודה מרכזי לכל הצ'אטים
 
-**גרסת לוח: 12 | תאריך פתיחה: 2026-12-06 | מטרה: השלמה בפועל של מפקח ChatGPT עצמאי.**
+**גרסת לוח: 13 | תאריך פתיחה: 2026-12-06 | מטרה: השלמה בפועל של מפקח ChatGPT עצמאי.**
 
 ## 1. נקודת האמת והיקף העבודה
 
@@ -165,3 +165,9 @@ S4 / אינטגרטור: hub/app.py, hub/mcp_gateway.py, גרסאות, README, C
 - Clean baseline feature/supervisor-v2 9b0f190c080a8288d33d22f3503f20d5bd564cba (RC16); main contains the native broker source import 48f8b49600a70f0acfc161c23a83ef511dcd9972. Claim: bounded owner-grant contract, MCP identity and status-advisory integration, associated tests and documentation; no Qt replacement or MellowYak edits. No live service or permission changes.
 - Owner approval must remain independent and genuine; no self-grant, no automatic execution/continuation, no retry of uncertain external delivery or override of pause/refusal/limits. Review protected component update requirements before any deployment. Live acceptance pending.
 - Preflight task 673f320d91dc49989b87ca7cd4a6f4f4, revision 5. Next: inspect trust-boundary and implement scoped grant contract in source only.
+
+### Stage 4 — source prerequisite verified
+
+- Published source 3fa85b4c47ea6f7568d8a6ea315ad4d3f27597b8, remote verified, clean integration worktree. Seven broker source inputs match main; existing broker behavior unchanged.
+- OAuth provider validates live grant, client, resource, scope and expiry. SDK context revalidation is available for connector identity only, not independent owner authority. Synthetic focused tests: 9/9 in 1.27s, task a1a4c1de42694f6e851edf96ff94922b rev5. Source publication task d0bdcc656b9147d78f542057a29a50f2 rev5.
+- Stage 4 still IN_PROGRESS; no persistent feedback grant, remote owner enrollment, live feedback delivery, protected broker update or Guard activation performed. RC16 remains installed baseline. Next: independently verified owner enrollment and narrowly scoped persistent authorization contract, then MCP/Bridge integration, revocation/restart tests and approved deployment. Guard covers Hub/MCP only; native broker install/update requires its existing owner-authorized procedure.
