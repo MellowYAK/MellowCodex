@@ -1,5 +1,10 @@
 # Execution Supervisor - 0.31.0
 
+## Stage 4.3 connector pairing source milestone
+
+execution_supervisor_connector_identity is read-only and takes no arguments. It returns the fingerprint of the current revalidated OAuth grant, stable across refresh, with owner_identity_verified and dispatch_authorized both false. The fingerprint can be presented for independent owner review; it is not proof of owner consent or a bearer capability. Do not turn a caller-supplied fingerprint or mutable local OAuth record into delivery authority. Existing protected broker client hash verification and owner-only pipe checks remain unchanged. Trusted protected-service integration, live two-session consent acceptance and delivery are NOT_RUN.
+
+
 ## Stage 4.2 owner workflow source milestone
 
 A native owner consent dialog has been implemented and compiled. It retains the existing UAC and protected owner pipe checks and can be used in an independently authenticated Windows desktop session without Qt. On the development machine RDP is enabled and TermService running; external connectivity and owner interaction have not been verified. No new network service was added. The dialog is not installed, does not grant consent automatically and does not yet establish MCP dispatch authority. Next: trusted connector identity presentation and bounded permission checking in the gateway, then existing supported integration and acceptance.

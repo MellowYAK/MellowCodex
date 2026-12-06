@@ -10,6 +10,7 @@ from fastapi import FastAPI,HTTPException
 from fastapi.responses import HTMLResponse,RedirectResponse,FileResponse
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.context import Context
+from mcp.server.auth.middleware.auth_context import get_access_token
 from mcp.server.auth.settings import AuthSettings,ClientRegistrationOptions,RevocationOptions
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import ToolAnnotations,CallToolResult,TextContent,ImageContent
@@ -772,6 +773,19 @@ async def desktop_open(request_id:str,show:bool=True)->dict:
 async def execution_supervisor_status(chat_id:str)->dict:
     """Inspect the persisted supervision goal, exact acceptance criteria, progress, feedback budget and available request/task IDs for THIS local chat. Does not send messages or run work."""
     return await local('/api/chats/'+ident(chat_id)+'/supervision')
+
+@mcp.tool(annotations=READ)
+async def execution_supervisor_connector_identity()->dict:
+    """Show a non-secret identifier of this authenticated OAuth grant for manual owner pairing.
+    No arguments, owner consent, new permission, browser action or dispatch. Reauthentication
+    as a different grant changes the identifier. The owner must independently verify the
+    connector before approval. Never treat this fingerprint as a credential."""
+    fingerprint=auth.authenticated_connector_fingerprint(get_access_token())
+    return {'connector_authenticated':fingerprint is not None,
+            'connector_fingerprint':fingerprint,
+            'owner_identity_verified':False,'dispatch_authorized':False}
+
+
 
 @mcp.tool(annotations=READ)
 async def execution_supervisor_pull_advisory(chat_id:str)->dict:
