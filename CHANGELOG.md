@@ -1,3 +1,7 @@
+## Unreleased - native feedback consent record
+
+- Add an owner-control-only persistent record for status-only advisory consent, exact chat and URL, connector fingerprint, bounded expiry, independent revision and explicit revocation. Ordinary executor cannot create, read or revoke these records. No dispatch authority, remote enrollment, new permissions or installation enabled.
+
 ## Unreleased - Supervisor Stage 4 identity prerequisite
 
 - Import the already published native OwnerBroker source into the Supervisor branch. Validate OAuth access against the live stored grant, exact client, resource, scope and expiry; revalidate SDK-authenticated context against the stored identity. No owner grant, feedback dispatch or deployment enabled.
