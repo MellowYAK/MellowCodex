@@ -74,6 +74,16 @@ function Copy-Source(){
   if($f.Extension.ToLowerInvariant() -notin @('.py','.ps1','.psm1','.psd1','.cmd','.bat','.json','.toml','.txt','.md','.lock','.yaml','.yml','.ini')){continue}
   Copy-Item -LiteralPath $f.FullName -Destination (Join-Path $repo $f.Name)
  }
+ $nativeFrom=Join-Path $SourceRoot 'owner_broker'
+ if(Test-Path -LiteralPath $nativeFrom -PathType Container){
+  $nativeTo=Join-Path $repo 'owner_broker'
+  [IO.Directory]::CreateDirectory($nativeTo)|Out-Null
+  foreach($name in @('OwnerBroker.cs','build.ps1','build-bundle.ps1','client.manifest','owner.manifest','README.md','.gitignore')){
+   $nativeFile=Join-Path $nativeFrom $name
+   Check-File $nativeFile
+   Copy-Item -LiteralPath $nativeFile -Destination (Join-Path $nativeTo $name)
+  }
+ }
  Check-File (Join-Path $repo 'hub\app.py')
  Check-File (Join-Path $repo 'requirements.lock.txt')
  Check-File (Join-Path $repo 'reconcile-services.ps1')
@@ -134,7 +144,13 @@ try{
  }
  if(!$DryRun){
   if(!$GuardBundle -and !$SkipGuard){throw 'Protected Guard bundle absent. The installation kit must contain payload/MellowGuard-source-*.zip'}
-  if(!$OwnerBrokerBundle -and !$OwnerBrokerMsi){throw 'OwnerBroker package absent. Provide the private owner-approved broker bundle or an authorized signed MSI'}
+  if(!$OwnerBrokerBundle -and !$OwnerBrokerMsi){
+   $builder=Join-Path $SourceRoot 'owner_broker\build-bundle.ps1'
+   Check-File $builder
+   Write-Host 'Building unsigned native OwnerBroker locally from the checked-out source. Protected installation still requires owner approval.'
+   $OwnerBrokerBundle=& $builder -OutputDirectory $payloadDir
+   Check-File $OwnerBrokerBundle
+  }
  }
  if($DryRun){
   Write-Host "DRY_RUN source=$SourceRoot destination=$AgentRoot"

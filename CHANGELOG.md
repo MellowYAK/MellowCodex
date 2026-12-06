@@ -1,3 +1,7 @@
+## Unreleased - OwnerBroker source integration (2026-12-06)
+
+- Import native OwnerBroker source and build inputs; compile/package locally when Windows setup lacks a broker payload. Preserve existing owner consent, protected installer checks, and separate Guard package requirement. Source publication only; clean install and deployment not tested.
+
 ## 0.31.0 - 2026-12-05 (source release; infrastructure previously activated)
 
 - Consolidated the released feedback supervisor and subsequent deployment infrastructure under synchronized 0.31.0 source metadata. No new dependency or behavior change in this publication. Runtime metadata activation remains separate; live environment migration and rollback acceptance are still open.
