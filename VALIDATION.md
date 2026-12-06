@@ -1,3 +1,9 @@
+## 2026-12-06 - Stage 4.1 native consent record
+
+- Native C# synthetic fixture tests/FeedbackGrantPolicyTests.cs: 21/21 assertions passed, exit 0. Includes default deny, exact target, invalid scope/expiry/fingerprint, independent policy revision, serialization/reload, stale revision, revocation, corrupt record rejection and executor denial. Task b89042f7431945bb8ea478963011c5a7.
+- Earlier same-step source compiled MellowOwnerService, MellowOwnerClient and MellowOwnerControl (task d2799b5a6a7e4d188a2b14b4b44544e4); final source compiled in native fixture. Temporary executable outputs removed. No installed service or policy state accessed or changed.
+- Actual owner control pipe, persistence across real service restart, remote enrollment, authenticated delivery and protected installation NOT_RUN.
+
 ## 2026-12-06 - Stage 4 connector identity prerequisite
 
 - Native broker source: seven files verified identical to main 48f8b49600a70f0acfc161c23a83ef511dcd9972. No new native build or service installation.

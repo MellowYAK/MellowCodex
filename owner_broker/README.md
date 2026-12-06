@@ -1,5 +1,11 @@
 # Native MellowOwnerBroker
 
+## Stage 4.1 development source
+
+The existing elevated owner control path now supports a separate status-only feedback consent record. It records an exact chat/URL and connector fingerprint with revision checking, expiry from 60 seconds to 30 days, and revocation. The executor data path exposes none of these owner controls. Existing development tier and elevated-operation allowlist remain unchanged. Consent readback explicitly is not dispatch authorization.
+The source-only record is not a complete user workflow: independent owner enrollment and UI, trusted identity binding, live readback and restart acceptance, and owner-authorized installation remain outstanding. Do not substitute caller-provided fingerprints or connector credentials for owner verification.
+
+
 This directory contains the original native C# source and Windows build inputs, imported without changing the broker authorization or service behavior.
 
 Build on Windows x64 with `powershell -NoProfile -File owner_broker/build.ps1` from the repository root. The build produces three executables under `owner_broker/bin` and local receipts; these generated files are not tracked. Compilation is not installation or owner authorization.

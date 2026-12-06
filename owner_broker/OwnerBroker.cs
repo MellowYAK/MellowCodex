@@ -58,6 +58,41 @@ sealed class BrokerService:ServiceBase {
  }catch(Exception ex){result=new Dictionary<string,object>{{"ok",false},{"error",ex.Message}};}w.WriteLine(Program.Json.Serialize(result));}
  }}catch(Exception ex){try{Program.Audit("listener_error",new Dictionary<string,object>{{"detail",ex.Message}});}catch{}Thread.Sleep(250);}}}
 }
+// Scoped consent record only. No dispatch or execution authority is created here.
+static class FeedbackGrantPolicy {
+ internal const string Scope="status_advisory";
+ static bool Match(string value,string pattern){return value!=null&&System.Text.RegularExpressions.Regex.IsMatch(value,pattern,System.Text.RegularExpressions.RegexOptions.CultureInvariant);}
+ static string Text(Dictionary<string,object> d,string key){object v;return d.TryGetValue(key,out v)?v as string:null;}
+ static long Integer(Dictionary<string,object> d,string key,long fallback){object v;if(!d.TryGetValue(key,out v))return fallback;if(v is int)return (int)v;if(v is long)return (long)v;throw new Exception("Invalid integer: "+key);}
+ static string Chat(Dictionary<string,object> q){string s=Text(q,"chat_id");if(!Match(s,@"\A[a-f0-9]{32}\z"))throw new Exception("Exact chat ID required");return s;}
+ static Dictionary<string,object> Grants(Dictionary<string,object> policy){object raw;if(!policy.TryGetValue("feedback_grants",out raw))return new Dictionary<string,object>();var result=raw as Dictionary<string,object>;if(result==null)throw new Exception("Invalid feedback grant state");return result;}
+ internal static long Revision(Dictionary<string,object> policy){long n=Integer(policy,"feedback_revision",0);if(n<0)throw new Exception("Invalid feedback revision");return n;}
+ internal static Dictionary<string,object> Status(Dictionary<string,object> policy,Dictionary<string,object> q,long now){
+  string chat=Chat(q);object raw;var answer=new Dictionary<string,object>{{"ok",true},{"feedback_revision",Revision(policy)},{"chat_id",chat},{"consent_recorded",false},{"dispatch_authorized",false}};
+  if(!Grants(policy).TryGetValue(chat,out raw))return answer;
+  var grant=raw as Dictionary<string,object>;if(grant==null)throw new Exception("Invalid feedback grant");
+  long expires=Integer(grant,"expires_at",0);
+  if(Text(grant,"scope")!=Scope||!Match(Text(grant,"target_url"),@"\Ahttps://chatgpt\.com/(?:g/[A-Za-z0-9_-]{1,200}/)?c/[A-Za-z0-9_-]{1,128}\z")||!Match(Text(grant,"connector_fingerprint"),@"\A[a-f0-9]{64}\z"))throw new Exception("Invalid persisted feedback grant");
+  answer["consent_recorded"]=expires>now;answer["expires_at"]=expires;answer["scope"]=Text(grant,"scope");answer["target_url"]=Text(grant,"target_url");answer["connector_fingerprint"]=Text(grant,"connector_fingerprint");
+  return answer;
+ }
+ internal static void Apply(Dictionary<string,object> policy,Dictionary<string,object> q,long now){
+  string cmd=Text(q,"command"),chat=Chat(q);long revision=Revision(policy);
+  if(Integer(q,"expected_feedback_revision",-1)!=revision)throw new Exception("Stale feedback grant revision");
+  var grants=Grants(policy);
+  if(cmd=="feedback_grant_revoke"){if(!grants.Remove(chat))throw new Exception("Feedback grant absent");}
+  else if(cmd=="feedback_grant_set"){
+   string url=Text(q,"target_url"),fingerprint=Text(q,"connector_fingerprint");
+   if(Text(q,"scope")!=Scope)throw new Exception("Only status advisory scope is supported");
+   if(!Match(url,@"\Ahttps://chatgpt\.com/(?:g/[A-Za-z0-9_-]{1,200}/)?c/[A-Za-z0-9_-]{1,128}\z"))throw new Exception("Exact conversation URL required");
+   if(!Match(fingerprint,@"\A[a-f0-9]{64}\z"))throw new Exception("Connector identity fingerprint required");
+   long ttl=Integer(q,"ttl_seconds",0);if(ttl<60||ttl>2592000)throw new Exception("Feedback consent duration must be 1 minute to 30 days");
+   if(!grants.ContainsKey(chat)&&grants.Count>=100)throw new Exception("Feedback grant capacity reached");
+   grants[chat]=new Dictionary<string,object>{{"scope",Scope},{"target_url",url},{"connector_fingerprint",fingerprint},{"expires_at",checked(now+ttl)}};
+  }else throw new Exception("Unsupported feedback grant operation");
+  policy["feedback_grants"]=grants;policy["feedback_revision"]=checked(revision+1);
+ }
+}
 static class Program {
  internal const string ServiceName="MellowOwnerBroker",DataPipe="MellowOwnerBroker-v1",ControlPipe="MellowOwnerControl-v1";
  internal static readonly string Home=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),"MellowOwnerBroker");
@@ -100,6 +135,15 @@ static class Program {
  internal static object Control(Dictionary<string,object>q){string cmd=Str(q,"command");if(cmd=="status")return Snapshot(Str(q,"chat_id"));
  if(cmd=="pending")return new Dictionary<string,object>{{"ok",true},{"requests",Pending.Where(x=>Num(x.Value,"expires_at")>Epoch()&&!Convert.ToBoolean(x.Value["consumed"])).ToDictionary(x=>x.Key,x=>(object)x.Value)}};
  if(cmd=="approve"){string id=Str(q,"request_id");Dictionary<string,object> p;if(!Pending.TryGetValue(id,out p)||Num(p,"expires_at")<=Epoch()||Convert.ToBoolean(p["consumed"]))throw new Exception("Approval expired or unavailable");var request=(Dictionary<string,object>)p["request"];if(Num(request,"policy_revision")!=Num(Policy,"revision"))throw new Exception("Policy changed");p["approved"]=true;Audit("owner_approved",new Dictionary<string,object>{{"binding",id}});return new Dictionary<string,object>{{"ok",true},{"request_id",id}};}
+ if(cmd=="feedback_grant_status")return FeedbackGrantPolicy.Status(Policy,q,Epoch());
+ if(cmd=="feedback_grant_set"||cmd=="feedback_grant_revoke"){
+  // This branch is reachable only through the existing elevated owner control pipe.
+  var previous=Policy;var next=Parse(Json.Serialize(Policy));
+  FeedbackGrantPolicy.Apply(next,q,Epoch());
+  Audit("feedback_consent_change_requested",new Dictionary<string,object>{{"operation",cmd},{"chat_id",Str(q,"chat_id")},{"feedback_revision",FeedbackGrantPolicy.Revision(next)}});
+  Policy=next;try{Save();}catch{Policy=previous;throw;}
+  return FeedbackGrantPolicy.Status(Policy,q,Epoch());
+ }
  if(cmd!="set_policy")throw new Exception("Unknown owner operation");
  if(Num(q,"expected_revision",-1)!=Num(Policy,"revision"))throw new Exception("Stale policy revision");
  string scope=Str(q,"scope"),tier=Str(q,"tier"),chat=Str(q,"chat_id");if(tier!="safe"&&tier!="ask"&&tier!="full"&&tier!="inherit")throw new Exception("Invalid tier");
