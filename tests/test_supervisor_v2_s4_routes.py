@@ -11,7 +11,7 @@ def test_integrated_return_and_owner_gate(tmp_path,monkeypatch):
     module=importlib.import_module("hub.app")
     gateway=importlib.import_module("hub.mcp_gateway")
     svc,chat,log,preview,grant=prepared(tmp_path)
-    monkeypatch.setattr(module.app.state,"bridge",SimpleNamespace(supervisor=svc))
+    monkeypatch.setattr(module.app.state,"bridge",SimpleNamespace(supervisor=svc),raising=False)
     async def local(path,data=None,**kwargs):
         assert path.endswith("/external-mcp-submit")
         return await module.execution_supervision_external_mcp_submit(
