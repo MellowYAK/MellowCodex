@@ -120,6 +120,7 @@ class ChatGPTBridge:
         self._sync_signature=None;self._sync_activity=time.monotonic();self._sync_checked=time.monotonic()
         self._load_recovery={}
         self._restore_attempts={}
+        self.opening_stage='idle'
         self.binding_path=Path(binding_path or STATE/'chatgpt-tab.json');self.preferred_url=None
         try:
             saved=json.loads(self.binding_path.read_text(encoding='utf-8'))['url']
@@ -270,6 +271,7 @@ class ChatGPTBridge:
     async def open_conversation(self,url=None):
         if self.pending:
             raise ObservationError('Reconcile the pending message before opening another conversation')
+        self.opening_stage='initial_inventory'
         inventory=await self.browser.tabs()
         matching=[t for t in inventory['tabs'] if url and t['url']==url]
         if len(matching)>1:
@@ -279,29 +281,43 @@ class ChatGPTBridge:
             matching=known
         if len(matching)==1:
             self.tab_id=None;self.pending=None;self.bound_url=None
+            self.opening_stage='existing_target_connect'
             result=await self.connect(matching[0]['id'])
             if not result.get('ready'):
                 await self.browser.show_selected()
                 raise ObservationError(result.get('reason') or 'The saved conversation is not ready; check its browser tab')
+            self.opening_stage='ready'
             return result
         before={t['id'] for t in inventory['tabs']}
-        await self.browser.new_tab(url or 'https://chatgpt.com/')
+        self.opening_stage='native_open_and_reattach'
+        inventory=await self.browser.new_tab(url or 'https://chatgpt.com/')
+        observed_target=None
         for _ in range(40):
-            inventory=await self.browser.tabs()
+            self.opening_stage='new_target_inventory'
+            if not isinstance(inventory,dict):
+                inventory=await self.browser.tabs()
             new=[t for t in inventory['tabs'] if t['id'] not in before and urlsplit(t['url']).hostname=='chatgpt.com'
                  and (not url or t['url']==url)]
             if len(new)>1:
                 raise ObservationError('New conversation target is ambiguous; no tab selected.')
             if len(new)==1:
+                if observed_target and new[0]['id']!=observed_target:
+                    raise ObservationError('The new conversation target changed; no replacement selected.')
+                observed_target=new[0]['id']
                 self.tab_id=None;self.pending=None;self.bound_url=None
-                result=await self.connect(new[0]['id'])
+                self.opening_stage='new_target_connect'
+                result=await self.connect(observed_target)
                 if result.get('login_required'):
                     await self.browser.show_selected()
                     raise ObservationError(result['reason'])
                 if result['ready']:
-                    await self.browser.show_selected();return result
+                    self.opening_stage='show_exact_target'
+                    await self.browser.show_selected()
+                    self.opening_stage='ready'
+                    return result
+            inventory=None
             await asyncio.sleep(.5)
-        raise ObservationError('The requested ChatGPT conversation is still loading; complete login if required in that tab')
+        raise ObservationError('The requested ChatGPT conversation is still loading; inspect the existing tab; no second tab was opened')
     async def send(self,text,image_path=None,file_paths=None,*,expected_turn=None,authorize=None):
         def check_turn(observed,owned_draft=None):
             if expected_turn is None:return

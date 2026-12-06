@@ -242,9 +242,8 @@ class Browser:
 
     async def show_selected(self):
         import sys
-        page=await self.connect();session=await page.context.new_cdp_session(page)
-        try:target=(await session.send('Target.getTargetInfo'))['targetInfo']['targetId']
-        finally:await session.detach()
+        page=await self.connect()
+        target=await self.target_for(page)
         process=await asyncio.create_subprocess_exec(sys.executable,'-m','hub.browser_ipc','--select-target',target,stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.PIPE,creationflags=0x08000000)
         try:await asyncio.wait_for(process.communicate(),8)
         except TimeoutError:
@@ -278,10 +277,20 @@ class Browser:
         import sys
         if urlsplit(url).scheme not in ('http','https'):raise ValueError('Use an http(s) URL')
         process=await asyncio.create_subprocess_exec(sys.executable,'-m','hub.browser_ipc',url,stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.PIPE,creationflags=0x08000000)
-        out,err=await process.communicate()
+        try:out,err=await asyncio.wait_for(process.communicate(),8)
+        except TimeoutError:
+            process.kill();await process.wait()
+            raise ObservationError('Native tab-open acknowledgment timed out; inspect existing tabs before retrying')
         if process.returncode:raise RuntimeError('Unable to open a native browser tab')
+        # Qt has just changed the target set. The previous Playwright
+        # connection can retain an outdated renderer inventory. Disconnect the
+        # client only; leave every native tab, draft and conversation intact.
+        await self.disconnect()
+        self.tab_refs={}
         await asyncio.sleep(.7)
-        return await self.tabs()
+        try:return await asyncio.wait_for(self.tabs(),15)
+        except TimeoutError:
+            raise ObservationError('Native tab was opened; fresh CDP inventory timed out. Inspect existing tabs before retrying')
 
     async def disconnect(self):
         # Stopping the client transport leaves the user's embedded browser open.

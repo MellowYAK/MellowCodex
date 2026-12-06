@@ -144,3 +144,7 @@ During an existing authorized turn, execution_supervisor_pull_advisory returns c
 ### RC13 target registry
 
 execution_supervisor_connections lists saved identities and target observations for all registered supervisors in one snapshot. The original owner-controlled binding remains necessary; no new send, browser input or automatic tab switching. Automatic delivery receipts, owner-requested status receipts and MCP caller acknowledgments are separate. Historical receipt data does not grant delivery permission. The existing bridge rejects ambiguous targets and pending-message switches and selects only an exact saved URL when opening a saved conversation. Live cross-chat delivery remains unverified.
+
+### RC14 native opening reliability
+
+The supported PLAY setup refreshes its client transport after a native Qt tab open, reuses the returned inventory and retains the first observed exact target. Native IPC and inventory waits are bounded; failed setup records the phase. A failure does not authorize an additional tab, message, or continuation. Existing delivery and authorization checks remain unchanged. Live end-to-end setup and feedback acceptance remain open.
