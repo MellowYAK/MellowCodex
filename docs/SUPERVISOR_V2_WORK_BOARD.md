@@ -1,6 +1,6 @@
 # MellowCodex — Supervisor V2: לוח עבודה מרכזי לכל הצ'אטים
 
-**גרסת לוח: 19 | תאריך פתיחה: 2026-12-06 | מטרה: השלמה בפועל של מפקח ChatGPT עצמאי.**
+**גרסת לוח: 20 | תאריך פתיחה: 2026-12-06 | מטרה: השלמה בפועל של מפקח ChatGPT עצמאי.**
 
 ## 1. נקודת האמת והיקף העבודה
 
@@ -210,3 +210,9 @@ S4 / אינטגרטור: hub/app.py, hub/mcp_gateway.py, גרסאות, README, C
 - Tasks 7aad0704e28c4f6ca75a6f075c49cf01 and 7f5a7cc9bfc943bdb1f59c039d976d4b rev9: real baseline dry run, negative checks, isolated replace/restore and 13 focused Python tests passed. Initial HOME collision and null backup-path errors fixed and retested. No dependencies added, fixture removed.
 - Existing verified package from 2d18343 reused. Source Hub accepts only the two exact reviewed client builds for transition. Installed Hub still has old-only pin. Guard status reports unverified independent health although external connector and Hub respond. Activate compatible Hub only through verified supported release gate before owner-operated broker upgrade. No permission changes, no live consent or two-session acceptance.
 - Stage 4.3 remains open. No additional roadmap steps, no Yak changes.
+
+### Stage 4.3 — actual Guard staging and release-test blocker
+
+- Exact installed RC16 base hashes verified for three changed Hub modules; Guard candidate 97ceeb9455f948d7aae4922a1397e7e4 revision 22 staged from 9f24a01103dce62756d3338ac89c5e97f345813c, manifest SHA256 1c62bfb98940fc8fc49dece245466f8c8540b9716a48455e8337c45a66044ae8.
+- Guard test request stage43-compatible-hub-test-18 failed with exit 1, verified=false, ModuleNotFoundError pytest. Independent pinned interpreter runs unittest discovery; test_remote.py requires pytest. Receipt SHA256 0bc73eaf93dac8867910f90ba2d75c40bcda3790868c9247471183bc202c50c8. Source unchanged. No prepare or activation performed. Do not treat an unrelated green test as acceptance.
+- Guard hub status healthy=false, health_basis=unverified, not a proven service outage. No service change or UAC request. Actual protected broker update, scoped owner authorization and live two-session acceptance remain open. Preserve candidate and original test; resolve the supported release verification environment. No new roadmap stages.
