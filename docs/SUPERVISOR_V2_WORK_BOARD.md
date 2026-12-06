@@ -1,6 +1,6 @@
 # MellowCodex — Supervisor V2: לוח עבודה מרכזי לכל הצ'אטים
 
-**גרסת לוח: 11 | תאריך פתיחה: 2026-12-06 | מטרה: השלמה בפועל של מפקח ChatGPT עצמאי.**
+**גרסת לוח: 12 | תאריך פתיחה: 2026-12-06 | מטרה: השלמה בפועל של מפקח ChatGPT עצמאי.**
 
 ## 1. נקודת האמת והיקף העבודה
 
@@ -21,7 +21,7 @@
 | S1 | חיבור דו-כיווני למפקח ChatGPT: קבלת ראיות והחזרת ביקורת | INTEGRATED — live acceptance pending | b9037c5b291c4bab961359ef19f2d9f3 | feature/supervisor-v2-s1-b9037c5b / db71668aebd95783ab08e24eb1c9a5d020dab69f | קבלת ביקורת אמיתית ומיוחסת מהצ'אט המפקח במסלול נתמך, שיוך ראיות, תוקף, הרשאה, מניעת כפילות; לא להציג קלט מדומה כחיבור |
 | S2 | שילוב ביקורת ומשוב | INTEGRATED — live acceptance pending | b9037c5b291c4bab961359ef19f2d9f3 | feature/supervisor-v2-s2-b9037c5b / 4e63c8d4fd967aec03b11fd20a568d98e52a13ef | ביקורת עדכנית מוצגת לצ'אט המבצע במסלול מורשה; מצב לא גמור ניכר; מסירה נבדקת; אין הרשאת ביצוע מתוך טקסט ביקורת, אין עקיפת מגבלות |
 | S3 | מחזור פיקוח וממשק | INTEGRATED — live acceptance pending | b9037c5b291c4bab961359ef19f2d9f3 | feature/supervisor-v2-s3-b9037c5b / f9355885ce2634a0cb8ca869ac417ebae71477e6 | מצב ספק וחיבור, ראיות, ביקורת אחרונה, סטטוס מסירה, היסטוריה, השהיה/סיום מוצגים באופן אמין; הגדרות משותפות ל־UI ול־MCP |
-| S4 | אינטגרציה, קבלה אחת כוללת, פרסום ופריסה | DEPLOYED — ACTIVE_VERIFIED; live acceptance pending | b9037c5b291c4bab961359ef19f2d9f3 | feature/supervisor-v2 / 5677d23 | מיזוג שינויים ללא דריסה; בדיקות מקוריות וממוקדות נשמרות; קבלת קצה־לקצה ממשית; גרסה סופית 0.32.0 רק אם התקבלה; Guard ACTIVE_VERIFIED; תיעוד |
+| S4 | אינטגרציה, קבלה אחת כוללת, פרסום ופריסה | IN_PROGRESS — RC16 ACTIVE_VERIFIED; bounded Stage 4 grant integration | b543003a89ea4848bc5057135a3e29ca | feature/supervisor-v2 / 9b0f190 | מיזוג שינויים ללא דריסה; בדיקות מקוריות וממוקדות נשמרות; קבלת קצה־לקצה ממשית; גרסה סופית 0.32.0 רק אם התקבלה; Guard ACTIVE_VERIFIED; תיעוד |
 
 סטטוסים: OPEN = פנוי, CLAIMED = שויך לבעלים אחד, IN_PROGRESS = עבודה בפועל, IMPLEMENTED = הקוד הושלם בענף (לא בהכרח משולב), VERIFIED = הראיות נבדקו ותנאי השלב התקיימו, DONE = השלב מוזג ואומת מול תנאי הסיום, BLOCKED = חסם אמיתי מתועד, WAITING = תלות שטרם הושלמה. אין לסמן DONE על סמך הודעה, קומיט בלבד, בדיקה מדומה או exit code בלבד. S4 לא יכול להיות DONE לפני S1–S3.
 
@@ -157,3 +157,11 @@ S4 / אינטגרטור: hub/app.py, hub/mcp_gateway.py, גרסאות, README, C
 - Installed 0.32.0rc6 and six exact file hashes matched. No dependency changes.
 - New owner UI feedback-bind route and button are installed. Actual browser observation and remote delivery NOT_RUN. Explicit local owner connection is required; no change to continuation gates or user consent.
 - Source release 15bd7646deffacd148e2bd81a7d3458e8e7a81bd; validation documentation e069da0a5528bbd91344827338b81374d0f8e434. Next: user-operated bind-only connection and separately authorized live feedback acceptance.
+
+
+### Stage 4 integration continuation — 2026-12-06
+
+- Owner b543003a89ea4848bc5057135a3e29ca; user explicitly assigned continuation of Stage 4 in the receiving chat; previous SelfDevelop session reported done, waiting director. S4 integration ownership only; S1–S3 attribution unchanged.
+- Clean baseline feature/supervisor-v2 9b0f190c080a8288d33d22f3503f20d5bd564cba (RC16); main contains the native broker source import 48f8b49600a70f0acfc161c23a83ef511dcd9972. Claim: bounded owner-grant contract, MCP identity and status-advisory integration, associated tests and documentation; no Qt replacement or MellowYak edits. No live service or permission changes.
+- Owner approval must remain independent and genuine; no self-grant, no automatic execution/continuation, no retry of uncertain external delivery or override of pause/refusal/limits. Review protected component update requirements before any deployment. Live acceptance pending.
+- Preflight task 673f320d91dc49989b87ca7cd4a6f4f4, revision 5. Next: inspect trust-boundary and implement scoped grant contract in source only.
