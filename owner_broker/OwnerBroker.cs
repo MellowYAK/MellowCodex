@@ -152,8 +152,64 @@ static class Program {
  else throw new Exception("Invalid scope");Policy["revision"]=Num(Policy,"revision")+1;Pending.Clear();Save();Audit("owner_policy_changed",q);return Snapshot(chat);
  }
  internal static Dictionary<string,object> Call(Dictionary<string,object>q,bool control){using(var p=new NamedPipeClientStream(".",control?ControlPipe:DataPipe,PipeDirection.InOut,PipeOptions.None,TokenImpersonationLevel.Impersonation)){p.Connect(5000);Native.VerifyServer(p);using(var w=new StreamWriter(p,new UTF8Encoding(false),4096,true))using(var r=new StreamReader(p,Encoding.UTF8,false,4096,true)){w.AutoFlush=true;w.WriteLine(Json.Serialize(q));var response=Parse(ReadBounded(r));response["server_identity_verified"]=true;return response;}}}
+ // Owner-facing request construction only. The service remains the authority.
+ internal static Dictionary<string,object> FeedbackOwnerRequest(string chat,string url,string fingerprint,long ttl,long revision,bool revoke){
+  var q=new Dictionary<string,object>{{"command",revoke?"feedback_grant_revoke":"feedback_grant_set"},{"chat_id",chat},{"expected_feedback_revision",revision}};
+  var scratch=new Dictionary<string,object>{{"feedback_revision",revision}};
+  if(revoke){FeedbackGrantPolicy.Status(scratch,q,Epoch());return q;}
+  q["scope"]=FeedbackGrantPolicy.Scope;q["target_url"]=url;q["connector_fingerprint"]=fingerprint;q["ttl_seconds"]=ttl;
+  FeedbackGrantPolicy.Apply(scratch,q,Epoch());return q;
+ }
+ internal static void VerifyFeedbackOwnerResult(Dictionary<string,object> q,Dictionary<string,object> result){
+  if(!Convert.ToBoolean(result["ok"]))throw new Exception(Str(result,"error"));
+  if(Str(result,"chat_id")!=Str(q,"chat_id")||Num(result,"feedback_revision",-1)!=checked(Num(q,"expected_feedback_revision")+1))throw new Exception("Unexpected consent receipt; read current state");
+  if(Str(q,"command")=="feedback_grant_revoke"){
+   if(Convert.ToBoolean(result["consent_recorded"])||result.ContainsKey("expires_at"))throw new Exception("Revocation receipt mismatch");
+  }else if(!Convert.ToBoolean(result["consent_recorded"])||Str(result,"scope")!=FeedbackGrantPolicy.Scope||Str(result,"target_url")!=Str(q,"target_url")||Str(result,"connector_fingerprint")!=Str(q,"connector_fingerprint")||Num(result,"expires_at")<=Epoch())throw new Exception("Grant receipt mismatch");
+ }
+ static Form CreateFeedbackOwnerForm(){
+  var f=new Form{Text="Mellow Owner - feedback consent",Width=750,Height=610,StartPosition=FormStartPosition.CenterScreen,Font=new System.Drawing.Font("Segoe UI",10)};
+  var intro=new Label{Left=15,Top=12,Width=700,Height=60,Text="Owner-only status advisory consent. Verify the exact chat, URL and connector identity independently. This does not grant execution, auto-continuation or elevated access."};
+  var chatLabel=new Label{Left=15,Top=80,Width=160,Text="Exact local chat ID"};
+  var chat=new TextBox{Left=180,Top=78,Width=530};
+  var urlLabel=new Label{Left=15,Top=120,Width=160,Text="Conversation URL"};
+  var url=new TextBox{Left=180,Top=118,Width=530};
+  var fingerprintLabel=new Label{Left=15,Top=160,Width=160,Text="Connector fingerprint"};
+  var fingerprint=new TextBox{Left=180,Top=158,Width=530};
+  var daysLabel=new Label{Left=15,Top=200,Width=160,Text="Duration (hours)"};
+  var hours=new NumericUpDown{Left=180,Top=198,Width=120,Minimum=1,Maximum=720,Value=24};
+  var refresh=new Button{Left=15,Top=243,Width=150,Height=34,Text="Read consent"};
+  var approve=new Button{Left=180,Top=243,Width=200,Height=34,Text="Grant exact consent",Enabled=false};
+  var revoke=new Button{Left=395,Top=243,Width=180,Height=34,Text="Revoke consent",Enabled=false};
+  var detail=new TextBox{Left=15,Top=290,Width=695,Height=220,ReadOnly=true,Multiline=true,ScrollBars=ScrollBars.Vertical};
+  Dictionary<string,object> current=null;string loadedChat=null;
+  Action invalidate=()=>{current=null;loadedChat=null;approve.Enabled=false;revoke.Enabled=false;};
+  Action load=()=>{invalidate();try{
+   var q=new Dictionary<string,object>{{"command","feedback_grant_status"},{"chat_id",chat.Text}};
+   var status=Call(q,true);if(!Convert.ToBoolean(status["ok"]))throw new Exception(Str(status,"error"));
+   if(Str(status,"chat_id")!=chat.Text)throw new Exception("Unexpected response target");
+   current=status;loadedChat=chat.Text;detail.Text=Json.Serialize(status);approve.Enabled=true;revoke.Enabled=status.ContainsKey("expires_at");
+  }catch(Exception ex){detail.Text=ex.Message;}};
+  chat.TextChanged+=(s,e)=>invalidate();
+  refresh.Click+=(s,e)=>load();
+  approve.Click+=(s,e)=>{try{
+   if(current==null||loadedChat!=chat.Text)throw new Exception("Read current consent first");
+   long ttl=checked((long)hours.Value*3600);var q=FeedbackOwnerRequest(chat.Text,url.Text,fingerprint.Text,ttl,Num(current,"feedback_revision"),false);
+   string summary="Grant STATUS ADVISORY ONLY?\r\nChat: "+chat.Text+"\r\nURL: "+url.Text+"\r\nConnector: "+fingerprint.Text+"\r\nDuration: "+hours.Value+" hours\r\nThis records consent only; dispatch requires independent identity and delivery checks.";
+   if(MessageBox.Show(f,summary,"Confirm exact feedback consent",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+   invalidate();var result=Call(q,true);VerifyFeedbackOwnerResult(q,result);
+   load();
+  }catch(Exception ex){invalidate();detail.Text=ex.Message+" Read current consent before another operation.";}};
+  revoke.Click+=(s,e)=>{try{
+   if(current==null||loadedChat!=chat.Text)throw new Exception("Read current consent first");
+   var q=FeedbackOwnerRequest(chat.Text,null,null,0,Num(current,"feedback_revision"),true);
+   if(MessageBox.Show(f,"Revoke consent for "+chat.Text+"?\r\n"+Str(current,"target_url"),"Confirm revocation",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+   invalidate();var result=Call(q,true);VerifyFeedbackOwnerResult(q,result);load();
+  }catch(Exception ex){invalidate();detail.Text=ex.Message+" Read current consent before another operation.";}};
+  f.Controls.AddRange(new Control[]{intro,chatLabel,chat,urlLabel,url,fingerprintLabel,fingerprint,daysLabel,hours,refresh,approve,revoke,detail});return f;
+ }
  static void OwnerUi(string[] args){using(var id=WindowsIdentity.GetCurrent()){if(Native.Integrity(id.Token)<12288||!new WindowsPrincipal(id).IsInRole(WindowsBuiltInRole.Administrator))throw new Exception("Owner helper requires Windows UAC elevation");}
- Application.EnableVisualStyles();var form=new Form{Text="Mellow Owner Permissions — administrator",Width=640,Height=660,Font=new System.Drawing.Font("Segoe UI",10),StartPosition=FormStartPosition.CenterScreen};var label=new Label{Left=20,Top=15,Width=560,Height=55,Text="Owner-only permission control. Changes affect execution immediately.\nFull permits supported administrative actions; it does not disable Windows UAC."};
+ Application.EnableVisualStyles();if(args.Length==1&&args[0]=="--feedback"){Application.Run(CreateFeedbackOwnerForm());return;}var form=new Form{Text="Mellow Owner Permissions — administrator",Width=640,Height=660,Font=new System.Drawing.Font("Segoe UI",10),StartPosition=FormStartPosition.CenterScreen};var label=new Label{Left=20,Top=15,Width=560,Height=55,Text="Owner-only permission control. Changes affect execution immediately.\nFull permits supported administrative actions; it does not disable Windows UAC."};
  var scope=new ComboBox{Left=20,Top=80,Width=140,DropDownStyle=ComboBoxStyle.DropDownList};scope.Items.AddRange(new object[]{"global","chat"});scope.SelectedIndex=0;
  var chat=new TextBox{Left=180,Top=80,Width=380};if(args.Length>=2&&args[0]=="--chat"){chat.Text=args[1];scope.SelectedIndex=1;}
  var tier=new ComboBox{Left=20,Top=120,Width=180,DropDownStyle=ComboBoxStyle.DropDownList};tier.Items.AddRange(new object[]{"safe","ask","full","inherit"});tier.SelectedIndex=0;
@@ -172,7 +228,9 @@ static class Program {
  refresh.Click+=(s,e)=>{try{var result=Call(new Dictionary<string,object>{{"command","pending"}},true);requests=(Dictionary<string,object>)result["requests"];pending.Items.Clear();foreach(var key in requests.Keys)pending.Items.Add(key);}catch(Exception ex){detail.Text=ex.Message;}};
  pending.SelectedIndexChanged+=(s,e)=>{if(pending.SelectedItem!=null)detail.Text=Json.Serialize(requests[pending.Text]);};
  approve.Click+=(s,e)=>{try{if(pending.SelectedItem==null)return;if(MessageBox.Show(form,detail.Text,"Approve this exact action once?",MessageBoxButtons.YesNo,MessageBoxIcon.Warning)!=DialogResult.Yes)return;detail.Text=Json.Serialize(Call(new Dictionary<string,object>{{"command","approve"},{"request_id",pending.Text}},true));}catch(Exception ex){detail.Text=ex.Message;}};
- form.Controls.AddRange(new Control[]{label,scope,chat,tier,apply,state,pending,refresh,approve,detail,duration,units,expiry});Application.Run(form);
+ var feedback=new Button{Left=20,Top=575,Width=240,Height=32,Text="Feedback consent (owner only)"};
+ feedback.Click+=(s,e)=>{using(var dialog=CreateFeedbackOwnerForm()){dialog.ShowDialog(form);}};
+ form.Controls.AddRange(new Control[]{label,scope,chat,tier,apply,state,pending,refresh,approve,detail,duration,units,expiry,feedback});Application.Run(form);
  }
  [STAThread]static int Main(string[] args){try{string exe=Path.GetFileNameWithoutExtension(Application.ExecutablePath);if(exe=="MellowOwnerService"){ServiceBase.Run(new BrokerService());return 0;}if(exe=="MellowOwnerControl"){OwnerUi(args);return 0;}
  Dictionary<string,object> q;if(args.Length>0&&args[0]=="status"){q=new Dictionary<string,object>{{"command","status"},{"chat_id",args.Length>2&&args[1]=="--chat"?args[2]:""}};}else if(args.Length==1&&args[0]=="request"){q=Parse(Console.ReadLine());}else throw new Exception("Usage: MellowOwnerClient status [--chat CHAT_ID] | request (JSON stdin)");

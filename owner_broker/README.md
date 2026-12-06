@@ -1,5 +1,11 @@
 # Native MellowOwnerBroker
 
+## Owner feedback consent workflow
+
+After an authorized installation, the genuine Windows owner can open MellowOwnerControl and select Feedback consent (owner only), or launch it with --feedback. The same existing elevated owner control pipe verifies the configured Windows owner SID, administrator role and integrity. A trusted pre-existing Windows remote desktop session may be used; this does not expose a new network listener. Do not expose RDP directly to the internet.
+The dialog requires exact chat ID, conversation URL and independently verified connector fingerprint, and displays the requested scope and duration for explicit confirmation. Read current consent before granting/revoking. A stale revision or inconsistent receipt fails closed; read current state before any new operation. No dispatch or execution permission is granted by the dialog alone. Trusted connector identity presentation and live installation/acceptance remain pending.
+
+
 ## Stage 4.1 development source
 
 The existing elevated owner control path now supports a separate status-only feedback consent record. It records an exact chat/URL and connector fingerprint with revision checking, expiry from 60 seconds to 30 days, and revocation. The executor data path exposes none of these owner controls. Existing development tier and elevated-operation allowlist remain unchanged. Consent readback explicitly is not dispatch authorization.

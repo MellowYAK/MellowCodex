@@ -1,3 +1,9 @@
+## 2026-12-06 - Stage 4.2 owner consent workflow source
+
+- Native synthetic fixture tests/FeedbackOwnerRequestTests.cs: 17/17 assertions passed, exit 0, task 2057e77f5d7d4d85aed999d82a5e8cbc. Final OwnerControl compilation passed. Generated fixture and executable removed.
+- RDP enabled flag and running TermService observed in task a33c42708442475e9edd009fc50d8333. External connectivity, independent owner session and interactive UI acceptance NOT_RUN. No remote access settings changed.
+- No actual grants, protected installation, live dispatch, or service changes. Stage 4 remains open.
+
 ## 2026-12-06 - Stage 4.1 native consent record
 
 - Native C# synthetic fixture tests/FeedbackGrantPolicyTests.cs: 21/21 assertions passed, exit 0. Includes default deny, exact target, invalid scope/expiry/fingerprint, independent policy revision, serialization/reload, stale revision, revocation, corrupt record rejection and executor denial. Task b89042f7431945bb8ea478963011c5a7.
