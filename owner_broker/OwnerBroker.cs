@@ -1,0 +1,138 @@
+using System;
+using System.IO;
+using System.IO.Pipes;
+using System.Text;
+using System.Collections;
+using System.Collections.Generic;
+using System.Linq;
+using System.Security.AccessControl;
+using System.Security.Principal;
+using System.Security.Cryptography;
+using System.ServiceProcess;
+using System.Runtime.InteropServices;
+using System.Threading;
+using System.Web.Script.Serialization;
+using System.Windows.Forms;
+using Microsoft.Win32;
+namespace MellowOwner {
+static class Native {
+ [DllImport("kernel32.dll")] static extern IntPtr GetCurrentProcess();
+ [DllImport("advapi32.dll",SetLastError=true)] static extern bool GetKernelObjectSecurity(IntPtr h,uint info,byte[] descriptor,uint length,out uint needed);
+ [DllImport("advapi32.dll",SetLastError=true)] static extern bool SetKernelObjectSecurity(IntPtr h,uint info,byte[] descriptor);
+ static void AddQueryAce(IntPtr handle,string sid,int mask) {uint size;GetKernelObjectSecurity(handle,4,null,0,out size);if(size==0)throw new Exception("Query ACL read size failed: "+Marshal.GetLastWin32Error());byte[] raw=new byte[size];if(!GetKernelObjectSecurity(handle,4,raw,size,out size))throw new Exception("Query ACL read failed: "+Marshal.GetLastWin32Error());var sd=new RawSecurityDescriptor(raw,0);if(sd.DiscretionaryAcl==null)throw new Exception("Unexpected null service object DACL");var ace=new CommonAce(AceFlags.None,AceQualifier.AccessAllowed,mask,new SecurityIdentifier(sid),false,null);sd.DiscretionaryAcl.InsertAce(sd.DiscretionaryAcl.Count,ace);byte[] updated=new byte[sd.BinaryLength];sd.GetBinaryForm(updated,0);if(!SetKernelObjectSecurity(handle,4,updated))throw new Exception("Query ACL write failed: "+Marshal.GetLastWin32Error());}
+ internal static void AllowOwnerIdentityQuery(string sid){AddQueryAce(GetCurrentProcess(),sid,0x1000);IntPtr token;if(!OpenProcessToken(GetCurrentProcess(),0x60008,out token))throw new Exception("Own token ACL access failed: "+Marshal.GetLastWin32Error());try{AddQueryAce(token,sid,8);}finally{CloseHandle(token);}}
+
+ [DllImport("kernel32.dll",SetLastError=true)] internal static extern bool GetNamedPipeServerProcessId(IntPtr h,out uint pid);
+ [DllImport("kernel32.dll",SetLastError=true)] internal static extern bool GetNamedPipeClientProcessId(IntPtr h,out uint pid);
+ [DllImport("kernel32.dll",SetLastError=true)] static extern IntPtr OpenProcess(uint a,bool i,uint p);
+ [DllImport("advapi32.dll",SetLastError=true)] static extern bool OpenProcessToken(IntPtr p,uint a,out IntPtr t);
+ [DllImport("advapi32.dll",SetLastError=true)] static extern bool GetTokenInformation(IntPtr t,int cls,IntPtr b,int n,out int needed);
+ [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+ [DllImport("advapi32.dll",CharSet=CharSet.Unicode,SetLastError=true)] static extern IntPtr OpenSCManager(string machine,string db,uint a);
+ [DllImport("advapi32.dll",CharSet=CharSet.Unicode,SetLastError=true)] static extern IntPtr OpenService(IntPtr scm,string name,uint a);
+ [DllImport("advapi32.dll",SetLastError=true)] static extern bool QueryServiceStatusEx(IntPtr s,int level,IntPtr buf,int size,out int n);
+ [DllImport("advapi32.dll")] static extern bool CloseServiceHandle(IntPtr h);
+ internal static int Integrity(IntPtr token) {int n;GetTokenInformation(token,25,IntPtr.Zero,0,out n);IntPtr p=Marshal.AllocHGlobal(n);try{if(!GetTokenInformation(token,25,p,n,out n))throw new Exception("Token integrity unavailable");IntPtr sid=Marshal.ReadIntPtr(p);string v=new SecurityIdentifier(sid).Value;return int.Parse(v.Substring(v.LastIndexOf('-')+1));}finally{Marshal.FreeHGlobal(p);}}
+ internal static WindowsIdentity Identity(uint pid) {IntPtr p=OpenProcess(0x1000,false,pid);if(p==IntPtr.Zero)throw new Exception("Process identity unavailable");try{IntPtr t;if(!OpenProcessToken(p,8,out t))throw new Exception("Process token query denied");try{return new WindowsIdentity(t);}finally{CloseHandle(t);}}finally{CloseHandle(p);}}
+ internal static uint ServicePid() {IntPtr m=OpenSCManager(null,null,1);if(m==IntPtr.Zero)throw new Exception("SCM unavailable");try{IntPtr s=OpenService(m,Program.ServiceName,4);if(s==IntPtr.Zero)throw new Exception("Owner service not installed");try{IntPtr p=Marshal.AllocHGlobal(36);try{int n;if(!QueryServiceStatusEx(s,0,p,36,out n)||Marshal.ReadInt32(p,4)!=4)throw new Exception("Owner service not running");return (uint)Marshal.ReadInt32(p,28);}finally{Marshal.FreeHGlobal(p);}}finally{CloseServiceHandle(s);}}finally{CloseServiceHandle(m);}}
+ internal static void VerifyServer(NamedPipeClientStream pipe) {uint pid;if(!GetNamedPipeServerProcessId(pipe.SafePipeHandle.DangerousGetHandle(),out pid)||pid!=ServicePid())throw new Exception("Pipe is not installed owner service");
+   using(RegistryKey k=Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\"+Program.ServiceName)){if(k==null || !string.Equals(Convert.ToString(k.GetValue("ObjectName")),"LocalSystem",StringComparison.OrdinalIgnoreCase))throw new Exception("Service principal mismatch");string path=Convert.ToString(k.GetValue("ImagePath"));string expected=Path.Combine(Program.Home,"bin","MellowOwnerService.exe");if(!string.Equals(path,expected,StringComparison.OrdinalIgnoreCase) && !string.Equals(path,"\""+expected+"\"",StringComparison.OrdinalIgnoreCase))throw new Exception("Service image mismatch");}
+   // Fail closed: no fallback to a claimed SID from JSON or a client-provided secret.
+   using(WindowsIdentity id=Identity(pid)){if(id.User.Value!="S-1-5-18")throw new Exception("Service token is not LocalSystem");}
+ }
+}
+sealed class BrokerService:ServiceBase {
+ volatile bool running;Thread reader,owner;static readonly object Gate=new object();
+ public BrokerService(){ServiceName=Program.ServiceName;CanStop=true;AutoLog=false;}
+ protected override void OnStart(string[] args){if(WindowsIdentity.GetCurrent().User.Value!="S-1-5-18")throw new Exception("LocalSystem service required");Program.Load();Native.AllowOwnerIdentityQuery(Program.OwnerSid);running=true;reader=new Thread(()=>Listen(false));owner=new Thread(()=>Listen(true));reader.IsBackground=owner.IsBackground=true;reader.Start();owner.Start();}
+ protected override void OnStop(){running=false;}
+ void Listen(bool control){while(running){try{var acl=new PipeSecurity();acl.SetAccessRuleProtection(true,false);acl.AddAccessRule(new PipeAccessRule(new SecurityIdentifier("S-1-5-18"),PipeAccessRights.FullControl,AccessControlType.Allow));acl.AddAccessRule(new PipeAccessRule(new SecurityIdentifier(control?"S-1-5-32-544":Program.OwnerSid),PipeAccessRights.ReadWrite,AccessControlType.Allow));
+ using(var p=new NamedPipeServerStream(control?Program.ControlPipe:Program.DataPipe,PipeDirection.InOut,1,PipeTransmissionMode.Byte,PipeOptions.None,8192,8192,acl)){
+ p.WaitForConnection();uint client;if(!Native.GetNamedPipeClientProcessId(p.SafePipeHandle.DangerousGetHandle(),out client))throw new Exception("No client identity");
+ string sid=null;int integrity=0;bool admin=false;p.RunAsClient(()=>{using(var id=WindowsIdentity.GetCurrent(true)){sid=id.User.Value;integrity=Native.Integrity(id.Token);admin=new WindowsPrincipal(id).IsInRole(WindowsBuiltInRole.Administrator);}});
+ using(var r=new StreamReader(p,Encoding.UTF8,false,4096,true))using(var w=new StreamWriter(p,new UTF8Encoding(false),4096,true)){w.AutoFlush=true;object result;try{
+ if(sid!=Program.OwnerSid)throw new Exception("Owner SID mismatch");
+ if(control && (!admin||integrity<12288))throw new Exception("Elevated owner required");
+ if(!control && integrity>=12288)throw new Exception("Executor must remain unelevated");
+ string line=Program.ReadBounded(r);var q=Program.Parse(line);lock(Gate){result=control?Program.Control(q):Program.Data(q);}
+ }catch(Exception ex){result=new Dictionary<string,object>{{"ok",false},{"error",ex.Message}};}w.WriteLine(Program.Json.Serialize(result));}
+ }}catch(Exception ex){try{Program.Audit("listener_error",new Dictionary<string,object>{{"detail",ex.Message}});}catch{}Thread.Sleep(250);}}}
+}
+static class Program {
+ internal const string ServiceName="MellowOwnerBroker",DataPipe="MellowOwnerBroker-v1",ControlPipe="MellowOwnerControl-v1";
+ internal static readonly string Home=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),"MellowOwnerBroker");
+ internal static readonly JavaScriptSerializer Json=new JavaScriptSerializer{MaxJsonLength=65536};
+ internal static string OwnerSid;static Dictionary<string,object> Policy;static Dictionary<string,Dictionary<string,object>> Pending=new Dictionary<string,Dictionary<string,object>>();
+ static long Epoch(){return DateTimeOffset.UtcNow.ToUnixTimeSeconds();}
+ internal static Dictionary<string,object> Parse(string s){return Json.Deserialize<Dictionary<string,object>>(s);}
+ internal static string Str(Dictionary<string,object>d,string k,string def=""){return d.ContainsKey(k)?Convert.ToString(d[k]):def;}
+ static long Num(Dictionary<string,object>d,string k,long def=0){return d.ContainsKey(k)?Convert.ToInt64(d[k]):def;}
+ internal static string ReadBounded(StreamReader r){var b=new StringBuilder();while(true){int c=r.Read();if(c<0||c==10)break;if(b.Length>=60000)throw new Exception("Request too large");if(c!=13)b.Append((char)c);}return b.ToString();}
+ internal static void Load(){var cfg=Parse(File.ReadAllText(Path.Combine(Home,"config.json")));OwnerSid=Str(cfg,"owner_sid");if(!OwnerSid.StartsWith("S-1-5-21-"))throw new Exception("Configured interactive owner required");Policy=Parse(File.ReadAllText(Path.Combine(Home,"state","policy.json")));}
+ static Dictionary<string,object> Overrides(){return (Dictionary<string,object>)Policy["overrides"];}
+ static string Effective(string chat){Dictionary<string,object> o;object raw;if(Overrides().TryGetValue(chat,out raw)){o=(Dictionary<string,object>)raw;if(Num(o,"expires_at")>Epoch())return Str(o,"tier");}return Str(Policy,"default","safe");}
+ internal static void Audit(string kind,Dictionary<string,object> info){var e=new Dictionary<string,object>{{"at",DateTime.UtcNow.ToString("o")},{"kind",kind},{"data",info}};File.AppendAllText(Path.Combine(Home,"state","audit.jsonl"),Json.Serialize(e)+"\n",new UTF8Encoding(false));}
+ static void Save(){string p=Path.Combine(Home,"state","policy.json"),tmp=p+".tmp";File.WriteAllText(tmp,Json.Serialize(Policy),new UTF8Encoding(false));File.Replace(tmp,p,null);}
+ static Dictionary<string,object> Snapshot(string chat){return new Dictionary<string,object>{{"ok",true},{"protocol",1},{"service",ServiceName},{"owner_sid",OwnerSid},{"install_identity",Policy["install_identity"]},{"policy_revision",Policy["revision"]},{"default",Policy["default"]},{"overrides",Overrides()},{"effective",Effective(chat)},{"chat_id",chat},{"supported_elevated_operations",new[]{"identity","service_query"}},{"owner_write_via_mcp",false}};}
+ static object Canon(object o){var d=o as Dictionary<string,object>;if(d!=null){var s=new SortedDictionary<string,object>(StringComparer.Ordinal);foreach(var kv in d)s[kv.Key]=Canon(kv.Value);return s;}var a=o as object[];return a==null?o:a.Select(Canon).ToArray();}
+ static string Hash(Dictionary<string,object> q){using(var h=SHA256.Create())return BitConverter.ToString(h.ComputeHash(Encoding.UTF8.GetBytes(Json.Serialize(Canon(q))))).Replace("-","").ToLowerInvariant();}
+ static Dictionary<string,object> CheckAction(Dictionary<string,object> q,bool consume){string chat=Str(q,"chat_id"),task=Str(q,"task_id"),action=Str(q,"action_id"),op=Str(q,"operation");
+ if(chat.Length<8||task.Length<8||action.Length<8||op.Length==0)throw new Exception("Bound chat/task/action/operation required");if(Num(q,"policy_revision",-1)!=Num(Policy,"revision"))throw new Exception("Stale policy revision");
+ string tier=Effective(chat);string hash=Hash(q);
+ if(tier=="full"){Audit("full_action_authorized",new Dictionary<string,object>{{"binding",hash},{"chat_id",chat},{"operation",op}});return new Dictionary<string,object>{{"ok",true},{"allowed",true},{"binding",hash},{"policy_revision",Policy["revision"]}};}
+ if(tier=="safe")return new Dictionary<string,object>{{"ok",true},{"allowed",false},{"reason","safe_mode_no_privileged_actions"}};
+ Dictionary<string,object> pending;
+ if(!Pending.TryGetValue(hash,out pending)){pending=new Dictionary<string,object>{{"request",q},{"expires_at",Epoch()+180},{"approved",false},{"consumed",false}};Pending[hash]=pending;Audit("approval_requested",new Dictionary<string,object>{{"binding",hash},{"request",q}});}
+ bool allowed=Convert.ToBoolean(pending["approved"])&&!Convert.ToBoolean(pending["consumed"])&&Num(pending,"expires_at")>Epoch();
+ if(allowed&&consume){pending["consumed"]=true;Audit("approval_consumed",new Dictionary<string,object>{{"binding",hash}});}
+ return new Dictionary<string,object>{{"ok",true},{"allowed",allowed},{"request_id",hash},{"policy_revision",Policy["revision"]},{"reason",allowed?"owner_approved":"owner_approval_required"}};
+ }
+ internal static object Data(Dictionary<string,object> q){string cmd=Str(q,"command");
+ if(cmd=="status")return Snapshot(Str(q,"chat_id"));
+ if(cmd=="authorize")return CheckAction(q,true);
+ if(cmd!="execute")throw new Exception("Command not exposed to executor");
+ string op=Str(q,"operation");if(op!="identity"&&op!="service_query")throw new Exception("Unsupported elevated operation; arbitrary shell forbidden");
+ var d=CheckAction(q,true);if(!Convert.ToBoolean(d["allowed"]))return d;
+ if(op=="identity")d["result"]=new Dictionary<string,object>{{"sid",WindowsIdentity.GetCurrent().User.Value},{"elevated",true}};
+ else{string name=Str(q,"service_name");if(name.Length<1||name.Length>80||name.Any(c=>!char.IsLetterOrDigit(c)&&c!='_'&&c!='-'&&c!='.'))throw new Exception("Invalid service name");using(var sc=new ServiceController(name)){d["result"]=new Dictionary<string,object>{{"service_name",name},{"status",sc.Status.ToString()}};}}
+ Audit("elevated_action_completed",new Dictionary<string,object>{{"operation",op},{"task_id",Str(q,"task_id")},{"action_id",Str(q,"action_id")}});return d;
+ }
+ internal static object Control(Dictionary<string,object>q){string cmd=Str(q,"command");if(cmd=="status")return Snapshot(Str(q,"chat_id"));
+ if(cmd=="pending")return new Dictionary<string,object>{{"ok",true},{"requests",Pending.Where(x=>Num(x.Value,"expires_at")>Epoch()&&!Convert.ToBoolean(x.Value["consumed"])).ToDictionary(x=>x.Key,x=>(object)x.Value)}};
+ if(cmd=="approve"){string id=Str(q,"request_id");Dictionary<string,object> p;if(!Pending.TryGetValue(id,out p)||Num(p,"expires_at")<=Epoch()||Convert.ToBoolean(p["consumed"]))throw new Exception("Approval expired or unavailable");var request=(Dictionary<string,object>)p["request"];if(Num(request,"policy_revision")!=Num(Policy,"revision"))throw new Exception("Policy changed");p["approved"]=true;Audit("owner_approved",new Dictionary<string,object>{{"binding",id}});return new Dictionary<string,object>{{"ok",true},{"request_id",id}};}
+ if(cmd!="set_policy")throw new Exception("Unknown owner operation");
+ if(Num(q,"expected_revision",-1)!=Num(Policy,"revision"))throw new Exception("Stale policy revision");
+ string scope=Str(q,"scope"),tier=Str(q,"tier"),chat=Str(q,"chat_id");if(tier!="safe"&&tier!="ask"&&tier!="full"&&tier!="inherit")throw new Exception("Invalid tier");
+ if(scope=="global"){if(tier=="inherit")throw new Exception("Global cannot inherit");Policy["default"]=tier;}
+ else if(scope=="chat"){if(chat.Length<8||chat.Length>128)throw new Exception("Invalid chat ID");if(tier=="inherit")Overrides().Remove(chat);else{long ttl=Num(q,"ttl_seconds",3600);if(ttl<60||ttl>253402300799L-Epoch())throw new Exception("Chat expiry must be at least 1 minute and no later than year 9999.");Overrides()[chat]=new Dictionary<string,object>{{"tier",tier},{"revision",Num(Policy,"revision")+1},{"expires_at",Epoch()+ttl}};}}
+ else throw new Exception("Invalid scope");Policy["revision"]=Num(Policy,"revision")+1;Pending.Clear();Save();Audit("owner_policy_changed",q);return Snapshot(chat);
+ }
+ internal static Dictionary<string,object> Call(Dictionary<string,object>q,bool control){using(var p=new NamedPipeClientStream(".",control?ControlPipe:DataPipe,PipeDirection.InOut,PipeOptions.None,TokenImpersonationLevel.Impersonation)){p.Connect(5000);Native.VerifyServer(p);using(var w=new StreamWriter(p,new UTF8Encoding(false),4096,true))using(var r=new StreamReader(p,Encoding.UTF8,false,4096,true)){w.AutoFlush=true;w.WriteLine(Json.Serialize(q));var response=Parse(ReadBounded(r));response["server_identity_verified"]=true;return response;}}}
+ static void OwnerUi(string[] args){using(var id=WindowsIdentity.GetCurrent()){if(Native.Integrity(id.Token)<12288||!new WindowsPrincipal(id).IsInRole(WindowsBuiltInRole.Administrator))throw new Exception("Owner helper requires Windows UAC elevation");}
+ Application.EnableVisualStyles();var form=new Form{Text="Mellow Owner Permissions — administrator",Width=640,Height=660,Font=new System.Drawing.Font("Segoe UI",10),StartPosition=FormStartPosition.CenterScreen};var label=new Label{Left=20,Top=15,Width=560,Height=55,Text="Owner-only permission control. Changes affect execution immediately.\nFull permits supported administrative actions; it does not disable Windows UAC."};
+ var scope=new ComboBox{Left=20,Top=80,Width=140,DropDownStyle=ComboBoxStyle.DropDownList};scope.Items.AddRange(new object[]{"global","chat"});scope.SelectedIndex=0;
+ var chat=new TextBox{Left=180,Top=80,Width=380};if(args.Length>=2&&args[0]=="--chat"){chat.Text=args[1];scope.SelectedIndex=1;}
+ var tier=new ComboBox{Left=20,Top=120,Width=180,DropDownStyle=ComboBoxStyle.DropDownList};tier.Items.AddRange(new object[]{"safe","ask","full","inherit"});tier.SelectedIndex=0;
+ var apply=new Button{Left=220,Top=118,Width=140,Text="Apply owner choice"};var state=new TextBox{Left=20,Top=245,Width=560,Height=110,Multiline=true,ReadOnly=true,ScrollBars=ScrollBars.Vertical};
+ var pending=new ComboBox{Left=20,Top=370,Width=540,DropDownStyle=ComboBoxStyle.DropDownList};var refresh=new Button{Left=20,Top=410,Width=160,Text="Load pending actions"};var approve=new Button{Left=200,Top=410,Width=160,Text="Approve exact action"};var detail=new TextBox{Left=20,Top=455,Width=540,Height=110,Multiline=true,ReadOnly=true,ScrollBars=ScrollBars.Vertical};
+ Action loadPolicy=()=>{try{apply.Enabled=false;tier.Items.Clear();bool perChat=scope.Text=="chat";chat.Enabled=perChat;tier.Items.AddRange(perChat?new object[]{"inherit","safe","ask","full"}:new object[]{"safe","ask","full"});var current=Call(new Dictionary<string,object>{{"command","status"},{"chat_id",chat.Text}},true);if(!Convert.ToBoolean(current["ok"]))throw new Exception(Str(current,"error"));string choice=Str(current,"default","safe");if(perChat){choice="inherit";object entry;var overrides=(Dictionary<string,object>)current["overrides"];if(overrides.TryGetValue(chat.Text,out entry)){var item=(Dictionary<string,object>)entry;if(Num(item,"expires_at")>Epoch())choice=Str(item,"tier","inherit");}}tier.SelectedItem=choice;if(tier.SelectedIndex<0)throw new Exception("Unrecognized current permission");state.Text=Json.Serialize(current);object active;if(perChat&&((Dictionary<string,object>)current["overrides"]).TryGetValue(chat.Text,out active)){long until=Num((Dictionary<string,object>)active,"expires_at");state.Text+="\r\nCurrent chat expiry: "+DateTimeOffset.FromUnixTimeSeconds(until).ToLocalTime().ToString("yyyy-MM-dd HH:mm zzz");}apply.Enabled=true;}catch(Exception ex){state.Text=ex.Message;}};
+ scope.SelectedIndexChanged+=(s,e)=>loadPolicy();chat.Leave+=(s,e)=>loadPolicy();form.Shown+=(s,e)=>loadPolicy();
+ var duration=new NumericUpDown{Left=20,Top=165,Width=110,Minimum=1,Maximum=253402300799m,Value=60,DecimalPlaces=0};
+ var units=new ComboBox{Left=145,Top=165,Width=125,DropDownStyle=ComboBoxStyle.DropDownList};units.Items.AddRange(new object[]{"minutes","hours","days"});units.SelectedIndex=0;
+ var expiry=new Label{Left=20,Top=200,Width=560,Height=40,Text="Duration applies only to a chat override."};
+ Func<long> ttlValue=()=>{long factor=units.Text=="days"?86400:units.Text=="hours"?3600:60;long seconds=checked((long)duration.Value*factor);if(seconds<60||seconds>253402300799L-Epoch())throw new Exception("Choose at least 1 minute; expiry must fit the supported date range through year 9999.");return seconds;};
+ Action showExpiry=()=>{bool enabled=scope.Text=="chat"&&tier.Text!="inherit";duration.Enabled=enabled;units.Enabled=enabled;try{expiry.Text=enabled?"New override expires: "+DateTimeOffset.Now.AddSeconds(ttlValue()).ToString("yyyy-MM-dd HH:mm zzz"):"Global policy does not expire. Inherit removes the chat override.";}catch(Exception ex){expiry.Text=ex.Message;}};
+ scope.SelectedIndexChanged+=(s,e)=>showExpiry();tier.SelectedIndexChanged+=(s,e)=>showExpiry();duration.ValueChanged+=(s,e)=>showExpiry();units.SelectedIndexChanged+=(s,e)=>showExpiry();form.Shown+=(s,e)=>showExpiry();
+ Dictionary<string,object> requests=new Dictionary<string,object>();
+ apply.Click+=(s,e)=>{try{var status=Call(new Dictionary<string,object>{{"command","status"},{"chat_id",chat.Text}},true);if(!Convert.ToBoolean(status["ok"]))throw new Exception(Str(status,"error"));long ttl=scope.Text=="chat"&&tier.Text!="inherit"?ttlValue():3600;string summary="Set "+scope.Text+" "+(scope.Text=="chat"?chat.Text:"default")+" to "+tier.Text+"?"+(scope.Text=="chat"&&tier.Text!="inherit"?" Expires "+DateTimeOffset.Now.AddSeconds(ttl).ToString("yyyy-MM-dd HH:mm zzz"):" No timed override will be created.");if(MessageBox.Show(form,summary,"Confirm owner policy",MessageBoxButtons.YesNo,MessageBoxIcon.Warning)!=DialogResult.Yes)return;var result=Call(new Dictionary<string,object>{{"command","set_policy"},{"scope",scope.Text},{"chat_id",chat.Text},{"tier",tier.Text},{"ttl_seconds",ttl},{"expected_revision",status["policy_revision"]}},true);state.Text=Json.Serialize(result);}catch(Exception ex){state.Text=ex.Message;}};
+ refresh.Click+=(s,e)=>{try{var result=Call(new Dictionary<string,object>{{"command","pending"}},true);requests=(Dictionary<string,object>)result["requests"];pending.Items.Clear();foreach(var key in requests.Keys)pending.Items.Add(key);}catch(Exception ex){detail.Text=ex.Message;}};
+ pending.SelectedIndexChanged+=(s,e)=>{if(pending.SelectedItem!=null)detail.Text=Json.Serialize(requests[pending.Text]);};
+ approve.Click+=(s,e)=>{try{if(pending.SelectedItem==null)return;if(MessageBox.Show(form,detail.Text,"Approve this exact action once?",MessageBoxButtons.YesNo,MessageBoxIcon.Warning)!=DialogResult.Yes)return;detail.Text=Json.Serialize(Call(new Dictionary<string,object>{{"command","approve"},{"request_id",pending.Text}},true));}catch(Exception ex){detail.Text=ex.Message;}};
+ form.Controls.AddRange(new Control[]{label,scope,chat,tier,apply,state,pending,refresh,approve,detail,duration,units,expiry});Application.Run(form);
+ }
+ [STAThread]static int Main(string[] args){try{string exe=Path.GetFileNameWithoutExtension(Application.ExecutablePath);if(exe=="MellowOwnerService"){ServiceBase.Run(new BrokerService());return 0;}if(exe=="MellowOwnerControl"){OwnerUi(args);return 0;}
+ Dictionary<string,object> q;if(args.Length>0&&args[0]=="status"){q=new Dictionary<string,object>{{"command","status"},{"chat_id",args.Length>2&&args[1]=="--chat"?args[2]:""}};}else if(args.Length==1&&args[0]=="request"){q=Parse(Console.ReadLine());}else throw new Exception("Usage: MellowOwnerClient status [--chat CHAT_ID] | request (JSON stdin)");
+ var result=Call(q,false);Console.WriteLine(Json.Serialize(result));return Convert.ToBoolean(result["ok"])?0:2;
+ }catch(Exception ex){Console.WriteLine(Json.Serialize(new Dictionary<string,object>{{"ok",false},{"server_identity_verified",false},{"error",ex.Message}}));return 2;}}
+}
+}
