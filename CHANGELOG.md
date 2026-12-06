@@ -1171,3 +1171,7 @@ S1-S3 merged. Independent approved MCP evidence retrieval and advisory return, o
 ## 0.32.0rc6 (source candidate)
 
 Explicit local owner feedback-only browser binding for an existing MCP chat. No change of transport, send consent, or continuation gate. 11 focused tests passed; live browser binding not yet observed.
+
+## 0.32.0rc7
+
+- Fix supervisor UI initialization after shell nests the schedules control. The supervisor button is directly below New chat. No permission or delivery changes.

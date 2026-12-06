@@ -1404,3 +1404,8 @@ Source 0c32efd62f61b066c41a0b7999d3b5a32a45ff39; task 2525eadf26034dbf843d816690
 - Guard update e64bff2f8f614e39a6149130208ba720 ACTIVE_VERIFIED. Activation transport returned INVALID_ARGUMENT during restart; reconciled same journal STARTING then ACTIVE_VERIFIED without replay.
 - Installed 0.32.0rc6 and six exact file hashes matched. No dependency changes.
 - New owner UI feedback-bind route and button are installed. Actual browser observation and remote delivery NOT_RUN. Explicit local owner connection is required; no change to continuation gates or user consent.
+
+## 2026-12-06 RC7 supervisor UI trigger
+
+- Installed RC6 served index, shell.js and supervision.js byte-identically; shell nests schedules and old insertBefore used the wrong parent.
+- Isolated Edge DOM fixture ran the complete supervisor script and verified one visible trigger after new-chat, dialog, handler and no JS errors. Live desktop UI and connection still require acceptance.

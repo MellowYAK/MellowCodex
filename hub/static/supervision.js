@@ -1,7 +1,12 @@
 /* Durable objective supervisor; UI and MCP share the same Hub state. */
 (()=>{
   const trigger=el('button','פיקוח ביצוע');trigger.type='button';trigger.id='execution-supervision-open';
-  document.querySelector('#sidebar').insertBefore(trigger,document.querySelector('#schedules'));
+  // shell.js moves schedules into a nested details menu before this script.
+  // Anchor to the stable visible new-chat button, not the moved descendant.
+  const sidebar=document.getElementById('sidebar'),newChat=document.getElementById('new-chat');
+  if(newChat&&newChat.parentElement===sidebar)newChat.after(trigger);
+  else if(sidebar)sidebar.prepend(trigger);
+  else throw Error('Supervisor sidebar unavailable');
   const dialog=el('dialog');dialog.dir='rtl';dialog.id='execution-supervision-dialog';
   const body=el('section');const title=el('h2','פיקוח על ביצוע משימת־על');
   const close=el('button','סגור');close.onclick=()=>dialog.close();
