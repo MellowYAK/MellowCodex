@@ -1,6 +1,6 @@
 # MellowCodex — Supervisor V2: לוח עבודה מרכזי לכל הצ'אטים
 
-**גרסת לוח: 16 | תאריך פתיחה: 2026-12-06 | מטרה: השלמה בפועל של מפקח ChatGPT עצמאי.**
+**גרסת לוח: 17 | תאריך פתיחה: 2026-12-06 | מטרה: השלמה בפועל של מפקח ChatGPT עצמאי.**
 
 ## 1. נקודת האמת והיקף העבודה
 
@@ -190,3 +190,9 @@ S4 / אינטגרטור: hub/app.py, hub/mcp_gateway.py, גרסאות, README, C
 - Source 9f41572e86cbc233202e3712e6e3ca4f4bf6f944 published and remote verified. Read-only MCP connector identity derived from revalidated SDK OAuth context; stable over refresh, distinct grants, revoked context denied; no raw credentials or dispatch authority.
 - 14/14 isolated tests passed in 4.55s, task bcd4980c12084e5488ba8e67731c6d48 revision 5. Existing acceptance tests unchanged. No live owner approval or service changes.
 - Stage 4.3 remains IN_PROGRESS. Fingerprint alone is not authority. Protected broker integration requires independent owner verification and trusted delivery authorization, not a caller-provided identifier. Existing client hash check remains unchanged. RC16 installed. Stage 4.4–4.6 and 5 not accepted.
+
+### Stage 4.3 — protected consent comparison source milestone
+
+- Published source 2d18343a974903a27a46dbd89d437afa962f76c5, verified remote. Read-only MCP consent comparison uses revalidated connector context and exact target against protected broker record; no grant details or dispatch authority. Existing protected control pipe, client pin and delivery controls unchanged.
+- Task 4383804005ef4beb8e75348b8cb6d4f9 revision 5, exit 0: 11 native assertions and 10 Python tests passed; synthetic policy and mocked IPC. Temporary fixture removed. No new dependencies.
+- S4 remains IN_PROGRESS. Actual service IPC, independent owner-authenticated consent, trusted authorization, installation, restart and live delivery NOT_RUN. RC16 unchanged. No MellowYak changes.
