@@ -1160,3 +1160,10 @@ S1-S3 merged. Independent approved MCP evidence retrieval and advisory return, o
 - Cancellation/deletion preserves underlying tasks and historical plan/evidence records. Plan edits preserve the original goal, constraints and final acceptance criteria, pause supervision, revoke obsolete review grants and disable automatic feedback until explicitly reconfigured.
 - The existing scheduler evaluates all active independent supervisors before considering browser delivery.
 - Focused two-chat real-SQLite acceptance passed. Installation, live GUI and independent remote review delivery are not yet verified for RC4.
+
+## 0.32.0rc5 (source candidate)
+
+- Shared browser feedback is reserved only by an actual pending delivery, not by enabling a supervisor. Multiple chats may independently opt in with the existing exact conversation binding and consent.
+- With multiple opted-in objectives, only the already selected and bound browser chat is eligible. The controller does not switch between competing tabs automatically.
+- Pending or uncertain delivery still fences the shared browser; all existing continuation, consent and receipt checks remain.
+- Targeted suite: 44 passed in 25.37s. No live remote delivery acceptance yet.

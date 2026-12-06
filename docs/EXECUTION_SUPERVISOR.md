@@ -108,3 +108,7 @@ Use execution_supervisor_list (include_deleted optional), execution_supervisor_s
 For user-authorized step edits use execution_supervisor_edit_plan with the full revised plan, same task/goal/constraints/final criteria, version incremented by one, matching step versions and valid dependencies. Editing pauses monitoring and disables automatic feedback, and invalidates old review authorization. Resume recomputes progress from recorded evidence.
 
 Hub endpoints: GET /api/execution-supervisors; POST /api/chats/{chat_id}/supervision/lifecycle; POST /api/chats/{chat_id}/supervision/plan-edit. The existing supervision dialog exposes these controls. The source candidate is not yet installed; refresh the connector after successful activation to discover the new tools.
+
+### 0.32.0rc5 — feedback lane reservation
+
+Supersedes RC4's configuration-time exclusive feedback lane. Multiple supervisors can independently configure automatic feedback; an actual pending reservation is globally exclusive. A missing receipt continues to fence the lane. When multiple supervisors opt in, the user must select and bind the desired browser conversation; the scheduler does not automatically switch between competing objectives. Existing authorization, exact URL, voluntarily requested continuation and delivery checks remain unchanged. Saving a URL does not establish a connection or authorize sending. No completion or live delivery is inferred from source acceptance.
