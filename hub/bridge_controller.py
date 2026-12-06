@@ -655,7 +655,17 @@ class BridgeController:
                     self._supervisor_error=type(exc).__name__+': '+str(exc)[:300]
         # Browser sends are still serialized by the original engine lock,
         # exact binding, reservation, consent and receipt checks below.
-        for chat_id in monitored:
+        opted_in=[chat_id for chat_id in monitored
+                  if self.supervisor.read(chat_id).get("automatic_feedback")]
+        if not opted_in or self.supervisor.feedback_delivery_pending():return
+        # With multiple opted-in objectives, only the explicitly selected,
+        # already-bound browser conversation is eligible. Never switch the
+        # user's tab automatically between competing objectives.
+        if len(opted_in)>1:
+            opted_in=[chat_id for chat_id in opted_in
+                      if self.state.get("chat_id")==chat_id
+                      and getattr(self.bridge,"bound_url",None)==self.transcript.remote(chat_id)]
+        for chat_id in opted_in:
             state=self.supervisor.read(chat_id)
             if not state.get('enabled') or not state.get('automatic_feedback'):continue
             if state.get('reason') in ('task_requires_attention','unreconciled_action','active_execution'):continue
@@ -667,6 +677,7 @@ class BridgeController:
             try:
                 async with self.engine.lock:
                     if self.state.get('enabled') or self.state.get('pending_outbound_text'):continue
+                    if self.supervisor.feedback_delivery_pending():continue
                     if any(not job.done() for job in self.engine.jobs.values()):continue
                     latest=self.supervisor.read(chat_id)
                     if not latest.get('enabled') or not latest.get('automatic_feedback') or latest.get('feedback_url')!=url:continue
