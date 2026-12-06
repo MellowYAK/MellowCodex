@@ -1441,3 +1441,7 @@ Source 0c32efd62f61b066c41a0b7999d3b5a32a45ff39; task 2525eadf26034dbf843d816690
 ## 2026-12-06 RC15 bootstrap invariant
 
 - RC14 live attempt reached ready, then reported bootstrap submission_uncertain, outbound preparing, and waiting_task without task_id; no receipt ID. 61 focused isolated tests passed in 19.89s after invariant fix. No live submission was replayed. Full live feedback acceptance remains blocked by uncertain delivery.
+
+## 2026-12-06 RC16 outbound identity
+
+- Live RC14 legacy attempt had no persisted target; both observed homepages were empty. No global non-delivery conclusion. 71 focused tests passed in 15.54s after correcting two fixture page constructors to include URL. No real message replay or delivery verified.

@@ -152,3 +152,7 @@ The supported PLAY setup refreshes its client transport after a native Qt tab op
 ### RC15 bootstrap recovery boundary
 
 A failed initial PLAY handshake is not task feedback. A missing task ID must not produce waiting_task or an automatic bootstrap draft submission. Invalid legacy task phases stop without clearing evidence. Bootstrap stages are reported separately from native browser readiness. Uncertain delivery still requires reconciliation in the original target; no new authority or automatic retry is granted.
+
+### RC16 exact outbound identity
+
+Persist target ID and desktop instance alongside outbound intent. Before submission, the original page, target, instance and URL must still match. Send stages distinguish viewport, composer fill, button wait, activation and receipt. An old uncertain bootstrap without a recorded target cannot be automatically reconciled by selecting a homepage. This is reliability hardening, not authorization to retry or continue work.
