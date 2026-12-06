@@ -1,6 +1,6 @@
 # MellowCodex — Supervisor V2: לוח עבודה מרכזי לכל הצ'אטים
 
-**גרסת לוח: 14 | תאריך פתיחה: 2026-12-06 | מטרה: השלמה בפועל של מפקח ChatGPT עצמאי.**
+**גרסת לוח: 15 | תאריך פתיחה: 2026-12-06 | מטרה: השלמה בפועל של מפקח ChatGPT עצמאי.**
 
 ## 1. נקודת האמת והיקף העבודה
 
@@ -177,3 +177,10 @@ S4 / אינטגרטור: hub/app.py, hub/mcp_gateway.py, גרסאות, README, C
 - Source 4a25438569fc80ddfbc2dcd30d0093d85b10cba2 published and remote verified, clean worktree. Existing protected owner control pipe now has a separate exact-chat/status-only consent record with expiry, independent revision, revocation and fail-closed validation. Data pipe cannot create, read or revoke the record; no dispatch authority.
 - Native fixture 21/21 assertions passed, task b89042f7431945bb8ea478963011c5a7 revision 5. Three native targets compiled on earlier same-step source (d2799b5a6a7e4d188a2b14b4b44544e4); final code compiled in fixture. Temporary build outputs removed. Publication task 744e69195e2544faad821c17d1e4a519.
 - Stage 4.1 source milestone only, IN_PROGRESS. Owner-facing remote enrollment/approval, trusted connector fingerprint binding, native installer/update, actual restart persistence and live delivery remain NOT_RUN. RC16 unchanged. Next: design and implement supported owner-authenticated approval workflow without weakening existing control pipe or claiming connector authentication as owner identity.
+
+### Stage 4.2 — independent owner workflow source milestone
+
+- Source a231005cbaff0e86eb665475bbd6f6cc48d87767 published and remote verified, clean worktree. Existing UAC-protected native OwnerControl now has a dedicated grant/revoke dialog, explicit owner confirmation and exact receipt checks. No Qt dependency or new network listener. Executor permission unchanged.
+- Native fixture 17/17 passed and final OwnerControl compiled, task 2057e77f5d7d4d85aed999d82a5e8cbc revision 5. Temporary outputs removed. Publication task ac3c8ffb5c274cd489e3503cdf4eb974.
+- Existing Windows Remote Desktop enabled and TermService running, read-only preflight a33c42708442475e9edd009fc50d8333. External reachability and actual owner session/UI NOT_RUN; no remote access setting changed. Use trusted pre-existing owner access, not public RDP exposure.
+- Stage 4 remains IN_PROGRESS. Next: trusted connector identity presentation and scoped identity verification in MCP, supported authorization integration and existing delivery safeguards. No real owner consent, protected broker upgrade, restart or live delivery performed. RC16 remains installed.
