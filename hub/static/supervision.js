@@ -50,6 +50,7 @@
           const current=await api(path(id));
           exchange=await api(path(id)+'/external-preview',{expected_revision:current.state.revision});
           preview.value=exchange.prompt;reply.value='';confirmReview.input.checked=false;dirty=true;
+          preview.setAttribute('aria-label',exchange.disclosure_notice||'בדוק את מלוא תוכן החבילה לפני שיתוף');
         }));
         const copy=button('העתק חבילת ביקורת',()=>safe(async()=>{
           if(!exchange)throw Error('הכן חבילת ביקורת תחילה');

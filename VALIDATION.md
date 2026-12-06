@@ -1358,3 +1358,6 @@ Focused binding and supervisor tests: 57 passed in 26.53s. The added isolated SQ
 ## 2026-12-06 - V2 existing browser conversation locator
 
 116 focused tests passed in 38.58s (test_mcp_feedback_binding.py, test_chatgpt_bridge.py, test_supervisor_service.py, test_supervisor_service_release.py). Includes exact selected-tab URL revalidation and saved ordinary/Project URL restoration. The first source edit stopped on a PowerShell literal-matcher error after four scoped files were changed; the same task was corrected and the full targeted regression passed. No live browser tab or remote chat was accessed.
+
+## 2026-12-06 - V2 observed reply context
+117 focused tests passed in 38.63s across the existing four supervisor, binding and browser test files. Added isolated SQLite coverage for actual mirrored later reply excerpt, stable local activity evidence, no authority and stale review rejection after a new user turn. No actual external review or browser delivery was performed.

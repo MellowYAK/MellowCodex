@@ -76,8 +76,17 @@ def _snapshot(service, chat_id, revision):
     if report.completed:
         raise Conflict("All registered criteria are verified")
     context = service.review_context(state, plan, tasks, report, evidence)
-    context.pop("local_activity", None)
-    packet = prepare_review_context(context, digest)
+    # Share only the current, actually mirrored reply as a bounded excerpt
+    # in the human-inspected preview. No remote idle or send authority follows.
+    mirrored=service.mirrored_reply_review(state)
+    if mirrored:
+        context["reply_review"]=mirrored
+    activity=context.get("local_activity")
+    if isinstance(activity,dict):
+        # Stable evidence, not the clock-dependent idle-threshold bit.
+        context["local_activity"]={k:activity[k] for k in
+            ("source","last_observed_at","remote_generation") if k in activity}
+    packet = prepare_review_context(context, digest, include_reply_excerpt=True)
     return state, packet, digest
 
 
@@ -101,7 +110,7 @@ def prepare_exchange(service, chat_id, revision):
             "context_digest":packet["context_digest"],"prompt":prompt,
             "provider":"chatgpt","transport":"manual_review_exchange",
             "remote_sent":False,"advisory_only":True,
-            "disclosure_notice":"Inspect the preview before sharing it with a separate ChatGPT conversation."}
+            "disclosure_notice":"Inspect the entire preview, including any bounded latest reply excerpt, before sharing it with a separate ChatGPT conversation or API."}
 
 
 def import_exchange(service, chat_id, revision, reply_text, user_confirmed):

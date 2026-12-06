@@ -37,6 +37,8 @@ The installed Hub package interpreter reported version 0.28.0. This Git publicat
 
 ## Unreleased — owned service lifecycle repair — 2026-11-26
 
+- Supervisor V2 development: include actual latest mirrored reply excerpt and stable local activity evidence in the human-inspected ChatGPT preview; explicitly disclose the excerpt and reject stale review results. No inference of remote chat idle or automatic send authority.
+
 - Supervisor V2 development: explicit selection of an existing browser conversation saves its verified locator without copying a URL. Recheck the tab before saving; restore exact ordinary or Project conversations. Does not send, authorize or connect a second reviewer.
 
 - Supervisor V2 development: optional direct OpenAI Responses API review of one explicitly approved current preview. Tool-free, strict structured output, local environment credential, duplicate attempt protection, no automatic retries or execution authority. UI and MCP share the endpoint.
