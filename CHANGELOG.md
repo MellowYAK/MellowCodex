@@ -1,3 +1,9 @@
+## 0.32.0rc1 - 2026-12-06 (V2 development preview)
+
+- Select local or independent ChatGPT advisory review; inspect and import review evidence manually or use an explicitly approved OpenAI API request with a separately configured key. No local model required for external review.
+- Improved Project conversation link parsing, explicit existing-tab selection, later mirrored reply recognition, local inactivity and failure observations.
+- This is a preview candidate, not final V2 acceptance. Automatic second-ChatGPT-chat transport and live feedback delivery have not been verified. Claude and DeepSeek are deferred. No dependency change.
+
 ## 0.31.0 - 2026-12-05 (source release; infrastructure previously activated)
 
 - Consolidated the released feedback supervisor and subsequent deployment infrastructure under synchronized 0.31.0 source metadata. No new dependency or behavior change in this publication. Runtime metadata activation remains separate; live environment migration and rollback acceptance are still open.

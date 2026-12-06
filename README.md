@@ -1,3 +1,7 @@
+## 0.32.0rc1 - Supervisor V2 development preview
+
+This feature-branch preview consolidates the tested local and ChatGPT advisory review changes without claiming the final 0.32.0 release. Manual separate-chat review and optional user-approved OpenAI API review are distinct from an automated connection to a second ChatGPT conversation. See docs/EXECUTION_SUPERVISOR.md for limitations. Preview source publication is not runtime activation.
+
 ## 0.31.0 - Execution Supervisor and self-deployment infrastructure - 2026-12-05
 
 This source release consolidates the installed 0.30.0 Execution Supervisor and the subsequently activated self-deployment infrastructure. The version metadata is 0.31.0; running processes still report the previously loaded version until the normal deployment/restart. Source publication is not runtime activation.
