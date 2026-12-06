@@ -926,3 +926,5 @@ The feature/supervisor-v2 branch includes a shared local/ChatGPT advisory provid
 An optional, explicitly approved OpenAI API advisory request is also implemented on the V2 development branch. It requires a separately configured API credential and may incur charges; it is not a ChatGPT subscription connection. The manual separate-chat exchange remains available without this API credential. Both are advisory-only and neither is a verified automatic second-chat connection.
 
 The V2 development branch also offers an existing-browser-tab selection for a saved ChatGPT conversation link, including Project routes. It avoids manual URL copying without inferring which opaque MCP session belongs to a browser tab. This feature remains unreleased pending deployment and live acceptance.
+
+Deployment update: 0.32.0rc1 was activated through the official candidate update path, with 176 passing candidate tests and all 14 changed installed-file hashes verified. The development preview is active; final V2 acceptance and automatic second-chat feedback are still open. See VALIDATION.md.
