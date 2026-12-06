@@ -1,6 +1,6 @@
 # MellowCodex — Supervisor V2: לוח עבודה מרכזי לכל הצ'אטים
 
-**גרסת לוח: 2 | תאריך פתיחה: 2026-12-06 | מטרה: השלמה בפועל של מפקח ChatGPT עצמאי.**
+**גרסת לוח: 3 | תאריך פתיחה: 2026-12-06 | מטרה: השלמה בפועל של מפקח ChatGPT עצמאי.**
 
 ## 1. נקודת האמת והיקף העבודה
 
@@ -18,7 +18,7 @@
 
 | מזהה | משימה | מצב | בעלים / צ'אט | ענף עבודה / קומיט | תנאי לסיום |
 |---|---|---|---|---|---|
-| S1 | חיבור דו-כיווני למפקח ChatGPT: קבלת ראיות והחזרת ביקורת | CLAIMED | b9037c5b291c4bab961359ef19f2d9f3 | feature/supervisor-v2-s1-b9037c5b / 5cc98a0 | קבלת ביקורת אמיתית ומיוחסת מהצ'אט המפקח במסלול נתמך, שיוך ראיות, תוקף, הרשאה, מניעת כפילות; לא להציג קלט מדומה כחיבור |
+| S1 | חיבור דו-כיווני למפקח ChatGPT: קבלת ראיות והחזרת ביקורת | IMPLEMENTED — awaiting integration | b9037c5b291c4bab961359ef19f2d9f3 | feature/supervisor-v2-s1-b9037c5b / db71668aebd95783ab08e24eb1c9a5d020dab69f | קבלת ביקורת אמיתית ומיוחסת מהצ'אט המפקח במסלול נתמך, שיוך ראיות, תוקף, הרשאה, מניעת כפילות; לא להציג קלט מדומה כחיבור |
 | S2 | שילוב ביקורת ומשוב | OPEN — תשתית קיימת | פנוי | 5cc98a0 | ביקורת עדכנית מוצגת לצ'אט המבצע במסלול מורשה; מצב לא גמור ניכר; מסירה נבדקת; אין הרשאת ביצוע מתוך טקסט ביקורת, אין עקיפת מגבלות |
 | S3 | מחזור פיקוח וממשק | OPEN — תשתית קיימת | פנוי | 5cc98a0 | מצב ספק וחיבור, ראיות, ביקורת אחרונה, סטטוס מסירה, היסטוריה, השהיה/סיום מוצגים באופן אמין; הגדרות משותפות ל־UI ול־MCP |
 | S4 | אינטגרציה, קבלה אחת כוללת, פרסום ופריסה | WAITING — תלוי S1–S3 | פנוי; אינטגרטור אחד בלבד | — | מיזוג שינויים ללא דריסה; בדיקות מקוריות וממוקדות נשמרות; קבלת קצה־לקצה ממשית; גרסה סופית 0.32.0 רק אם התקבלה; Guard ACTIVE_VERIFIED; תיעוד |
@@ -58,6 +58,9 @@ S4 / אינטגרטור: hub/app.py, hub/mcp_gateway.py, גרסאות, README, C
 
 | 2026-12-06T13:11:55.4653750+02:00 | b9037c5b / S1 | CLAIMED; isolated worktree E:\AI\worktrees\supervisor-v2-s1-b9037c5b; scope supervisor_chatgpt.py and new S1 tests; shared routes contract only | 5cc98a02003afa429841525eac87c0d6c38c6716 | Owner assigned; no deployment |
 
+
+| 2026-12-06T13:14:48.3140227+02:00 | b9037c5b / S1 | IMPLEMENTED; source published; handoff to S4 integrator | db71668aebd95783ab08e24eb1c9a5d020dab69f; task 6389a24e1a9b48df8e24023b34446606 | Syntax parsed; no pytest/live acceptance; no deployment |
+
 ## 6. תבנית עדכון חדשה
 
 - Worker/chat ID:
@@ -76,3 +79,16 @@ S4 / אינטגרטור: hub/app.py, hub/mcp_gateway.py, גרסאות, README, C
 ## 7. הודעה לצ'אט חדש
 
 אתה אחד ממפתחי MellowCodex Supervisor V2. אל תבנה מחדש ואל תדרוס עבודה של צ'אט אחר. התחבר ל־MellowCodex דרך MCP, קרא את הקובץ המעודכן מהענף origin/coordination/supervisor-v2, ובחר משימה פנויה בלבד לפי פרוטוקול ההקצאה. קבל בעלות באמצעות commit ו־push רגיל ללוח לפני עריכת קוד. השתמש בענף וב־worktree ייחודיים. בצע את המשימה עד תנאי הסיום שלה, עדכן את הלוח עם ראיות וקומיט מלא, והעבר לאינטגרטור. אל תבצע את S4 לפני שהשלבים הקודמים התקבלו. רק ChatGPT, ללא Claude/DeepSeek כרגע. כיבוי מחשב מבוטל. אין להניח שמפקח או חיבור פועלים בלי ראיה.
+
+### S1 — מסירה לאינטגרטור (b9037c5b, 2026-12-06)
+
+- מצב: IMPLEMENTED / WAITING_INTEGRATION. כתיבת קוד S1 הסתיימה. אין claim ל-S2–S4 ואין לסמן S1 DONE לפני קבלה משולבת.
+- בסיס: 5cc98a02003afa429841525eac87c0d6c38c6716. ענף מקור: feature/supervisor-v2-s1-b9037c5b. Commit: db71668aebd95783ab08e24eb1c9a5d020dab69f. Remote verified.
+- Worktree: E:\AI\worktrees\supervisor-v2-s1-b9037c5b; clean at publication. Coordination worktree: E:\AI\worktrees\supervisor-v2-coord-s1-b9037c5b. Retain until integrated; no new dependencies or installs.
+- Files: hub/agent_runtime_v2/supervisor_chatgpt.py; tests/test_supervisor_v2_s1_return.py. No shared route/UI/service file edited. No live state or shutdown action.
+- Evidence: SelfDevelop task 6389a24e1a9b48df8e24023b34446606, source syntax parsed and git diff check passed. Two supplementary fixture tests authored but NOT RUN, per request to deliver code only. No live provider/remote identity assertion.
+- Contract: RC2 approval and read-only fetch remain compatible. New submit_mcp_handoff(service, chat_id, review_id, context_digest, reply_text) validates current approved grant/evidence, stages one review in external_review_pending.mcp_submission, returns submission_id/revision/review/state awaiting_human_confirmation. Exact duplicate is readback; conflicting duplicate rejected. Input is bounded structured ExternalReviewReply JSON. Expired grant rejects new submission.
+- read_mcp_submission(service, chat_id) returns pending draft for human inspection; stale, paused or changed evidence rejected. confirm_mcp_submission(service, chat_id, revision, submission_id, user_confirmed) accepts exact current submission only after explicit owner confirmation, uses existing _record_review with source approved_mcp_handoff, submission_id, reviewer_identity_verified=false. This is advisory only; does not dispatch a worker message or verify the remote ChatGPT account. Manual import/API cannot replace staged submission; normal current-evidence invalidation remains.
+- S4 shared-route proposal (not implemented here): expose authenticated MCP submission and matching POST Hub route, owner-authorized read and confirm endpoints; use existing authentication, validation and error mapping. MCP submission must not expose confirmation authority or create approval. Human confirmation must stay under existing owner controls. No automatic send or execution. Do not claim remote reviewer identity from caller-supplied chat ID.
+- S2 consumes only confirmed current semantic_review, not mcp_submission. S3 shows returned draft/source, actual awaiting_human_confirmation, inspection/confirmation and stale state; it must not represent review receipt as verified remote connection. S4 merges the commit, adds route wiring, runs the new tests with integration, verifies actual user-initiated remote exchange and final acceptance. Existing acceptance criteria unchanged.
+- Owner b9037c5b completed implementation and handed source to S4; retain attribution and do not duplicate code. Next action: integration by designated S4 owner only.
