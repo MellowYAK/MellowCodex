@@ -116,3 +116,7 @@ Supersedes RC4's configuration-time exclusive feedback lane. Multiple supervisor
 ### Feedback-only browser selection (next source candidate)
 
 The local supervision dialog offers an explicit owner-operated connection to the saved MCP conversation. The bind-only route uses the existing authenticated local UI gate, checks the supervisor revision, exact URL and local mapping, and requires an idle, reconciled browser. It observes the exact ready conversation before returning a timestamped binding receipt. It does not switch transport to PLAY, enable feedback, send a message or change continuation requirements. Existing delivery consent and checks remain independent. This is source implementation; live browser acceptance remains pending.
+
+### RC7 UI entrypoint
+
+The supervision button is directly below New chat, not inside the collapsed tools menu. This fixes initialization after shell reparenting. Existing authenticated owner binding and delivery controls are unchanged.
