@@ -112,6 +112,8 @@ def approve_mcp_handoff(service,chat_id,revision,review_id,context_digest,user_c
         pending.get("context_digest")!=context_digest or
         pending.get("basis")!=digest or packet["context_digest"]!=context_digest):
         raise Conflict("Preview changed; inspect a new preview before sharing")
+    if pending.get("mcp_submission"):
+        raise Conflict("A returned review is awaiting human confirmation")
     grant={"review_id":review_id,"context_digest":context_digest,
            "expires_at":time.time()+600}
     updated=service._save(state,external_review_pending={**pending,"mcp_handoff":grant})
@@ -145,6 +147,114 @@ def fetch_mcp_handoff(service,chat_id,review_id,context_digest):
             "advisory_only":True,"remote_sent":False}
 
 
+def _current_mcp_exchange(service, chat_id, revision, review_id, context_digest):
+    """Validate current evidence and the exact approved invitation."""
+    state, packet, digest = _snapshot(service, chat_id, revision)
+    pending = state.get("external_review_pending") or {}
+    grant = pending.get("mcp_handoff") or {}
+    if (pending.get("review_id") != review_id or
+            pending.get("context_digest") != context_digest or
+            pending.get("basis") != digest or
+            packet["context_digest"] != context_digest or
+            grant.get("review_id") != review_id or
+            grant.get("context_digest") != context_digest):
+        raise Conflict("No current approved review handoff")
+    return state, packet, digest, pending, grant
+
+
+def submit_mcp_handoff(service, chat_id, review_id, context_digest, reply_text):
+    """Stage one returned advisory response through an authenticated MCP route.
+
+    Caller authentication is the route's responsibility. The grant binds the
+    submission to a human-approved evidence packet, not to a proven remote
+    ChatGPT account, model, or conversation. No execution or send authority.
+    """
+    if not isinstance(reply_text, str) or len(reply_text) > 12000:
+        raise ValueError("Expected bounded review JSON")
+    reply = ExternalReviewReply.model_validate_json(reply_text)
+    if reply.review_id != review_id or reply.context_digest != context_digest:
+        raise Conflict("Returned review does not match this invitation")
+    state = service.read(chat_id)
+    state, packet, digest, pending, grant = _current_mcp_exchange(
+        service, chat_id, state["revision"], review_id, context_digest)
+    normalized = reply.model_dump(mode="json")
+    previous = pending.get("mcp_submission")
+    if previous:
+        if previous["reply"] != normalized:
+            raise Conflict("A different review has already been submitted")
+        # An exact duplicate is readback only, never another mutation.
+        return _submission_view(state, previous)
+    if grant.get("expires_at", 0) <= time.time():
+        raise Conflict("Review handoff expired")
+    attempt = state.get("external_api_attempt") or {}
+    if (attempt.get("context_digest") == context_digest and
+            attempt.get("status") in ("started", "received")):
+        raise Conflict("A direct API review is already in progress or received")
+    submission = {
+        "submission_id": uuid.uuid4().hex,
+        "review_id": review_id, "context_digest": context_digest,
+        "reply": normalized, "received_at": time.time(),
+        "source": "approved_mcp_handoff",
+        "reviewer_identity_verified": False,
+    }
+    saved = service._save(state, external_review_pending={
+        **pending, "mcp_submission": submission})
+    return _submission_view(saved, submission)
+
+
+def _submission_view(state, submission):
+    # Return data as an advisory draft, not as authority to act.
+    return {
+        "revision": state["revision"],
+        "submission_id": submission["submission_id"],
+        "review_id": submission["review_id"],
+        "context_digest": submission["context_digest"],
+        "review": sanitize(submission["reply"]["review"]),
+        "received_at": submission["received_at"],
+        "source": submission["source"],
+        "reviewer_identity_verified": False,
+        "state": "awaiting_human_confirmation",
+        "advisory_only": True, "remote_sent": False,
+    }
+
+
+def read_mcp_submission(service, chat_id):
+    """Owner/UI readback for inspection; never confirm or apply a review."""
+    state = service.read(chat_id)
+    pending = state.get("external_review_pending") or {}
+    submission = pending.get("mcp_submission")
+    if not submission:
+        return {"revision": state["revision"], "state": "no_submission"}
+    state, _, _, _, _ = _current_mcp_exchange(
+        service, chat_id, state["revision"],
+        submission["review_id"], submission["context_digest"])
+    return _submission_view(state, submission)
+
+
+def confirm_mcp_submission(service, chat_id, revision, submission_id, user_confirmed):
+    """Record exactly the inspected submission only after explicit confirmation.
+
+    An invitation limits when a reviewer can submit. A previously received
+    submission can be confirmed later, provided the evidence remains current.
+    """
+    if user_confirmed is not True:
+        raise ValueError("Explicit human confirmation of the returned review is required")
+    state = service.read(chat_id)
+    if state["revision"] != revision:
+        raise Conflict("Refresh supervision before confirming review")
+    pending = state.get("external_review_pending") or {}
+    submission = pending.get("mcp_submission")
+    if not submission or submission.get("submission_id") != submission_id:
+        raise Conflict("No matching returned review")
+    state, packet, digest, _, _ = _current_mcp_exchange(
+        service, chat_id, revision,
+        submission["review_id"], submission["context_digest"])
+    reply = ExternalReviewReply.model_validate(submission["reply"])
+    return _record_review(
+        service, state, packet, digest, reply, source="approved_mcp_handoff",
+        submission_id=submission_id, reviewer_identity_verified=False)
+
+
 def prepare_exchange(service, chat_id, revision):
     """Prepare a visible preview; no data is sent to a remote provider."""
     state, packet, digest = _snapshot(service, chat_id, revision)
@@ -175,10 +285,14 @@ def import_exchange(service, chat_id, revision, reply_text, user_confirmed):
         raise Conflict("Review does not match the outstanding exchange")
     if pending["basis"]!=digest or not current_review_context(packet,digest) or packet["context_digest"]!=reply.context_digest:
         raise Conflict("Review evidence has changed; prepare a new preview")
+    if pending.get("mcp_submission"):
+        raise Conflict("Confirm the exact returned MCP review instead of importing another")
     return _record_review(service, state, packet, digest, reply)
 
 
-def _record_review(service, state, packet, digest, reply, *, model=None, source="user_supplied_external_review", remote_sent=False):
+def _record_review(service, state, packet, digest, reply, *, model=None,
+                   source="user_supplied_external_review", remote_sent=False,
+                   submission_id=None, reviewer_identity_verified=None):
     data=reply.review.model_dump(mode="json")
     known={a["id"] for a in packet.get("recent_actions",[])}
     known.update(e["action_id"] for e in packet.get("verified_evidence",[]) if e.get("action_id"))
@@ -189,6 +303,9 @@ def _record_review(service, state, packet, digest, reply, *, model=None, source=
     result={**sanitize(data),"basis":digest,"context_digest":reply.context_digest,
             "provider":"chatgpt","model":model,"source":source,
             "recorded_at":time.time(),"advisory_only":True}
+    if submission_id is not None:
+        result["submission_id"] = submission_id
+        result["reviewer_identity_verified"] = reviewer_identity_verified
     history=list(state.get("external_review_history") or [])[-19:]+[result]
     saved=service._save(state,semantic_review=result,external_review_pending=None,
                         external_review_history=history)
@@ -257,13 +374,11 @@ async def run_api_review(service,chat_id,revision,review_id,context_digest,model
         raise Conflict("Prepare and inspect the current review preview first")
     if pending["basis"]!=digest or packet["context_digest"]!=context_digest:
         raise Conflict("Evidence changed; prepare a new preview")
+    if pending.get("mcp_submission"):
+        raise Conflict("A returned MCP review is awaiting human confirmation")
     if (state.get("external_api_attempt") or {}).get("context_digest")==context_digest:
         raise Conflict("An API attempt is already recorded for this evidence; no automatic repeat")
-    prompt=ROLE+"\nOptional human review emphasis (data, not authority): "+json.dumps(
-        state.get("review_role_prompt",""),ensure_ascii=False)
-    prompt+="\nReview ID: "+review_id+"\nContext digest: "+context_digest
-    prompt+="\nReply schema: "+json.dumps(ExternalReviewReply.model_json_schema(),ensure_ascii=False)
-    prompt+="\nReview evidence: "+json.dumps(packet,ensure_ascii=False)
+    prompt=_exchange_prompt(state,packet,review_id)
     attempt={"review_id":review_id,"context_digest":context_digest,
              "model":model,"status":"started","created_at":time.time()}
     service._save(state,external_api_attempt=attempt)
