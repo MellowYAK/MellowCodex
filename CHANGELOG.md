@@ -1,3 +1,7 @@
+## Unreleased - Guard pytest compatibility repair
+
+- Use the project pytest framework for the pinned Guard staged-test target; preserve independent interpreter selection, allowed target, before/after source hashes, timeout and positive executed-test requirement. Installer checks required test imports. No live release or authorization change.
+
 ## Unreleased - owner-operated protected broker upgrade
 
 - Add explicit Upgrade mode to existing native installer, with reviewed package and current binary identities, owner confirmation, retained rollback, and no configuration or policy replacement. Pin the two exact reviewed client builds for controlled transition.

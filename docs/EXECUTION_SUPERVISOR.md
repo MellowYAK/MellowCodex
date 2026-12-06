@@ -1,5 +1,10 @@
 # Execution Supervisor - 0.31.0
 
+## Guard test compatibility repair - pending owner deployment
+
+The isolated source runner now executes the original allowed test using pytest rather than unittest discovery. Both original regression tests and synthetic runner receipt tests passed. The independent test environment created for these source tests is not a new approved runtime or owner credential. The protected Guard install/handover procedure remains necessary, with the owner reviewing the source, selecting a trusted independent interpreter with locked dependencies, and preserving existing settings. The existing candidate and failed receipt are retained; re-test that candidate using a new explicit request after verified Guard activation. Do not alter the original failed receipt, use an unrelated test, or bypass the protected release gate. The broker and scoped two-session acceptance remain pending.
+
+
 ## Stage 4.3 owner-operated upgrade preparation
 
 The existing Install-PortableOwnerBroker.ps1 supports explicit Upgrade with ExpectedBundleSha256 and ExpectedCurrentSha256 (service, client, control order), and configured ExpectedUserSid. DryRun validates exact archive and installed baseline without changing services. Non-dry run requires the genuinely elevated configured owner and an interactive approval phrase. Existing policy/config/ACL are not overwritten. Backup remains in the protected installation for recovery. Fresh install still refuses overwrite.
