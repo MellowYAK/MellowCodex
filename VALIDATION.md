@@ -1,3 +1,10 @@
+## OwnerBroker source import - 2026-12-06
+
+- Original source copied byte-for-byte. Existing candidate executables and installed executables matched by SHA-256. Rebuild output hashes differ; reproducible binary equivalence is not established.
+- Three native executables compiled successfully on Windows x64. PowerShell parser checks passed for build, packaging and main installer scripts.
+- Generated ZIP exact four members and manifest, individual SHA-256 and bundle sidecar verified. Existing package overwrite refused. Installer DryRun completed without creating target directory.
+- No installed services, owner permissions or runtime state changed. Actual clean PC installation, owner approval and upgrade acceptance not tested. Guard bundle remains required.
+
 ## 2026-12-05 - 0.31.0 source release
 
 The 0.30.0 feedback and infrastructure evidence below is historical and is not a new test run. A current authenticated MellowCodex health call completed successfully: Hub, MCP gateway, Guard API, Guard gateway and OwnerBroker reported operational; both external connector round trips were reported verified by the shared health backend. Overall local status remained unverified because the installed relay status returned JSONDecodeError. Guard supervisor ownership is distinct from observed service health (supervisor_healthy=false, observed_healthy=true). No service restart, live dependency swap or rollback test was performed for the metadata release. Only synchronized metadata and documentation are changed.
