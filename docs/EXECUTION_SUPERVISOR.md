@@ -132,3 +132,7 @@ List including deleted, read the exact selected record and current revision, and
 ### RC10 compact proposal registration
 
 After an explicit human request to create supervision, the MCP caller reads status, chooses the exact mirrored original request and existing anchor, and interprets natural language into ordered steps with concrete expected tool fields. Call execution_supervisor_register_proposal with steps (objective, criteria), completion criteria, original constraints and user_confirmed=true. The server generates IDs/dependencies and uses the saved request verbatim, then delegates to existing start validation. If exact required criteria are unknown, do not guess. No local inference, new task execution or remote delivery. The existing full-plan start remains supported.
+
+### RC11 connection reconciliation
+
+Use execution_supervisor_connection_status for the exact local chat. It distinguishes saved, missing, ambiguous, unbound, busy, unavailable and bound-target-present observations. It does not open or select tabs, read message bodies, enable feedback or establish send readiness. Existing authorized bindings are reusable; initial binding and any required reauthorization still use the existing owner-controlled flow. Multiple saved chats remain independent; the shared browser sender stays serialized.

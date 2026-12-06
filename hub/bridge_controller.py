@@ -218,6 +218,55 @@ class BridgeController:
         if was_enabled:
             await self.listen(chat['project_id'],maximum,chat_id=chat_id,already_locked=True)
         self.save();return chat
+    async def supervisor_connection_status(self,chat_id):
+        """Reconcile an existing connection without navigation or delivery.
+        A target observation is not proof of an authenticated idle turn.
+        """
+        conn=self.transcript.connection(chat_id)
+        state=self.supervisor.read(chat_id)
+        url=conn["url"]
+        result={"chat_id":chat_id,"transport":conn["transport"],"url":url,
+                "revision":state.get("revision",0),"enabled":bool(state.get("enabled")),
+                "feedback_authorized":bool(state.get("automatic_feedback") and url
+                                           and state.get("feedback_url")==url),
+                "observed_at":None,"target_present":False,"binding_matches":False,
+                "send_ready":False,"remote_sent":False}
+        if not url:
+            return dict(result,status="no_saved_url")
+        if self.transcript.local(url)!=chat_id:
+            return dict(result,status="identity_conflict")
+        if self.engine.lock.locked():
+            return dict(result,status="browser_busy")
+        async with self.engine.lock:
+            if (self.state.get("enabled") or self.state.get("pending_outbound_text")
+                    or self.supervisor.feedback_delivery_pending()
+                    or getattr(self.bridge,"pending",None)
+                    or any(not job.done() for job in self.engine.jobs.values())):
+                return dict(result,status="browser_busy")
+            try:
+                targets=await self.bridge.browser.targets()
+            except (OSError,RuntimeError,ValueError,TimeoutError):
+                return dict(result,status="browser_unavailable")
+            except Exception:
+                # Browser transport errors are observations, not permission
+                # to launch or reconnect to another tab.
+                return dict(result,status="browser_unavailable")
+            if (self.transcript.remote(chat_id)!=url or self.transcript.local(url)!=chat_id
+                    or self.supervisor.read(chat_id).get("revision",0)!=result["revision"]):
+                return dict(result,status="changed_during_observation")
+            matching=[t for t in targets if t.get("url")==url]
+            result.update(observed_at=time.time(),target_present=bool(matching))
+            if not matching:
+                return dict(result,status="saved_url_not_open")
+            bound=(self.state.get("chat_id")==chat_id
+                   and getattr(self.bridge,"bound_url",None)==url
+                   and any(t.get("id")==getattr(self.bridge,"tab_id",None)
+                           for t in matching))
+            if bound:
+                return dict(result,status="bound_target_present",binding_matches=True)
+            return dict(result,status="ambiguous_target" if len(matching)>1
+                        else "saved_target_not_bound")
+
     async def bind_feedback_context(self,chat_id,expected_revision,expected_url):
         """User-selected feedback connection only; never submit a message."""
         if self.engine.lock.locked():
