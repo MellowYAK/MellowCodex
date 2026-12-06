@@ -936,3 +936,7 @@ Integrated preview 0.32.0rc3 merges S1-S3 and completes the user-operated two-ch
 ### 0.32.0rc4 source candidate
 
 Independent per-chat supervision, lifecycle controls and versioned step editing are implemented and published on feature/supervisor-v2. Shared automatic browser delivery remains serialized and separately authorized. See docs/EXECUTION_SUPERVISOR.md and VALIDATION.md. The installed version remains RC3 until the separately authorized Guard deployment completes.
+
+### 0.32.0rc6 source candidate
+
+Local supervision UI offers an explicit feedback-only browser connection without switching MCP to PLAY. See docs/EXECUTION_SUPERVISOR.md. Installation and live binding are separate from source acceptance.

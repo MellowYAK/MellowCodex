@@ -1393,3 +1393,7 @@ Focused new handoff test passed in 1.41s. Exact human-approved preview retrieval
 - 44 passed in 25.37s: test_supervisor_feedback_lane.py, test_supervisor_multi_lifecycle.py, test_supervisor_service.py, test_supervisor_service_release.py.
 - Isolated fixture verifies two authorized feedback configurations, exclusive persisted reservation, uncertain delivery fencing, simulated receipt and release. No actual remote message sent.
 - Existing RC4 was independently installed and verified; live RC4 registration/cancellation isolation and partial-step recognition succeeded. RC5 deployment and live feedback receipt remain separate acceptance.
+
+## 2026-12-06 — RC6 feedback-only binding
+
+Source 0c32efd62f61b066c41a0b7999d3b5a32a45ff39; task 2525eadf26034dbf843d816690cd88af. 11 passed in 3.04s, exit 0, test_supervisor_feedback_bind.py and test_mcp_feedback_binding.py. Node syntax check passed. Real SQLite, simulated browser; no actual remote send. Live owner UI binding and delivery remain unverified. Browser selection is explicit and shared; no automatic switching among competing supervisors.
