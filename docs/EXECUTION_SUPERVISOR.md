@@ -1,5 +1,10 @@
 # Execution Supervisor - 0.31.0
 
+## Stage 4.3 protected consent matching diagnostic
+
+execution_supervisor_consent_status compares the current revalidated SDK connector fingerprint and supplied exact chat/URL against the protected broker consent record. The native data path returns only a minimal comparison result; the gateway revalidates identity after the call. This is a read-only diagnostic, not a credential, owner proof or dispatch authorization. The existing protected client pin and owner-only grant mutation/readback are preserved. Actual service integration and trusted authorization still require verification; no delivery path is enabled by this change.
+
+
 ## Stage 4.3 connector pairing source milestone
 
 execution_supervisor_connector_identity is read-only and takes no arguments. It returns the fingerprint of the current revalidated OAuth grant, stable across refresh, with owner_identity_verified and dispatch_authorized both false. The fingerprint can be presented for independent owner review; it is not proof of owner consent or a bearer capability. Do not turn a caller-supplied fingerprint or mutable local OAuth record into delivery authority. Existing protected broker client hash verification and owner-only pipe checks remain unchanged. Trusted protected-service integration, live two-session consent acceptance and delivery are NOT_RUN.

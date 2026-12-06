@@ -1,3 +1,7 @@
+## Unreleased - protected consent matching diagnostic
+
+- Add read-only comparison of exact chat, target, status-only scope and connector pairing fingerprint against recorded protected owner consent. No grant details or dispatch authority exposed.
+
 ## Unreleased - authenticated connector pairing identity
 
 - Expose a read-only, non-secret connector fingerprint derived from the revalidated SDK OAuth context. Stable over token refresh, distinct across grants, unavailable after revocation. Does not grant owner or dispatch authority.
