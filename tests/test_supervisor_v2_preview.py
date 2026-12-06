@@ -7,7 +7,8 @@ import pytest
 
 from hub.store import Store, Conflict
 from hub.conversations import Conversations
-from hub.bridge_transcript import BridgeTranscript
+from hub.bridge_transcript import BridgeTranscript, mcp_conversation_url
+from hub.agent_runtime_v2.supervisor_service import Supervisor
 from hub.chatgpt_bridge import ChatGPTBridge
 from test_supervisor_service import setup, reviewed
 
