@@ -11,6 +11,7 @@ from hub.bridge_transcript import BridgeTranscript, mcp_conversation_url
 from hub.agent_runtime_v2.supervisor_service import Supervisor
 from hub.chatgpt_bridge import ChatGPTBridge
 from test_supervisor_service import setup, reviewed
+from test_mcp_feedback_binding import URL
 
 
 @pytest.mark.parametrize("url",["https://chatgpt.com/c/chosen","https://chatgpt.com/g/g-p-fixture/c/chosen"])
