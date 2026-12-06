@@ -1167,3 +1167,7 @@ S1-S3 merged. Independent approved MCP evidence retrieval and advisory return, o
 - With multiple opted-in objectives, only the already selected and bound browser chat is eligible. The controller does not switch between competing tabs automatically.
 - Pending or uncertain delivery still fences the shared browser; all existing continuation, consent and receipt checks remain.
 - Targeted suite: 44 passed in 25.37s. No live remote delivery acceptance yet.
+
+## 0.32.0rc6 (source candidate)
+
+Explicit local owner feedback-only browser binding for an existing MCP chat. No change of transport, send consent, or continuation gate. 11 focused tests passed; live browser binding not yet observed.
