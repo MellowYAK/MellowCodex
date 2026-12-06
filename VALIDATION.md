@@ -1,3 +1,9 @@
+## 2026-12-06 - Stage 4 connector identity prerequisite
+
+- Native broker source: seven files verified identical to main 48f8b49600a70f0acfc161c23a83ef511dcd9972. No new native build or service installation.
+- Isolated pytest tests/test_stage4_oauth_identity.py: 9 passed in 1.27s, exit 0. Synthetic tokens only. Valid grant, substituted context, revocation, wrong grant client, resource/scope mismatch and expiry tested.
+- No live connector or independent owner authentication tested. No owner permissions granted, no browser submission, no service changes. Stage 4 remains open.
+
 ## 2026-12-06 - Supervisor V2 review context (development)
 
 Focused Python assertions exercised the actual review-context constructor with an isolated plan fixture: plan criterion pending state and objective identity, evidence basis and schema version, known secret redaction, default exclusion of reply excerpt and raw top-level tool output, stale basis and modified snapshot rejection. Exit 0; exact output: review_context: provenance, redaction, stale_rejection. This is a focused fixture, not a guarantee of comprehensive redaction or live external review acceptance. No information was sent externally.

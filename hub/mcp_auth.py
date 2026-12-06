@@ -27,12 +27,48 @@ def consume(conn,kind,key):
     if not value:raise TokenError('invalid_grant')
     conn.execute('DELETE FROM records WHERE kind=? AND id=?',(kind,key));return value
 def issue(conn,client,subject):
-    if not get(conn,'grant',subject):raise TokenError('invalid_grant')
+    grant=get(conn,'grant',subject)
+    if not isinstance(grant,dict) or grant.get('client_id')!=client:
+        raise TokenError('invalid_grant')
     access=secrets.token_urlsafe(36);refresh=secrets.token_urlsafe(48);now=time.time()
     data=dict(client_id=client,subject=subject,scopes=[SCOPE],resource=PUBLIC+'/mcp',expires_at=int(now+3600))
     put(conn,'access',digest(access),data,now+3600)
     put(conn,'refresh',digest(refresh),{**data,'expires_at':int(now+2592000)},now+2592000)
     return OAuthToken(access_token=access,token_type='Bearer',expires_in=3600,refresh_token=refresh,scope=SCOPE)
+def active_access_record(conn,token):
+    """Resolve a live OAuth grant. A connector identity is NOT owner consent."""
+    if not isinstance(token,str) or not token:
+        return None
+    data=get(conn,'access',digest(token))
+    if not isinstance(data,dict):
+        return None
+    subject=data.get('subject')
+    client=data.get('client_id')
+    if not isinstance(subject,str) or not subject or not isinstance(client,str) or not client:
+        return None
+    grant=get(conn,'grant',subject)
+    if (not isinstance(grant,dict) or grant.get('client_id')!=client
+            or data.get('resource')!=PUBLIC+'/mcp' or data.get('scopes')!=[SCOPE]
+            or type(data.get('expires_at')) is not int or data['expires_at']<=time.time()):
+        return None
+    return data
+
+def authenticated_grant_identity(access):
+    """Revalidate SDK-authenticated context against its current stored grant.
+
+    For identity binding only. Never grants owner authority or dispatch rights.
+    Do not accept token/subject values from tool arguments.
+    """
+    if access is None:
+        return None
+    with db() as c:
+        data=active_access_record(c,access.token)
+    if (not data or data['subject']!=access.subject
+            or data['client_id']!=access.client_id
+            or data['scopes']!=access.scopes or data['resource']!=str(access.resource)):
+        return None
+    return {'subject':data['subject'],'client_id':data['client_id']}
+
 class Provider:
     async def get_client(self,client_id):
         with db() as c:data=get(c,'client',client_id)
@@ -71,8 +107,7 @@ class Provider:
             return issue(c,client.client_id,data['subject'])
     async def load_access_token(self,token):
         with db() as c:
-            data=get(c,'access',digest(token))
-            if data and not get(c,'grant',data['subject']):data=None
+            data=active_access_record(c,token)
         return AccessToken(token=token,**data) if data else None
     async def revoke_token(self,token):
         with db() as c:c.execute("DELETE FROM records WHERE kind='grant' AND id=?",(token.subject,))

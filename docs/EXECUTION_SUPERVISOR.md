@@ -1,5 +1,13 @@
 # Execution Supervisor - 0.31.0
 
+## Stage 4 continuation - connector identity and owner trust (2026-12-06)
+
+RC16 remains the deployment baseline. The native OwnerBroker source is available under owner_broker/; its existing control pipe requires the configured elevated Windows owner. Existing OAuth subject and client identifiers represent a connector grant, not a verified Windows owner. The gateway now revalidates active grant identity. Do not accept an owner identity from tool parameters, a shared Hub key, or a writable OAuth store alone.
+Persistent status-only consent must be independently owner-approved, bounded to the exact operation and target, revocable and checked at delivery. A remote approval path must preserve this independent owner trust boundary. Do not authorize feedback from connector identity alone or allow execution, replay, continuation after stop/refusal/limits or an override of approval gates. The existing Bridge and Playwright remain unchanged; live delivery is not verified.
+The existing Guard update scope covers Hub/MCP, not the separately protected native broker installation. A native broker change requires its supported owner-authorized installer/update procedure and reviewed binary identity. No protected component update has been performed. See VALIDATION.md and the coordination board for evidence.
+
+
+
 ## Current release status - 2026-12-05
 
 The 0.30.0 feedback implementation was published and installed; the subsequent 0.31.0 source release consolidates the activated deployment infrastructure and documentation. The tested feedback candidate passed 210 focused tests. The live installed version metadata is still 0.30.0. The Hub control-plane update and staged Guard handover reached ACTIVE_VERIFIED. This does not establish live external feedback acceptance.

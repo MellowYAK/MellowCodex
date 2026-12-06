@@ -1,3 +1,7 @@
+## Unreleased - Supervisor Stage 4 identity prerequisite
+
+- Import the already published native OwnerBroker source into the Supervisor branch. Validate OAuth access against the live stored grant, exact client, resource, scope and expiry; revalidate SDK-authenticated context against the stored identity. No owner grant, feedback dispatch or deployment enabled.
+
 ## 0.32.0rc1 - 2026-12-06 (V2 development preview)
 
 - Select local or independent ChatGPT advisory review; inspect and import review evidence manually or use an explicitly approved OpenAI API request with a separately configured key. No local model required for external review.
