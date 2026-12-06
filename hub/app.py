@@ -112,6 +112,14 @@ class ExecutionSupervisionStart(BaseModel):
     remind_checkpoint:bool=True
     automatic_review:bool=False
 
+class ExecutionSupervisionProposal(BaseModel):
+    request_message_id:str
+    anchor_task_id:str
+    steps:list[dict]=Field(min_length=1,max_length=40)
+    completion:list[dict]=Field(min_length=1,max_length=40)
+    constraints:list[str]=Field(default_factory=list,max_length=40)
+    user_confirmed:bool=False
+
 class ExecutionSupervisionDraft(BaseModel):
     request_message_id:str
     anchor_task_id:str
@@ -171,6 +179,13 @@ async def execution_supervision_start(chat_id:str,body:ExecutionSupervisionStart
     # Start registers acceptance criteria; it does not dispatch a task.
     data=body.model_dump()
     app.state.bridge.supervisor.start(chat_id,data.pop('plan'),data.pop('request_message_id'),**data)
+    return supervision_view(chat_id)
+
+@app.post('/api/chats/{chat_id}/supervision/register-proposal')
+async def execution_supervision_register_proposal(chat_id:str,body:ExecutionSupervisionProposal):
+    from .conversations import Conversations
+    Conversations(store).get(chat_id)
+    app.state.bridge.supervisor.register_proposal(chat_id,**body.model_dump())
     return supervision_view(chat_id)
 
 @app.post('/api/chats/{chat_id}/supervision/settings')

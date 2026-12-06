@@ -297,6 +297,54 @@ class Supervisor:
                            (chat_id,plan.task_id,plan.version,1,json.dumps(settings,ensure_ascii=False)))
         return self.read(chat_id)
 
+    def register_proposal(self,chat_id,request_message_id,anchor_task_id,steps,completion,*,constraints=None,user_confirmed=False):
+        """Translate a caller's structured proposal, not free-text inference.
+        The saved human request is authoritative; existing start validates
+        evidence contracts and binding. No tools, sends or model inference.
+        """
+        if user_confirmed is not True:
+            raise ValueError("Explicit user request to create supervision is required")
+        bound(self.store,chat_id,anchor_task_id)
+        with self.store.connect() as db:
+            request=db.execute("SELECT text FROM bridge_messages WHERE chat_id=? AND id=? AND speaker='user'",
+                               (chat_id,request_message_id)).fetchone()
+        if not request:
+            raise ValueError("Choose the exact original user request in this chat")
+        if not isinstance(steps,list) or not 1<=len(steps)<=40:
+            raise ValueError("Provide 1-40 ordered steps")
+        if constraints is not None and (not isinstance(constraints,list) or any(not isinstance(c,str) or not c.strip() for c in constraints)):
+            raise ValueError("Constraints must be explicit nonempty text")
+        def criteria(items,prefix):
+            if not isinstance(items,list) or not 1<=len(items)<=40:
+                raise ValueError("Each step and completion require concrete criteria")
+            result=[]
+            for i,item in enumerate(items,1):
+                allowed={"description","tool","result_equals","source_task_id","continuity_kind"}
+                if not isinstance(item,dict) or set(item)-allowed:
+                    raise ValueError("Unknown or invalid criterion fields")
+                if not isinstance(item.get("description"),str) or not item["description"].strip():
+                    raise ValueError("Describe each expected result")
+                if not isinstance(item.get("tool"),str) or not item["tool"].strip():
+                    raise ValueError("Name the actual recorded tool")
+                expected={k:v for k,v in item.items() if k!="description"}
+                result.append(dict(id=prefix+"-"+str(i),description=item["description"],
+                                   verifier_type="custom",expected=expected))
+            return result
+        ordered=[]
+        for i,step in enumerate(steps,1):
+            if (not isinstance(step,dict) or set(step)!={"objective","criteria"}
+                    or not isinstance(step["objective"],str) or not step["objective"].strip()):
+                raise ValueError("Each step needs an objective and criteria")
+            sid="step-"+str(i)
+            ordered.append(dict(id=sid,plan_version=1,objective=step["objective"],
+                dependencies=["step-"+str(i-1)] if i>1 else [],
+                acceptance=criteria(step["criteria"],sid+"-criterion")))
+        plan=dict(task_id=anchor_task_id,version=1,goal=request["text"],
+                  constraints=constraints or [],steps=ordered,
+                  completion_criteria=criteria(completion,"final-criterion"))
+        # Existing admission is idempotent and rejects a conflicting objective.
+        return self.start(chat_id,plan,request_message_id,automatic_feedback=False,automatic_review=False)
+
     def configure(self,chat_id,revision,**settings):
         state=self.read(chat_id)
         if state["revision"]!=revision or revision==0:

@@ -1183,3 +1183,7 @@ Explicit local owner feedback-only browser binding for an existing MCP chat. No 
 ## 0.32.0rc9
 
 - MCP lifecycle restore recovers a user-deleted supervisor to paused with its original task, plan and evidence. Resume and new feedback authorization remain separate explicit operations.
+
+## 0.32.0rc10
+
+- Compact MCP proposal registration for caller-interpreted natural-language requests; the server supplies exact saved goal, ordered step IDs and dependencies, and existing evidence validation. No local inference or automatic delivery.
