@@ -1,6 +1,6 @@
 # MellowCodex — Supervisor V2: לוח עבודה מרכזי לכל הצ'אטים
 
-**גרסת לוח: 9 | תאריך פתיחה: 2026-12-06 | מטרה: השלמה בפועל של מפקח ChatGPT עצמאי.**
+**גרסת לוח: 10 | תאריך פתיחה: 2026-12-06 | מטרה: השלמה בפועל של מפקח ChatGPT עצמאי.**
 
 ## 1. נקודת האמת והיקף העבודה
 
@@ -79,6 +79,9 @@ S4 / אינטגרטור: hub/app.py, hub/mcp_gateway.py, גרסאות, README, C
 
 | 2026-12-06T13:49:30.1039423+02:00 | b9037c5b / S4 | INTEGRATED AND DEPLOYED RC3 | 5677d23; 182 passed; update 6fa23774429c41218bfac396ac39693e ACTIVE_VERIFIED; validation fee135b2dfb6c63b5dd99e244c4162139523126f | Live acceptance pending; no shutdown |
 
+
+| 2026-12-06T14:31:36.9976054+02:00 | b9037c5b / RC4 | SOURCE PUBLISHED; concurrent supervision actions 1–5 | 654f7e2b6b2916f466a9c99b7d8e14f14f5387ef; focused test 95b3e0b | RC3 still installed; candidate/Guard activation pending |
+
 ## 6. תבנית עדכון חדשה
 
 - Worker/chat ID:
@@ -139,3 +142,10 @@ S4 / אינטגרטור: hub/app.py, hub/mcp_gateway.py, גרסאות, README, C
 - Candidate bdb667e09a6948069b76a21fb3601af1 revision 2. First suite 181 passed, one isolated route fixture missing app.state.bridge; corrected fixture initialization only, assertions unchanged. Official candidate test: 182 passed in 54.12s, verified true, unchanged original acceptance files, receipt test-37a8cfe2d3464105b0744f14b901645f.json.
 - Guard update 6fa23774429c41218bfac396ac39693e ACTIVE_VERIFIED. Activation call disconnected; same journal observed STARTING then ACTIVE_VERIFIED, no replay. No dependencies changed. Installed version 0.32.0rc3 and all 12 changed file hashes verified. Live authenticated OpenAPI confirms all four review exchange endpoints; supervision view includes confirmed external annotation.
 - User requested deployment before separate live feedback test. Live independent ChatGPT session, reviewer identity, actual delivery and GUI acceptance NOT_RUN. Integrated preview installed, not final 0.32.0 acceptance. No computer shutdown. New connector tools may require normal client refresh.
+
+### RC4 — ריבוי מפקחים וניהול
+
+- Owner b9037c5b291c4bab961359ef19f2d9f3; source feature/supervisor-v2 654f7e2b6b2916f466a9c99b7d8e14f14f5387ef; worktree E:\AI\worktrees\execution-supervisor-030.
+- Actions 1–5 complete at source scope. Commits 81b6521, 0721690, a5a91e8, 95b3e0b; focused acceptance 1 passed in 1.96s, task 1e00a315da5148d4ac85964bafd9bb19 rev 12. No external sends.
+- RC4 source version and release docs updated; installed RC3 unchanged. Browser delivery still exclusive; independent monitoring supports distinct chats. Full lifecycle/live GUI/remote review not proven by the focused test.
+- Next: action 6 official candidate transfer, required candidate validation and Guard activation; action 7 verify installed version/hashes and live tools. Do not mark final acceptance complete.
