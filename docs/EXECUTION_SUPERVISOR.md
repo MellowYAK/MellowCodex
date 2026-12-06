@@ -112,3 +112,7 @@ Hub endpoints: GET /api/execution-supervisors; POST /api/chats/{chat_id}/supervi
 ### 0.32.0rc5 — feedback lane reservation
 
 Supersedes RC4's configuration-time exclusive feedback lane. Multiple supervisors can independently configure automatic feedback; an actual pending reservation is globally exclusive. A missing receipt continues to fence the lane. When multiple supervisors opt in, the user must select and bind the desired browser conversation; the scheduler does not automatically switch between competing objectives. Existing authorization, exact URL, voluntarily requested continuation and delivery checks remain unchanged. Saving a URL does not establish a connection or authorize sending. No completion or live delivery is inferred from source acceptance.
+
+### Feedback-only browser selection (next source candidate)
+
+The local supervision dialog offers an explicit owner-operated connection to the saved MCP conversation. The bind-only route uses the existing authenticated local UI gate, checks the supervisor revision, exact URL and local mapping, and requires an idle, reconciled browser. It observes the exact ready conversation before returning a timestamped binding receipt. It does not switch transport to PLAY, enable feedback, send a message or change continuation requirements. Existing delivery consent and checks remain independent. This is source implementation; live browser acceptance remains pending.
