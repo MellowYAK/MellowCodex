@@ -932,3 +932,7 @@ Deployment update: 0.32.0rc1 was activated through the official candidate update
 0.32.0rc2 development preview adds approved MCP pull review handoff without copying the full evidence. It remains distinct from automatic remote supervision and delivery; see docs/EXECUTION_SUPERVISOR.md.
 
 Integrated preview 0.32.0rc3 merges S1-S3 and completes the user-operated two-chat advisory exchange wiring; live acceptance remains pending.
+
+### 0.32.0rc4 source candidate
+
+Independent per-chat supervision, lifecycle controls and versioned step editing are implemented and published on feature/supervisor-v2. Shared automatic browser delivery remains serialized and separately authorized. See docs/EXECUTION_SUPERVISOR.md and VALIDATION.md. The installed version remains RC3 until the separately authorized Guard deployment completes.
