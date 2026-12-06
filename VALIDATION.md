@@ -1425,3 +1425,7 @@ Source 0c32efd62f61b066c41a0b7999d3b5a32a45ff39; task 2525eadf26034dbf843d816690
 ## 2026-12-06 RC11 connection reconciliation
 
 - 19 focused tests passed in 5.23s. Initial MCP route fixture used an invalid synthetic chat ID; corrected the ID only. Existing target metadata is observed without selecting, opening, reading conversation content or sending. Connection state does not confer delivery authorization or prove authenticated idle readiness.
+
+## 2026-12-06 RC12 informational advisory
+
+- 26 focused tests passed in 13.49s. Isolated SQLite verifies stable advisory identity, persistence across restart, stale and inactive rejection, MCP/API routing and existing feedback regression. Caller acknowledgment is not proof of remote browser delivery. No live external message was sent.

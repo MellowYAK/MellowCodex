@@ -1191,3 +1191,7 @@ Explicit local owner feedback-only browser binding for an existing MCP chat. No 
 ## 0.32.0rc11
 
 - Read-only MCP supervisor connection reconciliation against the existing exact saved link and browser target inventory. No browser navigation or permission changes.
+
+## 0.32.0rc12
+
+- Add informational MCP advisory pull and explicit acknowledgment on the existing supervisor record, with deterministic advisory digest and stale-receipt rejection. Existing browser delivery and authorization gates are unchanged.
