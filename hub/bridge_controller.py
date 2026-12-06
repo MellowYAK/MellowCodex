@@ -252,6 +252,68 @@ class BridgeController:
                     "binding_verified":True,"observed_at":time.time(),
                     "remote_sent":False}
 
+    async def send_status_advisory(self,chat_id,expected_revision,expected_url):
+        """Explicit local-owner informational consultation, never continuation."""
+        if self.engine.lock.locked():
+            raise Conflict("Browser busy; no advisory sent")
+        async with self.engine.lock:
+            def authorized():
+                current=self.supervisor.read(chat_id)
+                return bool(current.get("enabled") and current.get("automatic_feedback")
+                    and current.get("revision")==expected_revision
+                    and current.get("feedback_url")==expected_url
+                    and self.transcript.remote(chat_id)==expected_url
+                    and self.transcript.local(expected_url)==chat_id
+                    and self.transcript.connection(chat_id)["transport"]=="mcp"
+                    and self.state.get("chat_id")==chat_id
+                    and getattr(self.bridge,"bound_url",None)==expected_url
+                    and not self.state.get("enabled")
+                    and not self.supervisor.feedback_delivery_pending()
+                    and not any(not job.done() for job in self.engine.jobs.values()))
+            if (not expected_url or not authorized() or self.state.get("pending_outbound_text")
+                    or getattr(self.bridge,"pending",None)):
+                raise Conflict("Current bound conversation or authorization unavailable")
+            page=await self.bridge.read()
+            users=page.get("user_messages") or [];replies=page.get("replies") or []
+            if (not authorized() or page.get("url")!=expected_url or not page.get("composer")
+                    or not users or not replies or not users[-1].get("id") or not replies[-1].get("id")
+                    or replies[-1].get("user_id")!=users[-1]["id"]
+                    or page.get("draft","").strip()
+                    or any(page.get(k) for k in ("generating","overlay","login_required","rate_limited",
+                            "approval_required","policy_blocked","user_paused","conversation_load_error"))):
+                raise Conflict("Conversation is not at a clear idle boundary; no advisory sent")
+            reply_id=replies[-1]["id"]
+            if self.state.get("last_status_advisory_reply")==reply_id:
+                raise Conflict("An advisory was already attempted for this reply; no retry")
+            current=self.supervisor.read(chat_id)
+            verified=current.get("verified_steps") or []
+            missing=current.get("missing_criteria") or []
+            # Only bounded recorded criterion identifiers, not task instructions,
+            # source text, credentials or a continuation request.
+            import re
+            def ids(values):
+                return ", ".join(v for v in values[:40] if isinstance(v,str) and re.fullmatch(r"[A-Za-z0-9_.:-]{1,120}",v)) or "none"
+            message=("Execution Supervisor — owner-requested status-only advisory.\n"
+                     "Verified steps: "+ids(verified)+"\n"
+                     "Open criteria: "+ids(missing)+"\n"
+                     "Please acknowledge this status only. Do not execute tools, resume work, change permissions or request another turn.")
+            self.state["last_status_advisory_reply"]=reply_id
+            self.state["last_status_advisory_receipt"]=None
+            self.save()
+            try:
+                receipt=await self.bridge.send(message,expected_turn=(expected_url,users[-1]["id"],reply_id),
+                                               authorize=authorized)
+                user_id=(receipt.get("pending") or {}).get("user_id")
+                if not receipt.get("sent") or not user_id:
+                    raise RuntimeError("Missing observed message receipt")
+            except Exception as exc:
+                self.record_send_failure(exc)
+                raise
+            self.state["last_status_advisory_receipt"]=user_id
+            self.save()
+            return {"chat_id":chat_id,"url":expected_url,"sent":True,"receipt":user_id,
+                    "advisory_only":True,"automatic_continuation":False}
+
     async def listen(self,project_id,max_steps=8,initial_request=None,chat_id=None,already_locked=False):
         if self.state.get('pending_outbound_text'):
             raise ValueError('Reconcile the pending message before starting a new PLAY connection; it will not be resent automatically')

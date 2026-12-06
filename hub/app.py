@@ -269,6 +269,14 @@ async def execution_supervision_feedback_bind(chat_id:str,body:SupervisorFeedbac
         chat_id,body.expected_revision,body.expected_url)
 
 
+@app.post('/api/chats/{chat_id}/supervision/status-advisory')
+async def execution_supervision_status_advisory(chat_id:str,body:SupervisorFeedbackBind,request:Request):
+    _require_review_owner_ui(request)
+    if not body.user_confirmed:
+        raise Conflict("Explicit local confirmation of a status-only advisory is required")
+    return await app.state.bridge.send_status_advisory(chat_id,body.expected_revision,body.expected_url)
+
+
 class SupervisorMCPHandoff(BaseModel):
     expected_revision:int=Field(ge=1)
     review_id:str=Field(min_length=1,max_length=80)

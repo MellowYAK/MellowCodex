@@ -120,3 +120,7 @@ The local supervision dialog offers an explicit owner-operated connection to the
 ### RC7 UI entrypoint
 
 The supervision button is directly below New chat, not inside the collapsed tools menu. This fixes initialization after shell reparenting. Existing authenticated owner binding and delivery controls are unchanged.
+
+### RC8 status-only advisory
+
+After explicitly binding the MCP conversation, the owner can confirm one informational status advisory (verified step IDs and open criterion IDs) in the local supervisor dialog. It asks for acknowledgement only, does not execute work or grant continuation, and uses the existing browser sender and observed message receipt. Busy, blocked, changed and unresolved turns are not sent or retried. Automatic continuation gates remain unchanged; this is not a substitute for automatic feedback acceptance.

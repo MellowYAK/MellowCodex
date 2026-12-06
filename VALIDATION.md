@@ -1409,3 +1409,7 @@ Source 0c32efd62f61b066c41a0b7999d3b5a32a45ff39; task 2525eadf26034dbf843d816690
 
 - Installed RC6 served index, shell.js and supervision.js byte-identically; shell nests schedules and old insertBefore used the wrong parent.
 - Isolated Edge DOM fixture ran the complete supervisor script and verified one visible trigger after new-chat, dialog, handler and no JS errors. Live desktop UI and connection still require acceptance.
+
+## 2026-12-06 RC8 status advisory
+
+- 36 focused tests passed in 17.80s. Owner confirmation, exact turn, blocked state, no duplicate for same reply, mocked receipt and existing supervisor regression verified. No live remote delivery claimed.

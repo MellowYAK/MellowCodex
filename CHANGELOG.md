@@ -1175,3 +1175,7 @@ Explicit local owner feedback-only browser binding for an existing MCP chat. No 
 ## 0.32.0rc7
 
 - Fix supervisor UI initialization after shell nests the schedules control. The supervisor button is directly below New chat. No permission or delivery changes.
+
+## 0.32.0rc8
+
+- Add explicit owner-confirmed status-only advisory to the already bound MCP conversation using the existing exact-turn browser send and observed receipt. Not automatic continuation.
