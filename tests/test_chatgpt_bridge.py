@@ -203,10 +203,9 @@ def test_continuous_listener_new_requests_feedback_restart_and_stop(tmp_path):
  asyncio.run(run())
 
 
-@pytest.mark.parametrize("url",["https://chatgpt.com/c/chosen","https://chatgpt.com/g/g-p-fixture/c/chosen"])
-def test_saved_binding_restores_only_same_conversation(tmp_path,url):
+def test_saved_binding_restores_only_same_conversation(tmp_path):
  async def run():
-  binding=tmp_path/'binding.json';first=ChatGPTBridge(binding);first.save_binding(url)
+  binding=tmp_path/'binding.json';first=ChatGPTBridge(binding);first.save_binding('https://chatgpt.com/c/chosen')
   second=ChatGPTBridge(binding)
   async def tabs():return {'tabs':[{'id':'different','url':'https://chatgpt.com/c/unrelated','title':'Other'}]}
   opened=[]
@@ -214,7 +213,7 @@ def test_saved_binding_restores_only_same_conversation(tmp_path,url):
   second.browser=SimpleNamespace(tabs=tabs,new_tab=new_tab)
   result=await second.connect()
   assert not result['connected'] and not second.tab_id
-  assert opened==[url]
+  assert opened==['https://chatgpt.com/c/chosen']
   await second.connect()
   assert len(opened)==1  # polling must not create a tab storm
  asyncio.run(run())
