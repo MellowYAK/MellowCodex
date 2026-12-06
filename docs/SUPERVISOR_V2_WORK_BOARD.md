@@ -1,6 +1,6 @@
 # MellowCodex — Supervisor V2: לוח עבודה מרכזי לכל הצ'אטים
 
-**גרסת לוח: 15 | תאריך פתיחה: 2026-12-06 | מטרה: השלמה בפועל של מפקח ChatGPT עצמאי.**
+**גרסת לוח: 16 | תאריך פתיחה: 2026-12-06 | מטרה: השלמה בפועל של מפקח ChatGPT עצמאי.**
 
 ## 1. נקודת האמת והיקף העבודה
 
@@ -184,3 +184,9 @@ S4 / אינטגרטור: hub/app.py, hub/mcp_gateway.py, גרסאות, README, C
 - Native fixture 17/17 passed and final OwnerControl compiled, task 2057e77f5d7d4d85aed999d82a5e8cbc revision 5. Temporary outputs removed. Publication task ac3c8ffb5c274cd489e3503cdf4eb974.
 - Existing Windows Remote Desktop enabled and TermService running, read-only preflight a33c42708442475e9edd009fc50d8333. External reachability and actual owner session/UI NOT_RUN; no remote access setting changed. Use trusted pre-existing owner access, not public RDP exposure.
 - Stage 4 remains IN_PROGRESS. Next: trusted connector identity presentation and scoped identity verification in MCP, supported authorization integration and existing delivery safeguards. No real owner consent, protected broker upgrade, restart or live delivery performed. RC16 remains installed.
+
+### Stage 4.3 — connector pairing source milestone
+
+- Source 9f41572e86cbc233202e3712e6e3ca4f4bf6f944 published and remote verified. Read-only MCP connector identity derived from revalidated SDK OAuth context; stable over refresh, distinct grants, revoked context denied; no raw credentials or dispatch authority.
+- 14/14 isolated tests passed in 4.55s, task bcd4980c12084e5488ba8e67731c6d48 revision 5. Existing acceptance tests unchanged. No live owner approval or service changes.
+- Stage 4.3 remains IN_PROGRESS. Fingerprint alone is not authority. Protected broker integration requires independent owner verification and trusted delivery authorization, not a caller-provided identifier. Existing client hash check remains unchanged. RC16 installed. Stage 4.4–4.6 and 5 not accepted.
