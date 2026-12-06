@@ -134,35 +134,42 @@ class PlanRepository:
 
     def write_plan(self, plan: TaskPlan, expected_revision: int | None = None) -> int:
         with self._tx() as c:
-            row = c.execute("SELECT version,revision FROM agent_plan_heads WHERE task_id=?",
-                            (plan.task_id,)).fetchone()
-            if row is None:
-                if expected_revision not in (None, 0) or plan.version != 1:
-                    raise PlanRevisionConflict("New task must start with plan v1 and expected revision 0")
-                revision = 1
-                c.execute("INSERT INTO agent_plan_heads VALUES (?,?,?)",
-                          (plan.task_id, plan.version, revision))
-                kind = "plan.created"
-            else:
-                if expected_revision is None or expected_revision != row["revision"]:
-                    raise PlanRevisionConflict("Stale or missing expected plan revision")
-                if plan.version != row["version"] + 1:
-                    raise PlanRevisionConflict("New plan version must advance by exactly one")
-                revision = row["revision"] + 1
-                c.execute("UPDATE agent_plan_heads SET version=?,revision=? WHERE task_id=? AND revision=?",
-                          (plan.version, revision, plan.task_id, expected_revision))
-                if c.execute("SELECT changes()").fetchone()[0] != 1:
-                    raise PlanRevisionConflict("Concurrent plan write")
-                kind = "plan.revised"
-            c.execute("INSERT INTO agent_plans VALUES (?,?,?,?,?)",
-                      (plan.task_id, plan.version, revision, _json(plan), _utc()))
-            for step in plan.steps:
-                c.execute("INSERT INTO agent_plan_steps VALUES (?,?,?,?)",
-                          (plan.task_id, plan.version, step.id, _json(step)))
-            c.execute("INSERT INTO agent_runtime_events (event_id,task_id,plan_version,kind,document,observed_at) VALUES (?,?,?,?,?,?)",
-                      (uuid.uuid4().hex, plan.task_id, plan.version, kind,
-                       _json({"plan_version":plan.version,"revision":revision}), _utc()))
-            return revision
+            return self._write_plan_in_transaction(c, plan, expected_revision)
+
+    def _write_plan_in_transaction(self, c: sqlite3.Connection, plan: TaskPlan,
+                                   expected_revision: int | None = None) -> int:
+        """Internal shared writer; caller must own the existing write transaction."""
+        if not c.in_transaction:
+            raise RuntimeError("Plan write requires an active transaction")
+        row = c.execute("SELECT version,revision FROM agent_plan_heads WHERE task_id=?",
+                        (plan.task_id,)).fetchone()
+        if row is None:
+            if expected_revision not in (None, 0) or plan.version != 1:
+                raise PlanRevisionConflict("New task must start with plan v1 and expected revision 0")
+            revision = 1
+            c.execute("INSERT INTO agent_plan_heads VALUES (?,?,?)",
+                      (plan.task_id, plan.version, revision))
+            kind = "plan.created"
+        else:
+            if expected_revision is None or expected_revision != row["revision"]:
+                raise PlanRevisionConflict("Stale or missing expected plan revision")
+            if plan.version != row["version"] + 1:
+                raise PlanRevisionConflict("New plan version must advance by exactly one")
+            revision = row["revision"] + 1
+            c.execute("UPDATE agent_plan_heads SET version=?,revision=? WHERE task_id=? AND revision=?",
+                      (plan.version, revision, plan.task_id, expected_revision))
+            if c.execute("SELECT changes()").fetchone()[0] != 1:
+                raise PlanRevisionConflict("Concurrent plan write")
+            kind = "plan.revised"
+        c.execute("INSERT INTO agent_plans VALUES (?,?,?,?,?)",
+                  (plan.task_id, plan.version, revision, _json(plan), _utc()))
+        for step in plan.steps:
+            c.execute("INSERT INTO agent_plan_steps VALUES (?,?,?,?)",
+                      (plan.task_id, plan.version, step.id, _json(step)))
+        c.execute("INSERT INTO agent_runtime_events (event_id,task_id,plan_version,kind,document,observed_at) VALUES (?,?,?,?,?,?)",
+                  (uuid.uuid4().hex, plan.task_id, plan.version, kind,
+                   _json({"plan_version":plan.version,"revision":revision}), _utc()))
+        return revision
 
     def read_current(self, task_id: str) -> tuple[TaskPlan, int] | None:
         with self._read() as c:
