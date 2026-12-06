@@ -148,3 +148,7 @@ execution_supervisor_connections lists saved identities and target observations 
 ### RC14 native opening reliability
 
 The supported PLAY setup refreshes its client transport after a native Qt tab open, reuses the returned inventory and retains the first observed exact target. Native IPC and inventory waits are bounded; failed setup records the phase. A failure does not authorize an additional tab, message, or continuation. Existing delivery and authorization checks remain unchanged. Live end-to-end setup and feedback acceptance remain open.
+
+### RC15 bootstrap recovery boundary
+
+A failed initial PLAY handshake is not task feedback. A missing task ID must not produce waiting_task or an automatic bootstrap draft submission. Invalid legacy task phases stop without clearing evidence. Bootstrap stages are reported separately from native browser readiness. Uncertain delivery still requires reconciliation in the original target; no new authority or automatic retry is granted.

@@ -134,9 +134,19 @@ class BridgeController:
         self.state['delivery_observation']={'draft_characters':len(current.get('draft','')),'expected_characters':len(expected),'draft_matches_pending':' '.join(expected.split())==' '.join(current.get('draft','').split()),'generating':bool(current.get('generating')),'composer':bool(current.get('composer'))}
         self.save()
         matches=[m for m in current.get('user_messages',[]) if m['id'] and m['id'] not in baseline and submitted_text_matches(expected,m['text'])]
+        if not matches and self.state.get('play_bootstrap')=='submission_uncertain' and not self.state.get('task_id'):
+            # Bootstrap is not task feedback. Never synthesize a task or
+            # submit a bootstrap draft on behalf of a failed setup.
+            self.state.update(enabled=False,phase='connection_attention',
+                              error='PLAY bootstrap delivery not verified; inspect the original tab without resending.')
+            self.save();return False
         if not matches and self.state.get('outbound_stage')=='preparing' and not current.get('generating') and not current.get('draft','').strip() and current.get('composer'):
             # No submit activation was attempted and the current composer is
             # empty. Regenerate feedback; never use this path after submit.
+            if not self.state.get('task_id'):
+                self.state.update(enabled=False,phase='connection_attention',
+                                  error='No task is associated with the unresolved outbound preparation.')
+                self.save();return False
             self.state.update(pending_outbound_text=None,phase='waiting_task',enabled=True,error='')
             self.save();return True
         if not matches and self.state.get('outbound_stage')=='preparing' and current.get('draft','').strip():
@@ -431,8 +441,10 @@ class BridgeController:
         @asynccontextmanager
         async def unlocked():yield
         async with (unlocked() if already_locked else self.engine.lock):
+            self.bridge.opening_stage='bootstrap_connect'
             ready=await self.bridge.connect()
             if not ready.get('ready'):raise ValueError(ready.get('reason','Connect ChatGPT first'))
+            self.bridge.opening_stage='bootstrap_observe'
             current=await self.bridge.read()
             linked=self.transcript.local(current['url']) if current.get('url') else None
             conversations=Conversations(self.engine.store)
@@ -480,7 +492,9 @@ class BridgeController:
             instruction+=instructions(chat['id'])
             self.state.update(play_protocol_version=protocol()['version'],play_protocol_sha256=protocol()['sha256'],play_bootstrap='sending')
             try:
+                self.bridge.opening_stage='bootstrap_send'
                 await self.bridge.send(instruction)
+                self.bridge.opening_stage='bootstrap_receipt'
                 self.record_own_send()
                 self.state['play_bootstrap']='sent_not_yet_verified_by_remote_reply'
                 self.state['phase']='waiting_reply' if initial_request else 'listening';self.save()
@@ -523,6 +537,12 @@ class BridgeController:
             self.record_send_failure(exc);raise
         return self.state
     async def tick(self):
+        # A bootstrap is not a local task. Repair this invalid persisted state
+        # without connecting, submitting, or modifying outbound evidence.
+        if self.state.get('phase') in ('waiting_task','sending_feedback') and not self.state.get('task_id'):
+            self.state.update(enabled=False,phase='connection_attention',
+                              error='No task associated with pending PLAY feedback; inspect the original setup.')
+            self.save();return
         # Publish persisted execution state even while inference holds the engine lock.
         if self.state.get('task_id'):
             self.publish_status(self.state['task_id'])
