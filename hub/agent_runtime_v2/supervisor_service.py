@@ -77,11 +77,26 @@ class Supervisor:
             rows=db.execute("SELECT chat_id,document FROM execution_supervision ORDER BY chat_id").fetchall()
         return [r["chat_id"] for r in rows if json.loads(r["document"]).get("enabled")]
 
+    def _check_feedback_lane(self, db, chat_id, state):
+        """Independent monitoring is concurrent; browser delivery is exclusive."""
+        if not (state.get("enabled") and state.get("automatic_feedback")):
+            return
+        rows=db.execute("SELECT chat_id,document FROM execution_supervision WHERE chat_id<>?",(chat_id,)).fetchall()
+        for row in rows:
+            other=json.loads(row["document"])
+            if other.get("pending_feedback") or (other.get("enabled") and other.get("automatic_feedback")):
+                raise Conflict("Shared automatic feedback browser is occupied; independent monitoring remains available")
+
     def _save(self, snapshot, **changes):
         state={**snapshot,**changes}
         identity={k:state.pop(k) for k in ("chat_id","task_id","plan_version","revision")}
         with self.store.connect() as db:
             db.execute("BEGIN IMMEDIATE")
+            # Admission and write share one transaction so two independent
+            # supervisors cannot acquire the browser delivery lane concurrently.
+            if ((changes.get("enabled") is True and not snapshot.get("enabled"))
+                    or (changes.get("automatic_feedback") is True and not snapshot.get("automatic_feedback"))):
+                self._check_feedback_lane(db,identity["chat_id"],state)
             cur=db.execute("""UPDATE execution_supervision SET revision=revision+1,document=?
                 WHERE chat_id=? AND task_id=? AND plan_version=? AND revision=?""",
                 (json.dumps(state,ensure_ascii=False),identity["chat_id"],identity["task_id"],
@@ -133,8 +148,8 @@ class Supervisor:
         saved=self.plans.read_current(plan.task_id)
         if current.get("task_id")==plan.task_id and saved and saved[0]==plan:
             return current  # idempotent registration, never an implicit resume
-        if self.active():
-            raise Conflict("One supervisor can own the shared feedback browser at a time; pause the existing one")
+        # Monitoring belongs to the individual chat, not the shared browser.
+        # Automatic delivery admission is checked atomically below.
         if current["revision"] and (current.get("state")!="done" or current.get("pending_feedback")):
             raise Conflict("A previous objective is unfinished; do not replace it")
         if current["revision"] and msg[1]<=current["request_created"]:
@@ -165,6 +180,7 @@ class Supervisor:
                 current["task_id"],current["plan_version"],"supervision.archived",current)
         with self.store.connect() as db:
             db.execute("BEGIN IMMEDIATE")
+            self._check_feedback_lane(db,chat_id,settings)
             if current["revision"]:
                 cur=db.execute("UPDATE execution_supervision SET task_id=?,plan_version=?,revision=revision+1,document=? WHERE chat_id=? AND revision=?",
                     (plan.task_id,plan.version,json.dumps(settings,ensure_ascii=False),chat_id,current["revision"]))
@@ -182,7 +198,6 @@ class Supervisor:
             raise Conflict("Reconcile uncertain feedback before resuming")
         if state.get("state")=="done" and settings.get("enabled") is True:
             raise Conflict("Verified objective is complete")
-        if settings.get("enabled") is True and any(c!=chat_id for c in self.active()):raise Conflict("Shared browser supervisor already in use")
         allowed={"enabled","automatic_feedback","idle_seconds","max_no_progress","max_feedback",
                  "remind_index","remind_checkpoint","automatic_review"}
         if set(settings)-allowed:raise ValueError("Unknown supervision setting")
