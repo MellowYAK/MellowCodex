@@ -1,3 +1,7 @@
+## Unreleased - owner feedback consent dialog
+
+- Add a native, UAC-protected OwnerControl feedback dialog with explicit grant/revoke confirmation and exact receipt validation. No Qt dependency, new network endpoint, or change to executor permissions.
+
 ## Unreleased - native feedback consent record
 
 - Add an owner-control-only persistent record for status-only advisory consent, exact chat and URL, connector fingerprint, bounded expiry, independent revision and explicit revocation. Ordinary executor cannot create, read or revoke these records. No dispatch authority, remote enrollment, new permissions or installation enabled.

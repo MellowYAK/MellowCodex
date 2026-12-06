@@ -1,5 +1,10 @@
 # Execution Supervisor - 0.31.0
 
+## Stage 4.2 owner workflow source milestone
+
+A native owner consent dialog has been implemented and compiled. It retains the existing UAC and protected owner pipe checks and can be used in an independently authenticated Windows desktop session without Qt. On the development machine RDP is enabled and TermService running; external connectivity and owner interaction have not been verified. No new network service was added. The dialog is not installed, does not grant consent automatically and does not yet establish MCP dispatch authority. Next: trusted connector identity presentation and bounded permission checking in the gateway, then existing supported integration and acceptance.
+
+
 ## Stage 4.1 native consent record - source milestone
 
 The protected native control path has a separate persisted, revocable status-only consent record for an exact chat, URL and connector fingerprint. Default is no consent; the ordinary executor cannot grant, revoke or read owner-only records. Consent does not authorize dispatch or execution. Initial remote owner enrollment, an owner-facing workflow, verified identity binding, integration and live restart/delivery acceptance are still pending. See VALIDATION.md.
