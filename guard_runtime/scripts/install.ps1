@@ -77,6 +77,11 @@ if(-not ([IO.Path]::GetFullPath($TestPython)).Equals([IO.Path]::GetFullPath($Bas
  throw 'Trusted independent test Python must match pinned installer BasePython'
 }
 
+# Do not provision into or mutate an existing interpreter. The owner supplies
+# an independent, pinned test environment with the project test dependencies.
+& $TestPython -I -B -c 'import pytest, fastapi, httpx, mcp; print(pytest.__version__)'
+if($LASTEXITCODE -ne 0){throw 'Independent test environment lacks locked project test dependencies; provision it before installing Guard'}
+
 if((Get-Content -LiteralPath (Join-Path $SourceRoot 'VERSION') -Raw).Trim() -ne '0.1.1'){throw 'Package version mismatch'}
 foreach($name in @('__init__.py','core.py','journal.py','supervisor.py','config.py','mcp_server.py')){
  if(-not (Test-Path -LiteralPath (Join-Path $SourceRoot ('mellow_guard\'+$name)) -PathType Leaf)){throw ('A/D module missing: '+$name)}

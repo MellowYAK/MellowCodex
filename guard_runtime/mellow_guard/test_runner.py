@@ -95,8 +95,14 @@ class StagedPatchTester:
             env = dict(os.environ)
             env["PYTHONDONTWRITEBYTECODE"] = "1"
             env["PYTHONNOUSERSITE"] = "1"
-            command = [str(self.python), "-I", "-B", "-m", "unittest", "discover",
-                       "-s", "tests", "-p", target]
+            # Project tests use pytest; retain the installed interpreter, exact
+            # allowlisted target, deadline and before/after byte verification.
+            env["PYTEST_DISABLE_PLUGIN_AUTOLOAD"] = "1"
+            env.pop("PYTEST_ADDOPTS", None)
+            env.pop("PYTEST_PLUGINS", None)
+            command = [str(self.python), "-I", "-B", "-m", "pytest", "-q",
+                       "-p", "no:cacheprovider", "--color=no", "-o", "addopts=",
+                       "tests/" + target]
             timed_out = False
             try:
                 completed = subprocess.run(
@@ -110,7 +116,7 @@ class StagedPatchTester:
                 output = ((exc.stdout or b"") + (exc.stderr or b""))[-8192:].decode("utf-8", "replace")
             after = file_hashes(source)
             source_changed = before != after
-            match = re.search(r"Ran ([1-9][0-9]*) tests? in", output)
+            match = re.search(r"(?m)^=*\s*([1-9][0-9]*) passed(?:, [^\r\n]+)?\s+in [0-9.]+s\s*=*\s*$", output)
             tests_executed = int(match.group(1)) if match else 0
             receipt = {"request_id": request_id, "request_sha256": fingerprint,
                        "candidate_id": candidate_id, "candidate_revision": revision,
@@ -118,7 +124,7 @@ class StagedPatchTester:
                        "manifest_sha256": digest(manifest_data),
                        "changed_files": manifest["changed_files"],
                        "source_hashes_before": before, "source_hashes_after": after,
-                       "target": target, "tests_executed": tests_executed, "runner": "python -I -B -m unittest discover",
+                       "target": target, "tests_executed": tests_executed, "runner": "python -I -B -m pytest",
                        "exit_code": exit_code, "timeout": timed_out,
                        "timed_out": timed_out,
                        "timeout_seconds": timeout, "source_changed": source_changed,

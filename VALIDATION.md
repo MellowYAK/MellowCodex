@@ -1,3 +1,9 @@
+## 2026-12-07 - Guard test compatibility preparation
+
+- Independent test environment E:\AI\tools\guard-test-venv-stage43, provisioned from existing requirements.lock.txt; 127 packages, pytest 9.2.0. Actual original remote and scoped Stage 4 regressions: 33 passed, task 0ae1aab92daf4421a47da33ea99114c5. Actual synthetic subprocess fixture: 5 passed, task 174afbb5bb394747943cd8945b44e5c4. Existing acceptance tests unchanged.
+- Guard installed baseline 0.1.1-9d12bd446a922fd3: all 24 source members matched tracked baseline after line-ending normalization, installed manifest hashes verified, task 3c07559803724dcc8a74dc5e920b0938. Candidate 97ceeb9455f948d7aae4922a1397e7e4 rev22 and failed receipt retained.
+- New independent environment is a development test artifact, not an approved protected interpreter. The existing installer and start scripts require the owner-selected pinned trusted interpreter; no change to this check. Actual protected release preparation/activation requires the supported owner workflow, review of the source and trusted interpreter, and preservation of existing configuration. No live Guard or Hub changes.
+
 ## 2026-12-06 - Stage 4.3 protected upgrade preparation
 
 - Task 7aad0704e28c4f6ca75a6f075c49cf01 rev9: corrected PowerShell HOME automatic variable collision; parser and real installed-baseline dry run passed, wrong package and baseline rejected, fresh install still rejects existing service. No service change.
