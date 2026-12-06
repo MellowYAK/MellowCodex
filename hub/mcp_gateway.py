@@ -773,6 +773,26 @@ async def execution_supervisor_status(chat_id:str)->dict:
     """Inspect the persisted supervision goal, exact acceptance criteria, progress, feedback budget and available request/task IDs for THIS local chat. Does not send messages or run work."""
     return await local('/api/chats/'+ident(chat_id)+'/supervision')
 
+@mcp.tool(annotations=READ)
+async def execution_supervisor_list(include_deleted:bool=False)->dict:
+    """List persisted supervisors and their independent lifecycle states and revisions. No message contents, task execution or remote delivery."""
+    return await local('/api/execution-supervisors?include_deleted='+('true' if include_deleted else 'false'))
+
+
+@mcp.tool(annotations=WRITE)
+async def execution_supervisor_lifecycle(chat_id:str,expected_revision:int,operation:Literal["pause","resume","cancel","delete"],user_confirmed:bool=False)->dict:
+    """On explicit human instruction only, pause, resume, cancel or archive/delete the exact selected supervision record. Obtain its current revision with status. Delete preserves plan/evidence history and does not delete chats, tasks, source or artifacts. No new execution or delivery authority; unresolved delivery remains protected. Do not use to override a user stop, refusal, approval or policy boundary."""
+    return await local('/api/chats/'+ident(chat_id)+'/supervision/lifecycle',
+        dict(expected_revision=expected_revision,operation=operation,user_confirmed=user_confirmed))
+
+
+@mcp.tool(annotations=WRITE)
+async def execution_supervisor_edit_plan(chat_id:str,expected_revision:int,plan:dict,user_confirmed:bool=False)->dict:
+    """On explicit human instruction, revise ordered steps or remove a step of this objective. Use current status plan, same task_id, original goal, constraints and final criteria, next version and matching step plan_version. Adjust dependencies consistently. Edit pauses supervision, invalidates obsolete review grants and disables automatic feedback; evidence is reevaluated on resume. Never remove or weaken mandatory final evidence or an approval/authorization requirement. No new tool execution or remote send."""
+    return await local('/api/chats/'+ident(chat_id)+'/supervision/plan-edit',
+        dict(expected_revision=expected_revision,plan=plan,user_confirmed=user_confirmed))
+
+
 @mcp.tool(annotations=WRITE)
 async def execution_supervisor_draft(chat_id:str,request_message_id:str,anchor_task_id:str)->dict:
     """Only when the human explicitly requests a local-model plan draft: generate editable, ordered proposed steps and acceptance criteria from the selected mirrored original request. Read execution_supervisor_status first for the exact request and anchor. Uses the configured local inference engine without tools, does not start or save a plan, does not change permissions or send messages. Review missing fields and use the existing execution_supervisor_start only after the human has authorized registration. Direct MCP callers can instead propose a V2 plan themselves without invoking local inference."""

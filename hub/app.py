@@ -179,6 +179,42 @@ async def execution_supervision_settings(chat_id:str,body:ExecutionSupervisionSe
     app.state.bridge.supervisor.configure(chat_id,data.pop('expected_revision'),**data)
     return supervision_view(chat_id)
 
+class SupervisorLifecycleChange(BaseModel):
+    expected_revision:int=Field(ge=1)
+    operation:Literal["pause","resume","cancel","delete"]
+    user_confirmed:bool=False
+
+
+class SupervisorPlanEdit(BaseModel):
+    expected_revision:int=Field(ge=1)
+    plan:dict
+    user_confirmed:bool=False
+
+
+@app.get('/api/execution-supervisors')
+async def execution_supervision_list(include_deleted:bool=False):
+    # Existing authenticated Hub API; no message bodies or plan contents.
+    return {"supervisors":app.state.bridge.supervisor.list_supervisors(include_deleted=include_deleted)}
+
+
+@app.post('/api/chats/{chat_id}/supervision/lifecycle')
+async def execution_supervision_lifecycle(chat_id:str,body:SupervisorLifecycleChange):
+    from .conversations import Conversations
+    Conversations(store).get(chat_id)
+    app.state.bridge.supervisor.lifecycle(chat_id,body.expected_revision,body.operation,
+                                          user_confirmed=body.user_confirmed)
+    return supervision_view(chat_id)
+
+
+@app.post('/api/chats/{chat_id}/supervision/plan-edit')
+async def execution_supervision_plan_edit(chat_id:str,body:SupervisorPlanEdit):
+    from .conversations import Conversations
+    Conversations(store).get(chat_id)
+    app.state.bridge.supervisor.edit_plan(chat_id,body.expected_revision,body.plan,
+                                          user_confirmed=body.user_confirmed)
+    return supervision_view(chat_id)
+
+
 class SupervisorProviderSettings(BaseModel):
     expected_revision:int=Field(ge=1)
     provider:Literal["local","chatgpt"]

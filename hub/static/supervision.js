@@ -15,6 +15,7 @@
     const v=await api(path(id));if(opened!==id||!dialog.open||(preserveDraft&&dirty))return;
     body.replaceChildren();
     const s=v.state,plan=newPlan?null:v.plan;
+    const terminal=['done','cancelled','deleted'].includes(s.state);
     const connection=v.connection||{};
     const lifecycle=el('section');
     lifecycle.append(el('h3','מצב הפיקוח והחיבור'),
@@ -31,18 +32,45 @@
       lifecycle.append(el('p','מסירה: '+delivery));
       if(s.last_feedback_at)lifecycle.append(el('p','משוב אחרון שנרשם: '+new Date(s.last_feedback_at*1000).toLocaleString()));
       if(s.last_error)lifecycle.append(el('p','תקלה מדווחת: '+s.last_error));
-      if(s.state!=='done'){
+      if(!terminal){
         const toggle=button(s.enabled?'השהה פיקוח':'חדש פיקוח',()=>safe(async()=>{
           if(opened!==id||selected!==id||!lifecycle.isConnected)throw Error('השיחה השתנתה');
           if(dirty&&!confirm('להשליך עריכה מקומית שלא נשמרה ולעדכן את מצב הפיקוח?'))return;
           if(!s.enabled&&!confirm('לחדש פיקוח על היעד הקיים? אין בכך הרשאת שליחה חדשה.'))return;
-          await api(path(id)+'/settings',{expected_revision:s.revision,enabled:!s.enabled});
+          await api(path(id)+'/lifecycle',{expected_revision:s.revision,operation:s.enabled?'pause':'resume',user_confirmed:true});
           dirty=false;await render(id);
         }));
         if(!s.enabled&&s.pending_feedback)toggle.disabled=true;
         lifecycle.append(toggle);
       }
     }
+    if(plan&&s.state!=='deleted'){
+      for(const [operation,label] of [['cancel','בטל פיקוח'],['delete','מחק פיקוח']]){
+        if(operation==='cancel'&&terminal)continue;
+        const control=button(label,()=>safe(async()=>{
+          if(opened!==id||selected!==id||!lifecycle.isConnected)throw Error('השיחה השתנתה');
+          if(!confirm(label+' עבור השיחה הנוכחית בלבד? המשימות, הקוד וההיסטוריה יישמרו.'))return;
+          await api(path(id)+'/lifecycle',{expected_revision:s.revision,operation,user_confirmed:true});
+          dirty=false;await render(id);
+        }));
+        control.disabled=!!s.pending_feedback;
+        lifecycle.append(control);
+      }
+    }
+    const overview=el('details');
+    overview.append(el('summary','כל המפקחים העצמאיים'));
+    const records=el('section');
+    const refreshList=button('הצג רשימת מפקחים',()=>safe(async()=>{
+      const result=await api('/execution-supervisors');
+      if(opened!==id||!overview.isConnected)return;
+      records.replaceChildren();
+      for(const item of result.supervisors||[]){
+        records.append(el('p',(item.chat_id===id?'שיחה נוכחית: ':item.chat_id+' · ')+item.state+' · '+(item.enabled?'פעיל':'לא פעיל')));
+      }
+      if(!result.supervisors?.length)records.append(el('p','אין מפקחים רשומים'));
+    }));
+    overview.append(refreshList,records);
+    lifecycle.append(overview,el('p','פיקוח מקביל אינו מחייב שימוש בדפדפן. מסירה אוטומטית נשארת בערוץ משותף אחד, בכפוף להרשאה.'));
     body.append(lifecycle);
     if(plan){
       body.append(el('h3','היעד המקורי'),el('p',plan.goal));
@@ -50,7 +78,44 @@
       body.append(el('p','קריטריונים פתוחים: '+(s.missing_criteria||[]).join(', ')),el('p','משובים: '+s.total_feedback+'/'+s.max_feedback));
       if(s.pending_feedback)body.append(el('p','משוב ממתין לאימות מסירה. אין לשלוח שוב באופן אוטומטי.'));
       if(s.guidance)body.append(el('h3','הנחיית המפקח'),el('p',s.guidance));
-      if(s.state==='done')body.append(button('הגדרת יעד חדש',()=>safe(async()=>{newPlan=true;dirty=true;await render(id)})));
+      if(terminal){
+        body.append(button('הגדרת יעד חדש',()=>safe(async()=>{newPlan=true;dirty=true;await render(id)})));
+        return;
+      }
+      const editor=el('details');
+      editor.append(el('summary','עריכת שלבי התוכנית'));
+      const draft=JSON.parse(JSON.stringify(plan));
+      draft.version+=1;
+      for(const step of draft.steps)step.plan_version=draft.version;
+      const edits=el('section');
+      const drawSteps=()=>{
+        edits.replaceChildren();
+        for(const step of draft.steps){
+          const line=el('section');
+          const objective=field('מטרת שלב '+step.id,'text',step.objective);
+          objective.input.oninput=()=>{step.objective=objective.input.value;dirty=true};
+          const remove=button('הסר שלב '+step.id,()=>{
+            if(draft.steps.length<=1)return;
+            if(!confirm('להסיר את השלב ואת ההפניות אליו מהתוכנית המוצעת? תנאי הסיום המקוריים נשמרים.'))return;
+            draft.steps=draft.steps.filter(x=>x.id!==step.id);
+            for(const other of draft.steps)other.dependencies=other.dependencies.filter(x=>x!==step.id);
+            dirty=true;drawSteps();
+          });
+          remove.disabled=draft.steps.length<=1||!!s.pending_feedback;
+          objective.input.disabled=!!s.pending_feedback;
+          line.append(objective.wrap,remove);edits.append(line);
+        }
+      };
+      drawSteps();
+      const saveEdit=button('שמור גרסת תוכנית חדשה',()=>safe(async()=>{
+        if(opened!==id||selected!==id||!editor.isConnected)throw Error('השיחה השתנתה');
+        if(!confirm('לשמור את השינויים בתוכנית? הפיקוח יושהה, אישורי ביקורת ישנים יבוטלו ומשוב אוטומטי יכובה עד להגדרה מפורשת.'))return;
+        await api(path(id)+'/plan-edit',{expected_revision:s.revision,plan:draft,user_confirmed:true});
+        dirty=false;await render(id);
+      }));
+      saveEdit.disabled=!!s.pending_feedback;
+      editor.append(edits,saveEdit,el('p','היעד, המגבלות ותנאי הסיום המקוריים נשמרים.'));
+      body.append(editor);
       const provider=s.review_provider||'local';
       const providerPanel=el('section');
       providerPanel.append(el('h3','מפקח חכם'));
