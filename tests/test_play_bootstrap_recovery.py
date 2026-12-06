@@ -25,6 +25,8 @@ def test_uncertain_bootstrap_preserves_evidence_without_submit(tmp_path,draft):
     assert c.state["pending_outbound_text"]=="Bootstrap pending"
     assert c.state["play_bootstrap"]=="submission_uncertain"
     bridge.submit_owned_draft.assert_not_called()
+    bridge.connect.assert_not_called()
+    bridge.read.assert_not_called()
 
 @pytest.mark.parametrize("phase",["waiting_task","sending_feedback"])
 def test_invalid_task_phase_fails_closed_without_browser(tmp_path,phase):

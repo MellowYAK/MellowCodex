@@ -339,7 +339,15 @@ class ChatGPTBridge:
         if state['generating']:raise SubmissionBlocked('generating','ChatGPT is still generating a response. No message was sent.')
         if state['draft'].strip():raise SubmissionBlocked('draft_present','ChatGPT has an unsent draft. It was preserved; no message was sent.')
         page=self.browser.page
+        target=self.tab_id
+        instance=getattr(self.browser,'instance',None)
+        def check_target():
+            if (self.browser.page is not page or self.tab_id!=target
+                    or getattr(self.browser,'instance',None)!=instance
+                    or page.url!=state['url']):
+                raise SubmissionBlocked('target_changed','Original message target changed; no submission attempted.')
         composer=page.locator(COMPOSER)
+        self.opening_stage='send_prepare'
         self.pending={'url':state['url'],'replies':len(state['replies']),'users':len(state['users']),'sent_at':time.time(),'user_ids':[m['id'] for m in state.get('user_messages',[])],'reply_ids':[m['id'] for m in state['replies']],'text':text}
         if getattr(self,'on_outbound',None):self.on_outbound(text)
         attachment='not_requested'
@@ -386,9 +394,14 @@ class ChatGPTBridge:
                 raise ObservationError('No unambiguous compatible upload input was available. No message or file was sent.')
         # Upload processing can resize a background Qt page to zero. Restore
         # the same page viewport before addressing the composer; never reupload.
+        self.opening_stage='send_viewport'
         await self.browser.connect()
+        check_target()
         if expected_turn is not None:check_turn(await self.read(),owned_draft='')
+        check_target()
+        self.opening_stage='send_fill'
         await composer.fill(text,timeout=8000)
+        self.opening_stage='send_button_wait'
         send=page.locator(SEND)
         # React may mount the send control after the composer input event.
         # Wait for one enabled control, including the initially absent case.
@@ -400,8 +413,11 @@ class ChatGPTBridge:
         # tabs and uses normal browser input rather than an untrusted JS click.
         # Activate once; only a new matching message proves delivery.
         if expected_turn is not None:check_turn(await self.read(),owned_draft=text)
+        check_target()
+        self.opening_stage='send_activation'
         if getattr(self,'on_submission',None):self.on_submission()
         await send.press('Enter',timeout=8000)
+        self.opening_stage='send_receipt_wait'
         for _ in range(120):
             await asyncio.sleep(.25);latest=await self.read()
             if latest.get('user_messages'):

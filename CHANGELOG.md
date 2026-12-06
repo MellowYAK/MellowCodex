@@ -1207,3 +1207,7 @@ Explicit local owner feedback-only browser binding for an existing MCP chat. No 
 ## 0.32.0rc15
 
 - Failed PLAY bootstrap without a task cannot enter task feedback or submit a draft during reconciliation. Invalid task phase is stopped without altering outbound evidence. Distinguish bootstrap connection, observation, send and receipt phases.
+
+## 0.32.0rc16
+
+- Persist exact outbound browser target and instance before composer input, reject changes before submission, and record send failure stage. Legacy uncertain bootstrap with missing target is not automatically reconciled against another tab.

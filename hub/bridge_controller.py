@@ -70,7 +70,9 @@ class BridgeController:
         self.state['enabled']=False;self.state['phase']='stopped';self.save()
     def record_send_failure(self,exc):
         blocked=isinstance(exc,SubmissionBlocked)
-        self.state.update(enabled=False,phase='connection_attention' if blocked else 'send_uncertain',error=str(exc))
+        stage=getattr(self.bridge,'opening_stage',None)
+        self.state['send_failure_stage']=stage
+        self.state.update(enabled=False,phase='connection_attention' if blocked else 'send_uncertain',error=str(exc) or type(exc).__name__)
         if blocked:self.state.update(play_bootstrap='not_sent',send_block_reason=exc.reason)
         else:
             self.state.pop('send_block_reason',None)
@@ -92,6 +94,8 @@ class BridgeController:
         self.state.setdefault('own_texts',[]).append(text)
         self.state['pending_outbound_text']=text
         self.state['outbound_stage']='preparing'
+        self.state['outbound_target_id']=getattr(self.bridge,'tab_id',None)
+        self.state['outbound_browser_instance']=getattr(getattr(self.bridge,'browser',None),'instance',None)
         self.state['outbound_key']=key
         self.transcript.append(self.state.get('chat_id'),'local_agent','agent_to_chatgpt',text,key,status='sending')
         self.save()
@@ -127,7 +131,22 @@ class BridgeController:
             expected=next((m['text'] for m in self.transcript.list(self.state['chat_id']) if m['dedupe_key']==key and m['status']=='sending'),None)
         if not expected:return False
         async with self.engine.lock:
-            ready=await self.bridge.connect()
+            target=self.state.get('outbound_target_id')
+            instance=self.state.get('outbound_browser_instance')
+            # A transient homepage URL is not a conversation identity.
+            # Do not resolve a bootstrap against whichever tab happens to be selected.
+            if self.state.get('play_bootstrap')=='submission_uncertain' and not self.state.get('task_id') and not target:
+                self.state.update(enabled=False,phase='connection_attention',
+                                  error='Original bootstrap target was not recorded; no automatic reconciliation.')
+                self.save();return False
+            if target:
+                browser=getattr(self.bridge,'browser',None)
+                if browser is None or not instance or getattr(browser,'instance',None)!=instance:
+                    return False
+                ready=await self.bridge.connect(target)
+                if getattr(self.bridge,'tab_id',None)!=target:return False
+            else:
+                ready=await self.bridge.connect()
             if not ready.get('ready'):return False
             current=await self.bridge.read()
         baseline=self.state.get('outbound_baseline',self.state.get('seen_user_ids',[]))
