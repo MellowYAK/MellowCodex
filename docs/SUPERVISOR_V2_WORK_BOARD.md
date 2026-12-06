@@ -1,6 +1,6 @@
 # MellowCodex — Supervisor V2: לוח עבודה מרכזי לכל הצ'אטים
 
-**גרסת לוח: 4 | תאריך פתיחה: 2026-12-06 | מטרה: השלמה בפועל של מפקח ChatGPT עצמאי.**
+**גרסת לוח: 5 | תאריך פתיחה: 2026-12-06 | מטרה: השלמה בפועל של מפקח ChatGPT עצמאי.**
 
 ## 1. נקודת האמת והיקף העבודה
 
@@ -19,7 +19,7 @@
 | מזהה | משימה | מצב | בעלים / צ'אט | ענף עבודה / קומיט | תנאי לסיום |
 |---|---|---|---|---|---|
 | S1 | חיבור דו-כיווני למפקח ChatGPT: קבלת ראיות והחזרת ביקורת | IMPLEMENTED — awaiting integration | b9037c5b291c4bab961359ef19f2d9f3 | feature/supervisor-v2-s1-b9037c5b / db71668aebd95783ab08e24eb1c9a5d020dab69f | קבלת ביקורת אמיתית ומיוחסת מהצ'אט המפקח במסלול נתמך, שיוך ראיות, תוקף, הרשאה, מניעת כפילות; לא להציג קלט מדומה כחיבור |
-| S2 | שילוב ביקורת ומשוב | CLAIMED | b9037c5b291c4bab961359ef19f2d9f3 | feature/supervisor-v2-s2-b9037c5b / 5cc98a0 | ביקורת עדכנית מוצגת לצ'אט המבצע במסלול מורשה; מצב לא גמור ניכר; מסירה נבדקת; אין הרשאת ביצוע מתוך טקסט ביקורת, אין עקיפת מגבלות |
+| S2 | שילוב ביקורת ומשוב | IMPLEMENTED — awaiting integration | b9037c5b291c4bab961359ef19f2d9f3 | feature/supervisor-v2-s2-b9037c5b / 4e63c8d4fd967aec03b11fd20a568d98e52a13ef | ביקורת עדכנית מוצגת לצ'אט המבצע במסלול מורשה; מצב לא גמור ניכר; מסירה נבדקת; אין הרשאת ביצוע מתוך טקסט ביקורת, אין עקיפת מגבלות |
 | S3 | מחזור פיקוח וממשק | OPEN — תשתית קיימת | פנוי | 5cc98a0 | מצב ספק וחיבור, ראיות, ביקורת אחרונה, סטטוס מסירה, היסטוריה, השהיה/סיום מוצגים באופן אמין; הגדרות משותפות ל־UI ול־MCP |
 | S4 | אינטגרציה, קבלה אחת כוללת, פרסום ופריסה | WAITING — תלוי S1–S3 | פנוי; אינטגרטור אחד בלבד | — | מיזוג שינויים ללא דריסה; בדיקות מקוריות וממוקדות נשמרות; קבלת קצה־לקצה ממשית; גרסה סופית 0.32.0 רק אם התקבלה; Guard ACTIVE_VERIFIED; תיעוד |
 
@@ -64,6 +64,9 @@ S4 / אינטגרטור: hub/app.py, hub/mcp_gateway.py, גרסאות, README, C
 
 | 2026-12-06T13:17:54.5557257+02:00 | b9037c5b / S2 | CLAIMED; E:\AI\worktrees\supervisor-v2-s2-b9037c5b; supervisor_service/advisor/providers and new S2 tests only | 5cc98a02003afa429841525eac87c0d6c38c6716 | S1 delivered; S2 advisory integration only |
 
+
+| 2026-12-06T13:20:51.5365482+02:00 | b9037c5b / S2 | IMPLEMENTED; source published; handoff to S4 integrator | 4e63c8d4fd967aec03b11fd20a568d98e52a13ef; task d78ffe7569434afdb846296bc5c26080 | 2 focused tests passed in 2.16s; live delivery not verified |
+
 ## 6. תבנית עדכון חדשה
 
 - Worker/chat ID:
@@ -95,3 +98,14 @@ S4 / אינטגרטור: hub/app.py, hub/mcp_gateway.py, גרסאות, README, C
 - S4 shared-route proposal (not implemented here): expose authenticated MCP submission and matching POST Hub route, owner-authorized read and confirm endpoints; use existing authentication, validation and error mapping. MCP submission must not expose confirmation authority or create approval. Human confirmation must stay under existing owner controls. No automatic send or execution. Do not claim remote reviewer identity from caller-supplied chat ID.
 - S2 consumes only confirmed current semantic_review, not mcp_submission. S3 shows returned draft/source, actual awaiting_human_confirmation, inspection/confirmation and stale state; it must not represent review receipt as verified remote connection. S4 merges the commit, adds route wiring, runs the new tests with integration, verifies actual user-initiated remote exchange and final acceptance. Existing acceptance criteria unchanged.
 - Owner b9037c5b completed implementation and handed source to S4; retain attribution and do not duplicate code. Next action: integration by designated S4 owner only.
+
+### S2 — מסירה לאינטגרטור (b9037c5b, 2026-12-06)
+
+- מצב: IMPLEMENTED / WAITING_INTEGRATION. קוד S2 הושלם בענף נפרד. אין סימון DONE לפני אינטגרציה וקבלה.
+- בסיס: 5cc98a02003afa429841525eac87c0d6c38c6716. ענף: feature/supervisor-v2-s2-b9037c5b. Commit: 4e63c8d4fd967aec03b11fd20a568d98e52a13ef; remote verified. Worktree: E:\AI\worktrees\supervisor-v2-s2-b9037c5b. לשמור עד האינטגרציה. אין תלויות חדשות.
+- קבצים: hub/agent_runtime_v2/supervisor_advisor.py, supervisor_service.py, tests/test_supervisor_v2_s2_annotation.py. לא שונו S1, S3, routes משותפים, או התקנה חיה.
+- ראיה: task d78ffe7569434afdb846296bc5c26080. pytest -q -p no:cacheprovider tests/test_supervisor_v2_s2_annotation.py: 2 passed in 2.16s, exit 0. בדיקות מקור ממוקדות, לא קבלה של שיחה מרוחקת.
+- חוזה S3/S4: confirmed_external_annotation(service,chat_id,revision,inspection=True) מחזיר ביקורת מאושרת ועדכנית בלבד (או None); אימות revision, provider, confirmed history, current basis/context digest, ראיות ומזהי שלבים. inspection=True מציג הסבר בלתי מהימן כנתון ומזהה שלב מותר מהתוכנית המקורית; אינו הרשאת פעולה. אין שימוש ב-mcp_submission לפני אישור.
+- feedback_review_packet הקיים ו-reserve_feedback הקיים כוללים תמצית מובנית של ביקורת חיצונית מאושרת ועדכנית כאשר זמינה; ללא העברת טקסט חופשי או הוראות מהביקורת בהודעה אוטומטית. לא שונו תנאי הזכאות לשליחה, הסכמת המשתמש, אות המשך, זהות שיחה, מגבלות, budget, קבלת receipt, השהיה או עצירה. המלצה אינה גורמת לביצוע או לשליחה. ביקורת שפג תוקפה לא תוצג כעדכנית.
+- אינטגרטור S4: מזג עם S1 ו-S3; בדוק קבלת ביקורת MCP שאושרה ולאחר מכן הצגתה ומשוב במסלול המורשה, כולל מניעת מסירה במצב לא ודאי. מבחן הקוד הנוכחי משתמש במסלול manual import הקיים; אימות משולב עם S1 return עדיין נדרש. אין להציג חיבור או מסירה חיה כמאומתים.
+- מסירת קוד הסתיימה. אין לתפוס S3 או S4 ללא הקצאה חדשה. לא בוצעה פריסה/כיבוי.
