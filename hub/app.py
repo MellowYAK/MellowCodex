@@ -112,6 +112,11 @@ class ExecutionSupervisionStart(BaseModel):
     remind_checkpoint:bool=True
     automatic_review:bool=False
 
+@app.get('/api/chats/{chat_id}/supervision/connection-status')
+async def execution_supervision_connection_status(chat_id:str):
+    return await app.state.bridge.supervisor_connection_status(chat_id)
+
+
 class ExecutionSupervisionProposal(BaseModel):
     request_message_id:str
     anchor_task_id:str
