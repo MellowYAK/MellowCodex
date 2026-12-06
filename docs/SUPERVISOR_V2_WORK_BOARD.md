@@ -1,6 +1,6 @@
 # MellowCodex — Supervisor V2: לוח עבודה מרכזי לכל הצ'אטים
 
-**גרסת לוח: 20 | תאריך פתיחה: 2026-12-06 | מטרה: השלמה בפועל של מפקח ChatGPT עצמאי.**
+**גרסת לוח: 21 | תאריך פתיחה: 2026-12-06 | מטרה: השלמה בפועל של מפקח ChatGPT עצמאי.**
 
 ## 1. נקודת האמת והיקף העבודה
 
@@ -216,3 +216,9 @@ S4 / אינטגרטור: hub/app.py, hub/mcp_gateway.py, גרסאות, README, C
 - Exact installed RC16 base hashes verified for three changed Hub modules; Guard candidate 97ceeb9455f948d7aae4922a1397e7e4 revision 22 staged from 9f24a01103dce62756d3338ac89c5e97f345813c, manifest SHA256 1c62bfb98940fc8fc49dece245466f8c8540b9716a48455e8337c45a66044ae8.
 - Guard test request stage43-compatible-hub-test-18 failed with exit 1, verified=false, ModuleNotFoundError pytest. Independent pinned interpreter runs unittest discovery; test_remote.py requires pytest. Receipt SHA256 0bc73eaf93dac8867910f90ba2d75c40bcda3790868c9247471183bc202c50c8. Source unchanged. No prepare or activation performed. Do not treat an unrelated green test as acceptance.
 - Guard hub status healthy=false, health_basis=unverified, not a proven service outage. No service change or UAC request. Actual protected broker update, scoped owner authorization and live two-session acceptance remain open. Preserve candidate and original test; resolve the supported release verification environment. No new roadmap stages.
+
+### Stage 4.3 — Guard test compatibility source repair
+
+- Source 07fcce8350e150b40c8dae5289395cac7e3ec51f published and remote verified. Corrected pytest invocation, actual 33 original/scoped regressions plus 5 synthetic runner tests passed. No existing acceptance test modified. Independent development test environment E:\AI\tools\guard-test-venv-stage43, 127 locked packages; retained for testing, not trusted for protected activation without owner review.
+- Installed Guard 0.1.1-9d12bd446a922fd3 has all 24 original source members matching baseline, manifest verified. Existing pinned interpreter equality and owner-only handover preserved. No actual protected release or runtime change. Candidate 97ceeb9455f948d7aae4922a1397e7e4 rev22 and failed receipt retained.
+- Next actual action: genuine owner review/provisioning of trusted independent test interpreter and protected Guard install/handover using existing scripts. After verified activation, rerun original test for same candidate with a new request id. Hub deployment, broker upgrade, genuine scoped owner grant and two-session acceptance remain open. No new roadmap steps; no MellowYak changes.
