@@ -15,7 +15,35 @@
     const v=await api(path(id));if(opened!==id||!dialog.open||(preserveDraft&&dirty))return;
     body.replaceChildren();
     const s=v.state,plan=newPlan?null:v.plan;
-    body.append(el('p',s.state+' · '+(s.reason||'לא הוגדר יעד')),el('p','חיבור: '+(v.connection.url||'כתובת שיחה טרם נשמרה')));
+    const connection=v.connection||{};
+    const lifecycle=el('section');
+    lifecycle.append(el('h3','מצב הפיקוח והחיבור'),
+      el('p',(s.enabled?'פיקוח מופעל':'פיקוח אינו מופעל')+' · '+(s.state||'לא הוגדר יעד')+' · '+(s.reason||'')),
+      el('p','כתובת שיחת הביצוע: '+(connection.url||'טרם נשמרה')),
+      el('p','מצב חיבור מדווח: '+(connection.feedback_connection||connection.state||connection.status||'לא אומת')),
+      el('p','כתובת שמורה אינה הוכחה לחיבור פעיל או למסירת הודעה.'));
+    if(plan){
+      lifecycle.append(el('p','ספק ביקורת: '+(s.review_provider==='chatgpt'?'ChatGPT חיצוני':'מודל מקומי')),
+        el('p','משוב אוטומטי: '+(s.automatic_feedback?'מוגדר; כפוף לאימות והסכמה':'כבוי')),
+        el('p','משובים שנשמרו בתקציב: '+(s.total_feedback||0)+' / '+s.max_feedback));
+      const delivery=s.pending_feedback?'ממתין לאימות מסירה; אין ניסיון חוזר':
+        s.last_feedback_receipt?'קיימת קבלת מסירה קודמת':'טרם נרשמה קבלת מסירה';
+      lifecycle.append(el('p','מסירה: '+delivery));
+      if(s.last_feedback_at)lifecycle.append(el('p','משוב אחרון שנרשם: '+new Date(s.last_feedback_at*1000).toLocaleString()));
+      if(s.last_error)lifecycle.append(el('p','תקלה מדווחת: '+s.last_error));
+      if(s.state!=='done'){
+        const toggle=button(s.enabled?'השהה פיקוח':'חדש פיקוח',()=>safe(async()=>{
+          if(opened!==id||selected!==id||!lifecycle.isConnected)throw Error('השיחה השתנתה');
+          if(dirty&&!confirm('להשליך עריכה מקומית שלא נשמרה ולעדכן את מצב הפיקוח?'))return;
+          if(!s.enabled&&!confirm('לחדש פיקוח על היעד הקיים? אין בכך הרשאת שליחה חדשה.'))return;
+          await api(path(id)+'/settings',{expected_revision:s.revision,enabled:!s.enabled});
+          dirty=false;await render(id);
+        }));
+        if(!s.enabled&&s.pending_feedback)toggle.disabled=true;
+        lifecycle.append(toggle);
+      }
+    }
+    body.append(lifecycle);
     if(plan){
       body.append(el('h3','היעד המקורי'),el('p',plan.goal));
       const steps=el('ul');for(const step of plan.steps)steps.append(el('li',((s.verified_steps||[]).includes(step.id)?'✓ ':'○ ')+step.objective));body.append(steps);
@@ -72,7 +100,7 @@
           if(!confirm('לאפשר קריאת חבילת הראיות המוצגת דרך MCP מורשה למשך עשר דקות? אין שליחה אוטומטית או הרשאת ביצוע.'))return;
           const current=await api(path(id));
           const grant=await api(path(id)+'/external-mcp-approve',{expected_revision:current.state.revision,review_id:exchange.review_id,context_digest:exchange.context_digest,user_confirmed:true});
-          invite.value='Review the explicitly approved evidence as an independent advisory reviewer. Call execution_supervisor_external_mcp_fetch with '+JSON.stringify({chat_id:id,review_id:grant.review_id,context_digest:grant.context_digest})+'. Return the structured review for my inspection. Do not execute or send messages to the worker. This invitation expires in 10 minutes.';
+          invite.value='Review the explicitly approved evidence as an independent advisory reviewer. Call execution_supervisor_external_mcp_fetch with '+JSON.stringify({chat_id:id,review_id:grant.review_id,context_digest:grant.context_digest})+'. Then submit the matching structured ExternalReviewReply JSON via execution_supervisor_external_mcp_submit using the same chat_id, review_id and context_digest plus reply_text. Submission is advisory and awaits human confirmation. Do not execute or send messages to the worker. This invitation expires in 10 minutes.';
           dirty=true;
         }));
         const copyInvite=button('העתק הזמנה קצרה למפקח',()=>safe(async()=>{
@@ -81,6 +109,29 @@
           toast('ההזמנה הועתקה, ללא תוכן הראיות וללא שליחה');
         }));
         providerPanel.append(el('p','מפקח MCP: פתח שיחת ChatGPT נפרדת המחוברת ל־MellowCodex, אשר את החבילה ושלח לה את ההזמנה הקצרה. לאחר בדיקת התשובה אשר שמירת ביקורת. אין צורך להעתיק את הראיות.'),approveHandoff,invite,copyInvite);
+        const returned=s.external_review_pending?.mcp_submission;
+        if(returned){
+          const returnedBox=el('section');
+          returnedBox.append(el('h3','ביקורת שהתקבלה — ממתינה לבדיקה ואישור'),
+            el('p','מקור מדווח: MCP; זהות החשבון המרוחק לא אומתה. אין הרשאת ביצוע.'),
+            el('p','זמן קבלה: '+new Date(returned.received_at*1000).toLocaleString()));
+          const inspected=el('pre',JSON.stringify(returned.reply?.review||{},null,2));
+          inspected.style.whiteSpace='pre-wrap';inspected.style.overflowWrap='anywhere';
+          returnedBox.append(inspected);
+          const confirmReturned=button('אשר את הביקורת שהוצגה',()=>safe(async()=>{
+            if(opened!==id||selected!==id||!returnedBox.isConnected)throw Error('השיחה השתנתה');
+            if(!confirm('לשמור את הביקורת המוצגת כהמלצה בלבד? הראיות ייבדקו מחדש.'))return;
+            confirmReturned.disabled=true;
+            try{
+              await api(path(id)+'/external-mcp-confirm',{expected_revision:s.revision,submission_id:returned.submission_id,user_confirmed:true});
+              dirty=false;await render(id);
+            }finally{if(confirmReturned.isConnected)confirmReturned.disabled=false}
+          }));
+          if(!s.enabled||s.pending_feedback)confirmReturned.disabled=true;
+          returnedBox.append(confirmReturned,el('p','אם הראיות השתנו, השרת ידחה את האישור. רענן את המצב לפני הכנת חבילה חדשה.'));
+          providerPanel.append(returnedBox);
+          prepare.disabled=true;approveHandoff.disabled=true;submit.disabled=true;
+        }
         if(s.external_review_pending?.mcp_handoff){
           const expires=new Date(s.external_review_pending.mcp_handoff.expires_at*1000);
           providerPanel.append(el('p','אישור שיתוף אחרון עד '+expires.toLocaleTimeString()+'; התוקף תלוי גם בראיות העדכניות.'));
@@ -98,8 +149,24 @@
           }finally{apiReview.disabled=false}
         }));
         providerPanel.append(apiModel.wrap,apiReview);
-        if(!s.enabled||s.pending_feedback)apiReview.disabled=true;
-        if(s.external_review_history?.length)providerPanel.append(el('p','ביקורות חיצוניות שמורות: '+s.external_review_history.length));
+        if(!s.enabled||s.pending_feedback||returned)apiReview.disabled=true;
+        if(s.external_review_history?.length){
+          const history=el('details');history.append(el('summary','היסטוריית ביקורות ('+s.external_review_history.length+')'));
+          for(const entry of [...s.external_review_history].reverse()){
+            const item=el('section');
+            item.append(el('p',(entry.recorded_at?new Date(entry.recorded_at*1000).toLocaleString():'זמן לא ידוע')+' · '+(entry.source||'מקור לא ידוע')),
+              el('p',entry.classification||''),el('p',entry.explanation||''));
+            if(entry.evidence_action_ids?.length)item.append(el('p','ראיות: '+entry.evidence_action_ids.join(', ')));
+            item.append(el('p','רשומה היסטורית; אינה הרשאה לפעולה.'));
+            history.append(item);
+          }
+          providerPanel.append(history);
+        }
+        providerPanel.append(button('בדוק אם התקבלה ביקורת',()=>safe(async()=>{
+          if(opened!==id||selected!==id)throw Error('השיחה השתנתה');
+          if(dirty&&!confirm('לרענן מצב ולהשליך טיוטה מקומית שלא נשמרה?'))return;
+          dirty=false;await render(id);
+        })));
         if(!s.enabled||s.pending_feedback){prepare.disabled=true;submit.disabled=true}
       }
       body.append(providerPanel);
@@ -109,7 +176,7 @@
         reviewBox.replaceChildren();
         if(!result)return;
         const data=result.review||{};
-        reviewBox.append(el('h3',data.source==='openai_api_review'?'ביקורת OpenAI API (ייעוץ בלבד)':data.provider==='chatgpt'?'ביקורת ChatGPT שסופקה על ידי המשתמש (ייעוץ בלבד)':'הערכת מודל מקומי (ייעוץ בלבד)'),el('p',result.current?'מבוססת על הראיות הנוכחיות':'הראיות השתנו; הערכה קודמת בלבד'),
+        reviewBox.append(el('h3',data.source==='approved_mcp_handoff'?'ביקורת שהתקבלה דרך MCP ואושרה (ייעוץ בלבד)':data.source==='openai_api_review'?'ביקורת OpenAI API (ייעוץ בלבד)':data.provider==='chatgpt'?'ביקורת ChatGPT שסופקה על ידי המשתמש (ייעוץ בלבד)':'הערכת מודל מקומי (ייעוץ בלבד)'),el('p',result.current?'מבוססת על הראיות הנוכחיות':'הראיות השתנו; הערכה קודמת בלבד'),
           el('p',data.classification||''),el('p',data.explanation||''));
         if(result.current&&data.next_step_id){
           const nextStep=plan.steps.find(x=>x.id===data.next_step_id);
@@ -117,7 +184,13 @@
         }
         if(data.evidence_action_ids?.length)reviewBox.append(el('p','מזהי ראיות: '+data.evidence_action_ids.join(', ')));
       }
-      showSemantic(semantic);body.append(reviewBox);
+      // For external reviews the integrator exposes the stricter current
+      // S2 projection. Do not claim current evidence from a historical entry.
+      if(provider==='chatgpt'&&semantic){
+        const projection=v.confirmed_external_annotation;
+        showSemantic(projection?.current?{current:true,review:{...semantic.review,...projection}}:{...semantic,current:false});
+      }else showSemantic(semantic);
+      body.append(reviewBox);
       if(s.automatic_review){
         const attempt=s.semantic_review_attempt;
         body.append(el('p','הערכה מקומית אוטומטית: '+(attempt?attempt.status+' · '+attempt.count+'/20':'ממתינה לראיות חדשות')));
