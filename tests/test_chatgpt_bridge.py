@@ -161,7 +161,7 @@ def test_web_send_waits_for_new_completed_reply(monkeypatch):
    async def press(self,key,**kwargs):
     assert key=='Enter'
     state['users'].append(state['draft']);state['draft']='';state['replies'].append({'id':'reply1','text':'Verified answer'})
-  bridge.browser=SimpleNamespace(page=SimpleNamespace(url=state['url'],locator=lambda selector:Locator(selector)),connect=lambda:asyncio.sleep(0))
+  bridge.browser=SimpleNamespace(page=SimpleNamespace(locator=lambda selector:Locator(selector)),connect=lambda:asyncio.sleep(0))
   async def read():return state
   bridge.read=read
   result=await bridge.ask('A synthetic test question',timeout=6)
@@ -317,7 +317,7 @@ def test_send_ack_when_dom_message_count_shrinks(tmp_path,initial_send_count):
    async def press(self,key,**kwargs):
     assert key=='Enter'
     state['users']=['old',state['draft']];state['user_messages']=[{'id':'u9','text':'old'},{'id':'new','text':state['draft']}];state['draft']=''
-  bridge.browser=SimpleNamespace(page=SimpleNamespace(url=state['url'],locator=lambda selector:Locator()),connect=lambda:asyncio.sleep(0))
+  bridge.browser=SimpleNamespace(page=SimpleNamespace(locator=lambda selector:Locator()),connect=lambda:asyncio.sleep(0))
   async def read():return state
   bridge.read=read
   result=await bridge.send('New message')

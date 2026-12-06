@@ -156,3 +156,5 @@ A failed initial PLAY handshake is not task feedback. A missing task ID must not
 ### RC16 exact outbound identity
 
 Persist target ID and desktop instance alongside outbound intent. Before submission, the original page, target, instance and URL must still match. Send stages distinguish viewport, composer fill, button wait, activation and receipt. An old uncertain bootstrap without a recorded target cannot be automatically reconciled by selecting a homepage. This is reliability hardening, not authorization to retry or continue work.
+
+RC16 final candidate uses fresh observations before existing send actions, with the original acceptance tests preserved. Legacy uncertain attempts remain unresolved; do not replay them.
