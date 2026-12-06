@@ -7,7 +7,7 @@ This installer preserves the current PySide6 / QtWebEngine desktop and existing 
 1. On Windows 11 x64, extract the private installer kit locally. A working Internet connection, free storage and an interactive Windows user account are required.
 2. Double-click Install-MellowCodex.cmd in the kit root. Follow the 8 numbered stages. Normal application processes should not run elevated.
 3. The setup verifies platform and paths, copies only application source, downloads SHA256-locked UV, Ollama and OpenCode, installs Python 3.12.16 and the locked Python environment including Qt/PySide6. It installs Chromium for Playwright if not skipped.
-4. Protected setup requires a separate Windows UAC approval for MellowGuard and MellowOwnerBroker. The private OwnerBroker binary was built on the owner's source machine and is NOT Authenticode-signed. It requires a second explicit confirmation: INSTALL UNSIGNED BROKER. Never publish it to GitHub.
+4. Protected setup requires a separate Windows UAC approval for MellowGuard and MellowOwnerBroker. If no broker bundle or signed MSI is supplied, setup builds an unsigned local bundle from the checked-out owner_broker source. Existing private broker bundles are still supported. The unsigned binary is NOT Authenticode-signed. It requires a second explicit confirmation: INSTALL UNSIGNED BROKER. Never publish it to GitHub.
 5. Setup builds new Windows-specific owner identity, Guard state and credentials. It never imports the original computer's saved chats, tokens, private credentials, SQLite, browser profile or model weights.
 6. Setup registers existing Codex owned startup/recovery tasks, then makes desktop shortcuts named MellowCodex Start and MellowCodex Stop. Start delegates to original start.ps1. Stop delegates to original stop.ps1, asks to type STOP, honors process owner checks and the manual-stop/Watchdog policy.
 7. Check setup messages and receipts in the target installation's state\installer directory. A protected step failure stops the installer and must never be treated as success.
@@ -15,7 +15,7 @@ This installer preserves the current PySide6 / QtWebEngine desktop and existing 
 
 ## Included and excluded
 
-The Git-ready source is Python, PowerShell, UI/source files, dependency lock, config templates, installation scripts, documentation and checksums. The PRIVATE ZIP additionally includes payload/MellowGuard-source-0.1.1-...zip and payload/MellowOwnerBroker-unsigned-native-source.zip, with SHA256 sidecars. These private payloads must never be committed.
+The Git-ready source is Python, PowerShell, UI/source files, dependency lock, config templates, installation scripts, documentation and checksums. The PRIVATE ZIP additionally includes payload/MellowGuard-source-0.1.1-...zip and payload/MellowOwnerBroker-unsigned-native-source.zip, with SHA256 sidecars. These private payloads must never be committed. The native C# source and build scripts are now tracked under owner_broker/; generated executables, ZIP and checksum sidecar stay local. A separate authorized Guard bundle is still required.
 
 The installer does not include preinstalled Python, virtual environments, PySide6 wheels, Node runtimes, downloaded Ollama models, caches, backups, old release archives, current Windows services/credentials/keys, personal SQLite, logs, browser profiles or other user data.
 

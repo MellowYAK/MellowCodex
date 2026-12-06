@@ -1,3 +1,7 @@
+# Native OwnerBroker source integration
+
+The native Windows broker source and build scripts are in [owner_broker/](owner_broker/README.md). Windows setup can generate the unsigned broker package from the checkout when needed. Protected installation still requires owner approval and the separate authorized Guard package. No prebuilt broker binaries are committed.
+
 ## 0.32.0rc1 - Supervisor V2 development preview
 
 This feature-branch preview consolidates the tested local and ChatGPT advisory review changes without claiming the final 0.32.0 release. Manual separate-chat review and optional user-approved OpenAI API review are distinct from an automated connection to a second ChatGPT conversation. See docs/EXECUTION_SUPERVISOR.md for limitations. Preview source publication is not runtime activation.

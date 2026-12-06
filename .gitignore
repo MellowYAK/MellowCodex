@@ -23,3 +23,6 @@ backups/
 browser-profile/
 browser-profiles/
 *.log
+
+# Local installer payload; never commit unsigned binaries
+/payload/
