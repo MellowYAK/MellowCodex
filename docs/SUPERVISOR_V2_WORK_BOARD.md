@@ -1,6 +1,6 @@
 # MellowCodex — Supervisor V2: לוח עבודה מרכזי לכל הצ'אטים
 
-**גרסת לוח: 17 | תאריך פתיחה: 2026-12-06 | מטרה: השלמה בפועל של מפקח ChatGPT עצמאי.**
+**גרסת לוח: 18 | תאריך פתיחה: 2026-12-06 | מטרה: השלמה בפועל של מפקח ChatGPT עצמאי.**
 
 ## 1. נקודת האמת והיקף העבודה
 
@@ -196,3 +196,10 @@ S4 / אינטגרטור: hub/app.py, hub/mcp_gateway.py, גרסאות, README, C
 - Published source 2d18343a974903a27a46dbd89d437afa962f76c5, verified remote. Read-only MCP consent comparison uses revalidated connector context and exact target against protected broker record; no grant details or dispatch authority. Existing protected control pipe, client pin and delivery controls unchanged.
 - Task 4383804005ef4beb8e75348b8cb6d4f9 revision 5, exit 0: 11 native assertions and 10 Python tests passed; synthetic policy and mocked IPC. Temporary fixture removed. No new dependencies.
 - S4 remains IN_PROGRESS. Actual service IPC, independent owner-authenticated consent, trusted authorization, installation, restart and live delivery NOT_RUN. RC16 unchanged. No MellowYak changes.
+
+### Stage 4.3 — release artifact and live acceptance dependency
+
+- Exact existing acceptance criterion remains: independently owner-approved, scoped MCP access in two sessions without repeated action approval. NOT_RUN. No additional roadmap stage introduced.
+- Preflight f90717b8e40d407eb86b960d9def6e54 rev5 verified running original protected broker and fresh-install-only installer that refuses an existing service/directory; no tracked native upgrade script found. Guard Hub/MCP scope does not replace this component.
+- Package task 01f69203423c4abfa056e26190184d7e rev5, exit 0: compiled all three native executables from 2d18343a974903a27a46dbd89d437afa962f76c5, exact archive members and hashes verified. One unsigned release artifact plus sidecar retained in the local artifact inventory, not published as binaries. Bundle SHA256 8293630bfc5d83a78a78349b1364d324766821f351e5958d8c98176af2a14ab8, 51433 bytes. New client hash differs from installed reviewed pin; pin not changed.
+- Stage 4.3 remains open, live acceptance blocked on supported protected upgrade and genuine owner approval. Existing matching diagnostic is not dispatch authority; no owner identity inferred from a supplied fingerprint. No deployment, protected state write, live delivery or MellowYak change. No further diagnostic-only substeps added.
