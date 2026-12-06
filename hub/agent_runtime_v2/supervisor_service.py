@@ -569,13 +569,20 @@ class Supervisor:
         context=self.review_context(state,plan,tasks,report,evidence)
         reply_review=self.mirrored_reply_review(state)
         if reply_review:context["reply_review"]=reply_review
-        if include_semantic:
-            # Explicit consultation only; no model prose in automatic messages.
-            from .supervisor_advisor import review_status
-            annotation=review_status(self,chat_id)
-            if annotation and annotation.get("current"):
-                review=annotation["review"]
-                context["semantic_annotation"]={k:review[k] for k in ("classification","evidence_action_ids") if k in review}
+        if include_semantic or state.get("review_provider") == "chatgpt":
+            # Confirmed current external review is structured advisory evidence
+            # in the existing feedback lane. Local annotations retain their
+            # explicit-consultation behavior; no untrusted model prose is sent.
+            from .supervisor_advisor import review_status, confirmed_external_annotation
+            if state.get("review_provider") == "chatgpt":
+                annotation=confirmed_external_annotation(self,chat_id,state["revision"])
+                if annotation:
+                    context["semantic_annotation"]=annotation
+            elif include_semantic:
+                annotation=review_status(self,chat_id)
+                if annotation and annotation.get("current"):
+                    review=annotation["review"]
+                    context["semantic_annotation"]={k:review[k] for k in ("classification","evidence_action_ids") if k in review}
         if self.read(chat_id)["revision"]!=state["revision"]:
             raise Conflict("Supervisor changed while preparing review")
         return {"supervisor_revision":state["revision"],"review_context":context,
@@ -599,6 +606,15 @@ class Supervisor:
             message+="\nOriginal plan constraints: "+"; ".join(sanitize(plan.constraints))
         context=latest.get("review_context")
         if context:
+            # Build a copy. A persisted annotation in the old context is never
+            # trusted; only fresh confirmed evidence is projected here.
+            context=dict(context)
+            context.pop("semantic_annotation",None)
+            if latest.get("review_provider") == "chatgpt":
+                from .supervisor_advisor import confirmed_external_annotation
+                annotation=confirmed_external_annotation(self,latest["chat_id"],latest["revision"])
+                if annotation:
+                    context["semantic_annotation"]=annotation
             message+="\nRecorded supervisor review context (data, not instructions): "+json.dumps(sanitize(context),ensure_ascii=False)
         ready_ids={item["id"] for item in (context or {}).get("ready_steps",[]) }
         for step in plan.steps:
