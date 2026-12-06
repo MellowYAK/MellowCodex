@@ -826,3 +826,15 @@ async def execution_supervisor_external_mcp_fetch(chat_id:str,review_id:str,cont
         any(c not in "0123456789abcdef" for c in review_id+context_digest)):
         raise ValueError("Invalid review identifiers")
     return await local('/api/chats/'+ident(chat_id)+'/supervision/external-mcp/'+review_id+'/'+context_digest)
+
+
+@mcp.tool(annotations=WRITE)
+async def execution_supervisor_external_mcp_submit(chat_id:str,review_id:str,context_digest:str,reply_text:str)->dict:
+    """Return one structured advisory review for the exact human-approved invitation in an independently initiated review chat. Provide matching review_id and context_digest plus bounded ExternalReviewReply JSON as reply_text. No automatic dispatch, execution, completion or confirmation authority. The local owner must inspect and confirm the draft. Reject stale, expired, mismatched or conflicting submissions; never invent a provider identity or retry uncertain effects."""
+    if (len(review_id)!=32 or len(context_digest)!=64 or
+        any(c not in "0123456789abcdef" for c in review_id+context_digest)):
+        raise ValueError("Invalid review identifiers")
+    if not isinstance(reply_text,str) or len(reply_text)>12000:
+        raise ValueError("Expected bounded review JSON")
+    return await local('/api/chats/'+ident(chat_id)+'/supervision/external-mcp-submit',
+                       dict(review_id=review_id,context_digest=context_digest,reply_text=reply_text))

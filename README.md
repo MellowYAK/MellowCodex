@@ -930,3 +930,5 @@ The V2 development branch also offers an existing-browser-tab selection for a sa
 Deployment update: 0.32.0rc1 was activated through the official candidate update path, with 176 passing candidate tests and all 14 changed installed-file hashes verified. The development preview is active; final V2 acceptance and automatic second-chat feedback are still open. See VALIDATION.md.
 
 0.32.0rc2 development preview adds approved MCP pull review handoff without copying the full evidence. It remains distinct from automatic remote supervision and delivery; see docs/EXECUTION_SUPERVISOR.md.
+
+Integrated preview 0.32.0rc3 merges S1-S3 and completes the user-operated two-chat advisory exchange wiring; live acceptance remains pending.

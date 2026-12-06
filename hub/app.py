@@ -139,8 +139,10 @@ def supervision_view(chat_id):
     with store.connect() as db:
         requests=[dict(r) for r in db.execute("SELECT id,text,created FROM bridge_messages WHERE chat_id=? AND speaker='user' ORDER BY created DESC LIMIT 20",(chat_id,)).fetchall()]
     plan=service.plan(state).model_dump(mode='json') if state.get('revision') else None
-    from .agent_runtime_v2.supervisor_advisor import review_status
+    from .agent_runtime_v2.supervisor_advisor import review_status, confirmed_external_annotation
+    annotation=confirmed_external_annotation(service,chat_id,state["revision"],inspection=True) if state.get("revision") else None
     return {'state':state,'plan':plan,'requests':requests,'semantic_review':review_status(service,chat_id),
+            'confirmed_external_annotation':annotation,
             'connection':app.state.bridge.transcript.connection(chat_id),
             'tasks':[{'id':t['id'],'goal':t['goal'],'state':t['state']} for t in service.tasks(chat_id)][-30:]}
 
@@ -207,6 +209,15 @@ async def execution_supervision_external_import(chat_id:str,body:SupervisorExter
     from .agent_runtime_v2.supervisor_chatgpt import import_exchange
     return import_exchange(app.state.bridge.supervisor,chat_id,body.expected_revision,body.reply_text,body.user_confirmed)
 
+def _require_review_owner_ui(request:Request):
+    # Existing authenticated same-origin browser session, not the MCP key
+    # transport. The reviewer tool cannot confirm its own submission.
+    if (request.headers.get("x-hub-key") or
+            request.headers.get("origin") not in ALLOWED_ORIGINS or
+            not hmac.compare_digest(request.cookies.get("hub_session",""),TOKEN)):
+        raise Conflict("Explicit confirmation in the authenticated local application is required")
+
+
 class SupervisorMCPHandoff(BaseModel):
     expected_revision:int=Field(ge=1)
     review_id:str=Field(min_length=1,max_length=80)
@@ -215,7 +226,8 @@ class SupervisorMCPHandoff(BaseModel):
 
 
 @app.post('/api/chats/{chat_id}/supervision/external-mcp-approve')
-async def execution_supervision_external_mcp_approve(chat_id:str,body:SupervisorMCPHandoff):
+async def execution_supervision_external_mcp_approve(chat_id:str,body:SupervisorMCPHandoff,request:Request):
+    _require_review_owner_ui(request)
     from .agent_runtime_v2.supervisor_chatgpt import approve_mcp_handoff
     data=body.model_dump()
     return approve_mcp_handoff(app.state.bridge.supervisor,chat_id,data.pop("expected_revision"),**data)
@@ -225,6 +237,32 @@ async def execution_supervision_external_mcp_approve(chat_id:str,body:Supervisor
 async def execution_supervision_external_mcp_fetch(chat_id:str,review_id:str,context_digest:str):
     from .agent_runtime_v2.supervisor_chatgpt import fetch_mcp_handoff
     return fetch_mcp_handoff(app.state.bridge.supervisor,chat_id,review_id,context_digest)
+
+
+class SupervisorMCPReturn(BaseModel):
+    review_id:str=Field(pattern=r"^[a-f0-9]{32}$")
+    context_digest:str=Field(pattern=r"^[a-f0-9]{64}$")
+    reply_text:str=Field(max_length=12000)
+
+
+class SupervisorMCPConfirm(BaseModel):
+    expected_revision:int=Field(ge=1)
+    submission_id:str=Field(pattern=r"^[a-f0-9]{32}$")
+    user_confirmed:bool=False
+
+
+@app.post('/api/chats/{chat_id}/supervision/external-mcp-submit')
+async def execution_supervision_external_mcp_submit(chat_id:str,body:SupervisorMCPReturn):
+    from .agent_runtime_v2.supervisor_chatgpt import submit_mcp_handoff
+    return submit_mcp_handoff(app.state.bridge.supervisor,chat_id,**body.model_dump())
+
+
+@app.post('/api/chats/{chat_id}/supervision/external-mcp-confirm')
+async def execution_supervision_external_mcp_confirm(chat_id:str,body:SupervisorMCPConfirm,request:Request):
+    _require_review_owner_ui(request)
+    from .agent_runtime_v2.supervisor_chatgpt import confirm_mcp_submission
+    data=body.model_dump()
+    return confirm_mcp_submission(app.state.bridge.supervisor,chat_id,data.pop("expected_revision"),**data)
 
 
 class SupervisorAPIReview(BaseModel):
