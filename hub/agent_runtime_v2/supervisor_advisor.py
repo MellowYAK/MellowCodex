@@ -126,14 +126,10 @@ async def review_plan(engine,service,chat_id,expected_revision):
         raise Conflict("Refresh the supervision state before requesting review")
     if not initial.get("enabled") or initial.get("pending_feedback"):
         raise Conflict("Paused or uncertain supervision must be reviewed by the user; no model action")
-    if engine.lock.locked() or any(not job.done() for job in engine.jobs.values()):
-        raise Conflict("An execution is active; no semantic review dispatched")
     from ..model_settings import load_settings
     if not load_settings().inference_enabled:
         raise Conflict("Local inference is disabled; recorded review context is still available")
-    async with engine.lock:
-        if any(not job.done() for job in engine.jobs.values()):
-            raise Conflict("A task started; no semantic review dispatched")
+    async with engine.supervisor_review_lock:
         state,plan,tasks,current_digest=basis(service,chat_id)
         if current_digest!=digest:
             raise Conflict("Objective evidence changed; refresh first")
@@ -152,7 +148,7 @@ async def review_plan(engine,service,chat_id,expected_revision):
         # An ordinary non-packet reply may be inspected locally for meaning,
         # but is never an authorization to resume or propose an executable action.
         ordinary_reply=state.get("reason")=="no_authorized_continuation_signal" or bool(mirrored) or bool(previous and previous.get("classification")!="authorized_continuation_signal")
-        if pending or runtime in ("working","blocked") or state.get("state") in ("paused","attention") or (state.get("state")=="waiting_user" and state.get("reason")!="no_authorized_continuation_signal"):
+        if pending or runtime == "blocked" or state.get("state") in ("paused","attention") or (state.get("state")=="waiting_user" and state.get("reason")!="no_authorized_continuation_signal"):
             return {"current":True,"review":{"classification":"blocked","explanation":"Recorded work, approval or an unresolved effect requires attention. No additional action proposed.","next_step_id":"","evidence_action_ids":[],"basis":digest},"advisory_only":True}
         # Supply observed facts and the source-bound assistant excerpt when
         # available. The response is an annotation, not a command or permission.
@@ -161,13 +157,13 @@ async def review_plan(engine,service,chat_id,expected_revision):
         provider_review = await provider.review(provider_context)
         result = provider_review.draft.model_dump(mode="json")
         latest,_,_,latest_digest=basis(service,chat_id)
-        if not current_review_context(provider_context, latest_digest) or not latest.get("enabled") or any(not job.done() for job in engine.jobs.values()):
+        if not current_review_context(provider_context, latest_digest) or not latest.get("enabled") or latest.get("pending_feedback"):
             raise Conflict("Evidence or execution boundary changed while reviewing; stale result discarded")
         ready={s["id"] for s in context.get("ready_steps",[])}
         known={a["id"] for a in context.get("recent_actions",[])}
         known.update(e["action_id"] for e in context.get("verified_evidence",[]) if e.get("action_id"))
         result["evidence_action_ids"]=[i for i in result["evidence_action_ids"] if i in known]
-        if ordinary_reply or result["classification"] in ("blocked","uncertain") or result["next_step_id"] not in ready:
+        if runtime == "working" or ordinary_reply or result["classification"] in ("blocked","uncertain") or result["next_step_id"] not in ready:
             result["next_step_id"]=""
         result={**sanitize(result),"basis":digest,"model":provider_review.model,"recorded_at":time.time(),
                 "context_digest":provider_context["context_digest"],"context_schema_version":2,
@@ -204,20 +200,30 @@ async def maybe_review(engine,service,chat_id):
     if (state.get("review_provider","local")!="local"
             or not state.get("enabled") or not state.get("automatic_review")
             or state.get("pending_feedback") or state.get("recommend_send")
-            or state.get("state") not in ("monitoring","waiting")
+            or state.get("state") not in ("monitoring","waiting","working")
             or state.get("reason") in ("feedback_delivered","unreconciled_action")
-            or engine.lock.locked() or any(not job.done() for job in engine.jobs.values())):
+            ):
         return state
     context=state.get("review_context") or {}
     # The automatic path uses recorded local work only, not external replies.
     # An ordinary, refused, ambiguous, or incomplete external answer is never
     # an automatic model-review trigger or a new continuation authority.
-    if (context.get("reply_review") or not context.get("recent_actions")
+    reply_review=context.get("reply_review") or {}
+    if (reply_review.get("reply_id") or not context.get("recent_actions")
             or (context.get("advisory") or {}).get("classification") in
-               ("blocked","working","criteria_verified",None)):
+               ("blocked","criteria_verified",None)
+            or any(a.get("state")=="pending" for t in service.tasks(chat_id)
+                   for a in service.store.actions(t["id"]))):
         return state
     from ..model_settings import load_settings
     if not load_settings().inference_enabled:
+        return state
+    # The model resource is shared even though the task and review coroutines
+    # are independent. Wait for a current inference lease without recording a
+    # failed model attempt or replaying a request with unknown outcome.
+    from ..resources import Resources
+    if any(lease.get("state")=="active" and lease.get("owner_alive")
+           for lease in Resources().status()["leases"]):
         return state
     previous=state.get("semantic_review_attempt") or {}
     key=automatic_review_key(state)

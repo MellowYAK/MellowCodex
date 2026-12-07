@@ -910,7 +910,7 @@ class BridgeController:
                 self._supervisor_error=type(exc).__name__+': '+str(exc)[:300]
         for chat_id in monitored:
             state=self.supervisor.read(chat_id)
-            if state.get("enabled") and state.get("automatic_review") and not self.state.get("enabled") and not self.state.get("pending_outbound_text"):
+            if state.get("enabled") and state.get("automatic_review"):
                 from .agent_runtime_v2.supervisor_advisor import maybe_review
                 try:
                     await maybe_review(self.engine,self.supervisor,chat_id)

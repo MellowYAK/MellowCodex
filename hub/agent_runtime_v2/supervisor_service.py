@@ -360,7 +360,7 @@ class Supervisor:
     def provision(self,chat_id,*,request_message_id=None,anchor_task_id=None,
                   steps=None,completion=None,constraints=None,template_ids=None,
                   guidance="",focus=None,verification_emphasis=None,
-                  review_provider="local",expected_url=None,user_confirmed=False):
+                  review_provider=None,expected_url=None,user_confirmed=False):
         """Reuse an existing objective, or register one through the existing gate.
 
         A caller may resolve the local chat using its authenticated connection;
@@ -376,6 +376,24 @@ class Supervisor:
                 raise Conflict("Another objective already owns this supervisor")
             if current.get("pending_feedback"):
                 raise Conflict("Reconcile uncertain feedback before provisioning")
+            if (review_provider is not None and template_ids is None and not guidance
+                    and focus is None and verification_emphasis is None):
+                if review_provider not in ("local","chatgpt"):
+                    raise ValueError("Unknown review provider")
+                if review_provider==current.get("review_provider","local"):
+                    return current
+                changes=dict(review_provider=review_provider,semantic_review=None,
+                             external_review_pending=None)
+                if review_provider=="chatgpt": changes["automatic_review"]=False
+                return self._save(current,**changes)
+            if (template_ids is not None or guidance or focus is not None
+                    or verification_emphasis is not None or review_provider is not None):
+                return self.apply_profile(chat_id,current["revision"],
+                    template_ids=template_ids if template_ids is not None else
+                        [t["id"] for t in (current.get("supervision_profile") or {}).get("templates",[])],
+                    guidance=guidance,focus=focus,
+                    verification_emphasis=verification_emphasis,
+                    review_provider=review_provider,user_confirmed=True)
             return current
         if not (request_message_id and anchor_task_id and steps and completion):
             raise ValueError("A saved original request, task and concrete acceptance plan are required")
@@ -383,7 +401,7 @@ class Supervisor:
             steps,completion,constraints=constraints,user_confirmed=True,
             template_ids=template_ids,guidance=guidance,focus=focus,
             verification_emphasis=verification_emphasis,
-            review_provider=review_provider,expected_url=expected_url)
+            review_provider=review_provider or "local",expected_url=expected_url)
 
     def apply_profile(self,chat_id,revision,*,template_ids=None,guidance="",focus=None,
                       verification_emphasis=None,review_provider=None,user_confirmed=False):
@@ -861,6 +879,21 @@ class Supervisor:
                                         "criterion_id":c["criterion_id"]}
                                        for c in context["continuity_due"]],
                   "goal_verified":bool(packet["goal_verified"])}
+        # Model output remains bounded advisory data tied to the current
+        # evidence basis. It never changes the deterministic completion gate.
+        semantic=None
+        if state.get("review_provider")=="chatgpt":
+            from .supervisor_advisor import confirmed_external_annotation
+            semantic=confirmed_external_annotation(self,chat_id,state["revision"],inspection=True)
+        else:
+            from .supervisor_advisor import review_status
+            recorded=review_status(self,chat_id)
+            if recorded and recorded.get("current"):
+                review=recorded["review"]
+                semantic={k:review[k] for k in ("classification","explanation",
+                          "next_step_id","evidence_action_ids","recorded_at") if k in review}
+                semantic.update(current=True,advisory_only=True,source="local_review")
+        advisory["semantic_review"]=semantic
         if advisory["goal_verified"]:
             return result
         identity={"chat_id":chat_id,"task_id":state["task_id"],
