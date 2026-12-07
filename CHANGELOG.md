@@ -1269,3 +1269,7 @@ RC16 acceptance correction: restore original acceptance tests; verify current UR
 - Focused source check: one session/provision test passed; Python syntax check passed. Guard Candidate 30 passed its exact 1/1 test and update `ab26106a5d5b4413bf84b4bce2b62b8f` reached `ACTIVE_VERIFIED`. Independent remote session creation, unattended AI review, live feedback delivery and final Stage 6 acceptance remain open.
 - Local automatic semantic review can now inspect completed evidence while a task or PLAY is active. Review inference uses a separate lock, waits for an occupied model resource, rejects stale evidence, and suppresses next-step suggestions while work is active. Current structured review is included in MCP advisory pull. Existing consent, paused-state and feedback gates remain unchanged.
 - Guard update `a238517a42774119a2fa503e74edb667` activated this revision with `ACTIVE_VERIFIED`; installed runtime hashes and Hub health were verified. The existing partial-progress advisory was read from the live authenticated Hub. Live model inference during active work and independent ChatGPT chat creation remain separate acceptance work.
+
+## Unreleased - Stage 6 live acceptance correction
+
+- Fixed missing `review_status` import in the `review-now` route. Mandatory Guard regression passed 1/1; exact update `8cf43b035e0d4f2dae23a5506a3600ba` ACTIVE_VERIFIED. Live MCP provisioning and deterministic active-work advisory passed. Live active-work model inference and independent owner-confirmed remote review/delivery remain unverified.
