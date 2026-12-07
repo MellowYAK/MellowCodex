@@ -389,6 +389,20 @@ class BridgeController:
                     "binding_verified":True,"observed_at":time.time(),
                     "remote_sent":False}
 
+    def scoped_status_advisory(self,chat_id,expected_url):
+        """Informational MCP response for an exact saved target; never sends."""
+        conn=self.transcript.connection(chat_id)
+        if (not is_conversation_url(expected_url) or conn["transport"]!="mcp"
+                or conn["url"]!=expected_url or self.transcript.local(expected_url)!=chat_id):
+            raise Conflict("Exact MCP conversation binding required")
+        result=self.supervisor.pull_advisory(chat_id)
+        if (self.transcript.connection(chat_id)!=conn
+                or self.transcript.local(expected_url)!=chat_id
+                or self.supervisor.read(chat_id)["revision"]!=result["revision"]):
+            raise Conflict("Status target or revision changed")
+        return {**result,"url":expected_url,"advisory_only":True,
+                "remote_sent":False,"continuation_authorized":False}
+
     async def send_status_advisory(self,chat_id,expected_revision,expected_url):
         """Explicit local-owner informational consultation, never continuation."""
         if self.engine.lock.locked():

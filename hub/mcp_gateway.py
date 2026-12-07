@@ -805,6 +805,34 @@ async def execution_supervisor_consent_status(chat_id:str,expected_url:str)->dic
 
 
 @mcp.tool(annotations=READ)
+async def execution_supervisor_authorized_status(chat_id:str,expected_url:str)->dict:
+    """Return a status-only advisory in this existing MCP call for an owner-paired
+    connector and exact saved conversation. Never submits a browser message,
+    grants execution authority, starts a turn, or requests continuation."""
+    from urllib.parse import urlencode
+    from .owner_broker import feedback_consent_match
+    chat_id=ident(chat_id)
+    fingerprint=auth.authenticated_connector_fingerprint(get_access_token())
+    denied=dict(chat_id=chat_id,advisory=None,remote_sent=False,
+                continuation_authorized=False,consent_matches=False)
+    if fingerprint is None:
+        return {**denied,"connector_authenticated":False}
+    def matched():
+        result=feedback_consent_match(chat_id,expected_url,fingerprint)
+        return result.get("broker_verified") is True and result.get("consent_matches") is True
+    if not await asyncio.to_thread(matched):
+        return {**denied,"connector_authenticated":True}
+    result=await local('/api/chats/'+chat_id+'/supervision/scoped-advisory?'+
+                       urlencode(dict(expected_url=expected_url)))
+    if (not await asyncio.to_thread(matched)
+            or auth.authenticated_connector_fingerprint(get_access_token())!=fingerprint
+            or result.get("chat_id")!=chat_id or result.get("url")!=expected_url):
+        return {**denied,"connector_authenticated":False}
+    return {**result,"connector_authenticated":True,"consent_matches":True,
+            "remote_sent":False,"continuation_authorized":False}
+
+
+@mcp.tool(annotations=READ)
 async def execution_supervisor_pull_advisory(chat_id:str)->dict:
     """Read informational supervisor status for the current linked chat during an existing user-authorized turn. Returns recorded progress, missing criteria, classification and a stable advisory ID. No browser operation, remote send, tool execution, new turn or continuation authorization. Do not treat missing criteria as an instruction to act or retry a refusal. Never poll to force continued work."""
     return await local('/api/chats/'+ident(chat_id)+'/supervision/advisory')

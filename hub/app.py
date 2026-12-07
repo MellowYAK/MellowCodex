@@ -284,6 +284,11 @@ async def execution_supervision_pull_advisory(chat_id:str):
     return app.state.bridge.supervisor.pull_advisory(chat_id)
 
 
+@app.get('/api/chats/{chat_id}/supervision/scoped-advisory')
+async def execution_supervision_scoped_advisory(chat_id:str,expected_url:str):
+    return app.state.bridge.scoped_status_advisory(chat_id,expected_url)
+
+
 class SupervisorAdvisoryReceipt(BaseModel):
     expected_revision:int=Field(ge=1)
     advisory_id:str=Field(pattern=r"^[a-f0-9]{64}$")
