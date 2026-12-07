@@ -7,7 +7,9 @@ $refs='/r:System.ServiceProcess.dll','/r:System.Windows.Forms.dll','/r:System.Dr
 foreach($name in @('MellowOwnerService','MellowOwnerClient','MellowOwnerControl')){
  $manifest=if($name -eq 'MellowOwnerControl'){'owner.manifest'}else{'client.manifest'}
  $target=if($name -eq 'MellowOwnerControl'){'winexe'}else{'exe'}
- & $csc /nologo /optimize+ /platform:x64 ("/target:"+$target) ("/out:"+(Join-Path $bin ($name+'.exe'))) ("/win32manifest:"+(Join-Path $root $manifest)) $refs (Join-Path $root 'OwnerBroker.cs')
+ $resource=@()
+ if($name -eq 'MellowOwnerControl'){$resource=@('/resource:'+(Join-Path $root 'QRCoder.dll')+',MellowOwner.QRCoder.dll')}
+ & $csc /nologo /optimize+ /platform:x64 ("/target:"+$target) ("/out:"+(Join-Path $bin ($name+'.exe'))) ("/win32manifest:"+(Join-Path $root $manifest)) $refs $resource (Join-Path $root 'OwnerBroker.cs')
  if($LASTEXITCODE -ne 0){throw ('Compile failed: '+$name)}
 }
 $hashes=[ordered]@{}

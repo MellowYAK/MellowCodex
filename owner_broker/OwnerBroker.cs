@@ -14,6 +14,8 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using System.Web.Script.Serialization;
 using System.Windows.Forms;
+using System.Drawing;
+using System.Reflection;
 using Microsoft.Win32;
 namespace MellowOwner {
 static class Native {
@@ -258,6 +260,46 @@ static class Program {
   }catch(Exception ex){invalidate();detail.Text=ex.Message+" Read current consent before another operation.";}};
   f.Controls.AddRange(new Control[]{intro,chatLabel,chat,urlLabel,url,fingerprintLabel,fingerprint,daysLabel,hours,refresh,approve,revoke,detail});return f;
  }
+ static Form CreateRemoteReviewQrForm(string setupKey){
+  if(!Regex.IsMatch(setupKey,@"\A[A-Z2-7]{16,128}\z"))throw new Exception("Invalid local authenticator key");
+  string uri="otpauth://totp/"+Uri.EscapeDataString("MellowOwnerBroker")+"?secret="+Uri.EscapeDataString(setupKey)+"&issuer="+Uri.EscapeDataString("MellowOwnerBroker")+"&algorithm=SHA1&digits=6&period=30";
+  Assembly assembly;
+  using(var stream=Assembly.GetExecutingAssembly().GetManifestResourceStream("MellowOwner.QRCoder.dll")){
+   if(stream==null)throw new Exception("Local QR generator is missing");
+   byte[] bytes=new byte[checked((int)stream.Length)];int offset=0;
+   while(offset<bytes.Length){int read=stream.Read(bytes,offset,bytes.Length-offset);if(read==0)throw new EndOfStreamException();offset+=read;}
+   assembly=Assembly.Load(bytes);
+  }
+  var generatorType=assembly.GetType("QRCoder.QRCodeGenerator",true);
+  var eccType=assembly.GetType("QRCoder.QRCodeGenerator+ECCLevel",true);
+  object generator=Activator.CreateInstance(generatorType),data=null;
+  Bitmap bitmap=null;
+  try{
+   var method=generatorType.GetMethods().First(m=>m.Name=="CreateQrCode"&&m.GetParameters().Length==6&&m.GetParameters()[0].ParameterType==typeof(string));
+   data=method.Invoke(generator,new object[]{uri,Enum.Parse(eccType,"M"),false,false,Enum.Parse(assembly.GetType("QRCoder.QRCodeGenerator+EciMode",true),"Default"),-1});
+   var matrix=(IList)data.GetType().GetProperty("ModuleMatrix").GetValue(data,null);
+   int modules=matrix.Count,quiet=4,scale=8;
+   bitmap=new Bitmap((modules+quiet*2)*scale,(modules+quiet*2)*scale);
+   using(var graphics=Graphics.FromImage(bitmap)){
+    graphics.Clear(Color.White);
+    for(int y=0;y<modules;y++){
+     var row=(BitArray)matrix[y];
+     for(int x=0;x<modules;x++)if(row[x])graphics.FillRectangle(Brushes.Black,(x+quiet)*scale,(y+quiet)*scale,scale,scale);
+    }
+   }
+  }finally{
+   if(data is IDisposable)((IDisposable)data).Dispose();
+   if(generator is IDisposable)((IDisposable)generator).Dispose();
+  }
+  var form=new Form{Text="Mellow Owner - scan authenticator QR",Width=Math.Max(560,bitmap.Width+40),Height=bitmap.Height+210,StartPosition=FormStartPosition.CenterScreen,Font=new Font("Segoe UI",10),FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,MinimizeBox=false};
+  var intro=new Label{Left=20,Top=16,Width=510,Height=55,Text="Open an authenticator app on your phone, choose Add account / Scan QR, and scan this code. The code stays on this computer."};
+  var picture=new PictureBox{Left=(form.ClientSize.Width-bitmap.Width)/2,Top=80,Width=bitmap.Width,Height=bitmap.Height,Image=bitmap,SizeMode=PictureBoxSizeMode.Normal};
+  var note=new Label{Left=20,Top=picture.Bottom+12,Width=510,Height=45,Text="Check that your app shows MellowOwnerBroker and a changing 6-digit code. Then close this window. Never paste the QR or code into chat."};
+  var done=new Button{Left=205,Top=note.Bottom+5,Width=130,Height=34,Text="I scanned it"};done.Click+=(s,e)=>form.Close();
+  form.Controls.AddRange(new Control[]{intro,picture,note,done});
+  form.FormClosed+=(s,e)=>bitmap.Dispose();
+  return form;
+ }
  static void OwnerUi(string[] args){using(var id=WindowsIdentity.GetCurrent()){if(Native.Integrity(id.Token)<12288||!new WindowsPrincipal(id).IsInRole(WindowsBuiltInRole.Administrator))throw new Exception("Owner helper requires Windows UAC elevation");}
  Application.EnableVisualStyles();if(args.Length==1&&args[0]=="--feedback"){Application.Run(CreateFeedbackOwnerForm());return;}
  if(args.Length==1&&args[0]=="--remote-review"){
@@ -268,7 +310,7 @@ static class Program {
   if(action==DialogResult.Yes){
    var result=Call(new Dictionary<string,object>{{"command","remote_review_enroll"}},true);
    if(!Convert.ToBoolean(result["ok"]))throw new Exception("Enrollment failed");
-   MessageBox.Show("Add a time-based entry in your authenticator (6 digits, 30 seconds, SHA1). Keep this setup key private. Never paste it into ChatGPT.\r\n\r\n"+Str(result,"setup_key"),"Owner-only setup key");
+   using(var scan=CreateRemoteReviewQrForm(Str(result,"setup_key")))scan.ShowDialog();
   }else if(enrolled&&action==DialogResult.No&&MessageBox.Show("Revoke remote-review authentication?","Revoke",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)==DialogResult.Yes){
    Call(new Dictionary<string,object>{{"command","remote_review_revoke"}},true);
   }
