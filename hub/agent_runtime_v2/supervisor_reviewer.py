@@ -3,6 +3,7 @@ import asyncio
 import re
 
 from ..bridge_transcript import conversation_identity, is_conversation_url
+from ..chatgpt_bridge import submitted_text_matches
 from ..conversations import Conversations
 from ..store import Conflict
 
@@ -107,31 +108,60 @@ async def create_reviewer(controller,worker,revision,request_id,user_confirmed):
 async def observe_locked(controller,worker,record):
     service=controller.supervisor
     if not record.get("bootstrap_receipt"):
+        # Reconcile a send whose receipt was lost at the temporary-to-final
+        # ChatGPT URL transition. Inspect only the currently active tab and
+        # accept one exact already-submitted bootstrap; never submit again.
+        saved=controller.state
+        if (saved.get("chat_id")==record["reviewer_chat_id"]
+                and saved.get("pending_outbound_text")==BOOTSTRAP
+                and saved.get("outbound_stage")=="submission_started"):
+            active=await controller.bridge.browser.native_active_tab()
+            url=active.get("url") if active else None
+            if (is_conversation_url(url)
+                    and conversation_identity(url)!=conversation_identity(controller.transcript.remote(worker))
+                    and controller.transcript.local(url) in (None,record["reviewer_chat_id"])):
+                controller.bridge.tab_id=active["id"]
+                controller.bridge.bound_url=None
+                page=await controller.bridge.read()
+                matches=[m for m in page.get("user_messages") or []
+                         if m.get("id") and submitted_text_matches(BOOTSTRAP,m.get("text",""))]
+                if (page.get("url")==url and len(matches)==1
+                        and len(page.get("user_messages") or [])==1):
+                    controller.transcript.link(record["reviewer_chat_id"],url)
+                    controller.bridge.bound_url=url
+                    controller.bridge.save_binding(url)
+                    controller.record_delivery({"sent":True,"pending":{"user_id":matches[0]["id"]}})
+                    record={**record,"phase":"bootstrap_delivered",
+                            "bootstrap_receipt":matches[0]["id"],"reviewer_url":url,
+                            "remote_session_created":True}
+                    save_record(service,worker,record)
         # Recover a reservation only when the selected new page is still
         # demonstrably empty. An uncertain send must never be replayed.
-        if (record.get("phase")!="connection_attention" or record.get("error")!="Conflict"
-                or getattr(controller.bridge,"pending",None)):
+        if not record.get("bootstrap_receipt") and (record.get("phase")!="connection_attention"
+                or record.get("error")!="Conflict" or getattr(controller.bridge,"pending",None)
+                or controller.state.get("pending_outbound_text")):
             raise Conflict("No observed receipt; no resend")
-        if controller.state.get("chat_id")!=record["reviewer_chat_id"]:
+        if not record.get("bootstrap_receipt") and controller.state.get("chat_id")!=record["reviewer_chat_id"]:
             idle(controller)
             await controller.select_context(record["reviewer_chat_id"])
-        elif hasattr(controller.bridge,"tab_id") and controller.bridge.tab_id is None:
+        elif not record.get("bootstrap_receipt") and hasattr(controller.bridge,"tab_id") and controller.bridge.tab_id is None:
             # A Hub restart loses the unlinked blank tab ID. The recorded
             # pre-send Conflict proves no bootstrap was sent; open one new
             # empty page rather than guessing among existing blank tabs.
             await controller.bridge.open_conversation(None)
-        page=await controller.bridge.read()
-        if (page.get("url")!="https://chatgpt.com/" or page.get("user_messages")
+        if not record.get("bootstrap_receipt"):
+            page=await controller.bridge.read()
+            if (page.get("url")!="https://chatgpt.com/" or page.get("user_messages")
                 or page.get("replies") or page.get("draft","").strip()
                 or page.get("generating") or page.get("overlay")
                 or page.get("login_required") or not page.get("composer")):
-            raise Conflict("Reviewer page is not confirmed empty and ready; no resend")
-        receipt=await controller.bridge.send(BOOTSTRAP)
-        user_id=(receipt.get("pending") or {}).get("user_id")
-        if not receipt.get("sent") or not user_id:
-            raise Conflict("Bootstrap outcome uncertain; do not resend")
-        record={**record,"phase":"bootstrap_delivered","bootstrap_receipt":user_id}
-        save_record(service,worker,record)
+                raise Conflict("Reviewer page is not confirmed empty and ready; no resend")
+            receipt=await controller.bridge.send(BOOTSTRAP)
+            user_id=(receipt.get("pending") or {}).get("user_id")
+            if not receipt.get("sent") or not user_id:
+                raise Conflict("Bootstrap outcome uncertain; do not resend")
+            record={**record,"phase":"bootstrap_delivered","bootstrap_receipt":user_id}
+            save_record(service,worker,record)
     if controller.state.get("chat_id")!=record["reviewer_chat_id"]:
         idle(controller)
         await controller.select_context(record["reviewer_chat_id"])

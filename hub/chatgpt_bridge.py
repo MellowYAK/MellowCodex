@@ -213,7 +213,7 @@ class ChatGPTBridge:
         page=await self.browser.select_tab(self.tab_id)
         if urlsplit(page.url).hostname!='chatgpt.com':raise ObservationError('Connected tab is no longer on ChatGPT')
         if self.bound_url and page.url!=self.bound_url and not await self.adopt_final_url(page,self.tab_id):raise ObservationError('The connected ChatGPT conversation changed. Reconnect explicitly; no other conversation will be used.')
-        if not self.bound_url and self.pending and '/c/' in page.url:
+        if not self.bound_url and self.pending and is_conversation_url(page.url):
             self.bound_url=page.url;self.save_binding(page.url)
         return await asyncio.wait_for(page.evaluate(STATE_JS),8)
 
