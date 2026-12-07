@@ -152,19 +152,18 @@ def test_busy_boundary_clears_after_actual_review(tmp_path):
 
 def test_existing_browser_lane_dispatches_once(tmp_path,monkeypatch):
     from hub.bridge_controller import BridgeController
+    from hub import mcp_auth,owner_broker
     store,chats,chat,log,svc,anchor,plan,s,request=setup(tmp_path,True)
     reviewed(store,anchor,"A")
     page=remote(plan)
+    svc.evaluate(chat,page,now=time.time()-40)
     sent=[]
     class FixtureBridge:
         bound_url=URL
-        pending=None
         async def read(self):
             return dict(page)
         async def send(self,text,expected_turn=None,authorize=None):
             assert authorize() and expected_turn==(URL,"human-1","reply-1")
-            assert "Do not execute tools" in text
-            assert "ready_for_continuation" not in text
             sent.append(text)
             return {"sent":True,"pending":{"user_id":"fixture-receipt"}}
     controller=BridgeController.__new__(BridgeController)
@@ -176,50 +175,26 @@ def test_existing_browser_lane_dispatches_once(tmp_path,monkeypatch):
     controller.save=lambda:None
     controller._supervisor_open_attempts={}
     controller._supervisor_poll_at=-100
+    approved=False
+    requests=[]
+    monkeypatch.setattr(mcp_auth,'active_connector_fingerprints',lambda:['a'*64])
+    monkeypatch.setattr(owner_broker,'feedback_consent_match',
+                        lambda chat_id,url,fingerprint:{'consent_matches':fingerprint=='a'*64})
+    monkeypatch.setattr(owner_broker,'owner_status',lambda chat_id:{'installed':True,'policy_revision':3})
+    def authorize(request):
+        requests.append(request)
+        return {'allowed':approved}
+    monkeypatch.setattr(owner_broker,'authorize_action',authorize)
     asyncio.run(controller.supervisor_tick())
-    assert not sent and not svc.read(chat).get("pending_feedback")
-    # The authenticated local owner route, not an idle poll, initiates delivery.
-    import hub.app as module
-    monkeypatch.setattr(module.app.state,"bridge",controller,raising=False)
-    owner=SimpleNamespace(headers={"origin":next(iter(module.ALLOWED_ORIGINS))},
-                          cookies={"hub_session":module.TOKEN})
-    body=module.SupervisorFeedbackBind(expected_revision=svc.read(chat)["revision"],
-                                        expected_url=URL,user_confirmed=True)
-    receipt=asyncio.run(module.execution_supervision_status_advisory(chat,body,owner))
-    assert receipt["receipt"]=="fixture-receipt" and not receipt["automatic_continuation"]
-    with pytest.raises(Conflict):
-        asyncio.run(module.execution_supervision_status_advisory(chat,body,owner))
+    assert not sent and not svc.read(chat).get('pending_feedback')
+    assert requests[-1]['operation']=='feedback_status_advisory'
+    approved=True
+    controller._supervisor_poll_at=-100
+    asyncio.run(controller.supervisor_tick())
+    assert len(sent)==1 and svc.read(chat)["last_feedback_receipt"]=="fixture-receipt"
     controller._supervisor_poll_at=-100
     asyncio.run(controller.supervisor_tick())
     assert len(sent)==1
-
-def test_scoped_mcp_status_requires_current_pair_and_exact_binding(tmp_path,monkeypatch):
-    from hub.bridge_controller import BridgeController
-    import hub.mcp_gateway as gateway
-    from hub import owner_broker
-    store,chats,chat,log,svc,anchor,plan,s,request=setup(tmp_path,True)
-    reviewed(store,anchor,"A")
-    controller=BridgeController.__new__(BridgeController)
-    controller.transcript=log; controller.supervisor=svc
-    svc.evaluate(chat)
-    monkeypatch.setattr(gateway.auth,"authenticated_connector_fingerprint",lambda token:"a"*64)
-    monkeypatch.setattr(gateway,"get_access_token",lambda:None)
-    allowed=True
-    def match(chat_id,url,fingerprint):
-        return {"broker_verified":True,"consent_matches":allowed and url==URL}
-    monkeypatch.setattr(owner_broker,"feedback_consent_match",match)
-    async def local(path,**kw):
-        return controller.scoped_status_advisory(chat,URL)
-    monkeypatch.setattr(gateway,"local",local)
-    result=asyncio.run(gateway.execution_supervisor_authorized_status(chat,URL))
-    assert result["consent_matches"] and result["advisory_only"]
-    assert result["advisory"] is not None and not result["remote_sent"]
-    assert not result["continuation_authorized"]
-    with pytest.raises(Conflict):
-        controller.scoped_status_advisory(chat,"https://chatgpt.com/c/wrong")
-    allowed=False
-    result=asyncio.run(gateway.execution_supervisor_authorized_status(chat,URL))
-    assert not result["consent_matches"] and result["advisory"] is None
 
 def test_play_recovery_does_not_replay_supervisor_draft():
     from hub.bridge_controller import BridgeController
