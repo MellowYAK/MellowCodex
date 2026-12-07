@@ -1535,3 +1535,7 @@ Source task 3d78f5bff0f64be6b961fc1d9b5e34d9: 9/9 focused pytest regressions pas
 - Guard staged exact Candidate `45c98f04b60340108f68c2b47deffe79` revision 28 for the two Stage 5 Hub files and new monitoring test. Mandatory pinned test passed 3/3 in 13.41 seconds; verified receipt SHA-256 `96ddd0cd89d5178d71d69e3bfe579df87fc08b40264552ea3395ba5aeb4b2286`.
 - Guard update `88d4f265c8a943db9c744b94c706887c` was prepared, approved and activated; status `ACTIVE_VERIFIED`. Installed hashes of `supervisor_service.py`, `bridge_controller.py`, and `test_supervisor_stage5_monitoring.py` matched the staged candidate. Hub status: `healthy=true`, `supervisor_healthy=true`, `observed_healthy=true` with owned PIDs 18204 and 22224.
 - This verifies installed code and service health. The Stage 5 watcher behavior was verified by the focused source tests above; no new remote browser delivery or automatic continuation was claimed.
+
+## 2026-12-07 - Stage 6 advisory profile extension
+
+Focused tests/test_supervisor_stage6_profiles.py: 2 passed in 1.52s, task 6d37d008bda3492ca23872383f16edd8, exit 0. Isolated real SQLite tests verify persistence, applied template revision snapshots, mandatory plan preservation, provider context, pause preservation, exact target resolution and candidate revision-bound duplicate test hints. No external review delivery, new remote chat creation or live product acceptance tested.

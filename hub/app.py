@@ -129,6 +129,12 @@ class ExecutionSupervisionProposal(BaseModel):
     completion:list[dict]=Field(min_length=1,max_length=40)
     constraints:list[str]=Field(default_factory=list,max_length=40)
     user_confirmed:bool=False
+    template_ids:list[str]=Field(default_factory=list,max_length=6)
+    guidance:str=Field(default="",max_length=900)
+    focus:dict[str,bool]|None=None
+    verification_emphasis:Literal["minimal","standard","quality"]|None=None
+    review_provider:Literal["local","chatgpt"]="local"
+    expected_url:str|None=None
 
 class ExecutionSupervisionDraft(BaseModel):
     request_message_id:str
@@ -203,6 +209,62 @@ async def execution_supervision_settings(chat_id:str,body:ExecutionSupervisionSe
     data=body.model_dump(exclude_none=True)
     app.state.bridge.supervisor.configure(chat_id,data.pop('expected_revision'),**data)
     return supervision_view(chat_id)
+
+class SupervisorTemplateSave(BaseModel):
+    template_id_value:str
+    expected_revision:int=Field(ge=0)
+    name:str=Field(min_length=1,max_length=100)
+    guidance:str=Field(default="",max_length=900)
+    focus:dict[str,bool]|None=None
+    verification_emphasis:Literal["minimal","standard","quality"]|None=None
+    user_confirmed:bool=False
+
+
+class SupervisorTemplateDelete(BaseModel):
+    template_id_value:str
+    expected_revision:int=Field(ge=1)
+    user_confirmed:bool=False
+
+
+class SupervisorProfileApply(BaseModel):
+    expected_revision:int=Field(ge=1)
+    template_ids:list[str]=Field(default_factory=list,max_length=6)
+    guidance:str=Field(default="",max_length=900)
+    focus:dict[str,bool]|None=None
+    verification_emphasis:Literal["minimal","standard","quality"]|None=None
+    review_provider:Literal["local","chatgpt"]|None=None
+    user_confirmed:bool=False
+
+
+@app.get('/api/execution-supervisors/templates')
+async def execution_supervision_templates():
+    return {"templates":app.state.bridge.supervisor.profiles.list()}
+
+
+@app.post('/api/execution-supervisors/templates/save')
+async def execution_supervision_template_save(body:SupervisorTemplateSave):
+    return app.state.bridge.supervisor.profiles.save(**body.model_dump())
+
+
+@app.post('/api/execution-supervisors/templates/delete')
+async def execution_supervision_template_delete(body:SupervisorTemplateDelete):
+    return app.state.bridge.supervisor.profiles.delete(**body.model_dump())
+
+
+@app.get('/api/execution-supervisors/resolve-target')
+async def execution_supervision_resolve_target(expected_url:str):
+    from .agent_runtime_v2.supervisor_profiles import resolve_target
+    return resolve_target(store,expected_url)
+
+
+@app.post('/api/chats/{chat_id}/supervision/profile')
+async def execution_supervision_profile(chat_id:str,body:SupervisorProfileApply):
+    from .conversations import Conversations
+    Conversations(store).get(chat_id)
+    data=body.model_dump()
+    app.state.bridge.supervisor.apply_profile(chat_id,data.pop("expected_revision"),**data)
+    return supervision_view(chat_id)
+
 
 class SupervisorLifecycleChange(BaseModel):
     expected_revision:int=Field(ge=1)

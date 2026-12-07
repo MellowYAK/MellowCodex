@@ -948,3 +948,7 @@ Local supervision UI offers an explicit feedback-only browser connection without
 
 Stage 4.3 requires an independently recorded exact OwnerBroker consent and a separate one-use owner approval before an automatic status advisory enters the existing browser send path. The owner can review pending actions in the elevated Owner Permissions control. The approval is tied to the selected chat, task, reply, URL, connector and current revisions; revocation blocks delivery. The compatible Hub and protected OwnerBroker were installed on 2026-12-07 and the desktop opened successfully. Two-session delivery still needs the owner's acceptance test. The connector identity and consent-status MCP tools remain diagnostic and do not themselves authorize sending.
 
+
+### Supervisor advisory profiles
+
+Use MCP to list, save, delete and apply templates or select them when registering a supervisor. Custom guidance and optional review focus are advisory only. Resolve an existing linked ChatGPT conversation by its exact URL. Independent review requires the supported user-approved exchange.

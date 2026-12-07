@@ -893,11 +893,44 @@ async def execution_supervisor_connection_status(chat_id:str)->dict:
 
 
 @mcp.tool(annotations=WRITE)
-async def execution_supervisor_register_proposal(chat_id:str,request_message_id:str,anchor_task_id:str,steps:list[dict],completion:list[dict],constraints:list[str]|None=None,user_confirmed:bool=False)->dict:
-    """When the human explicitly asks to create a supervisor in natural language, read status for the exact saved original request and existing task in this chat. Translate the user's requirements into ordered steps [{objective, criteria:[{description,tool,result_equals,optional source_task_id,optional continuity_kind}]}] and completion criteria of the same shape. Preserve all user constraints. Server supplies exact saved goal, IDs and dependencies and validates the existing V2 plan. Use concrete expected tool fields, never fabricate evidence or infer permissions. If required criteria or anchor are unknown, do not register a guessed plan. user_confirmed=true only for an explicit human request. No local inference, task execution, automatic feedback, or remote messages. Existing lifecycle/settings tools manage the resulting record."""
+async def execution_supervisor_register_proposal(chat_id:str,request_message_id:str,anchor_task_id:str,steps:list[dict],completion:list[dict],constraints:list[str]|None=None,user_confirmed:bool=False,template_ids:list[str]|None=None,guidance:str="",focus:dict[str,bool]|None=None,verification_emphasis:Literal["minimal","standard","quality"]|None=None,review_provider:Literal["local","chatgpt"]="local",expected_url:str|None=None)->dict:
+    """When the human explicitly asks to create a supervisor in natural language, read status for the exact saved original request and existing task in this chat. Translate the user's requirements into ordered steps [{objective, criteria:[{description,tool,result_equals,optional source_task_id,optional continuity_kind}]}] and completion criteria of the same shape. Preserve all user constraints. Server supplies exact saved goal, IDs and dependencies and validates the existing V2 plan. Use concrete expected tool fields, never fabricate evidence or infer permissions. If required criteria or anchor are unknown, do not register a guessed plan. user_confirmed=true only for an explicit human request. Optional template_ids (list first), guidance (up to 900 characters), focus and verification_emphasis set advisory preferences atomically; expected_url must match an existing saved target. ChatGPT provider uses the existing human-controlled review exchange. No local inference, task execution, automatic feedback, or remote messages. Existing lifecycle/settings tools manage the resulting record."""
     return await local('/api/chats/'+ident(chat_id)+'/supervision/register-proposal',
         dict(request_message_id=request_message_id,anchor_task_id=anchor_task_id,steps=steps,
-             completion=completion,constraints=constraints or [],user_confirmed=user_confirmed))
+             completion=completion,constraints=constraints or [],user_confirmed=user_confirmed,
+             template_ids=template_ids or [],guidance=guidance,focus=focus,
+             verification_emphasis=verification_emphasis,review_provider=review_provider,expected_url=expected_url))
+
+
+@mcp.tool(annotations=READ)
+async def execution_supervisor_templates()->dict:
+    """List reusable built-in and custom advisory profiles, including exact revisions and focus preferences."""
+    return await local('/api/execution-supervisors/templates')
+
+
+@mcp.tool(annotations=WRITE)
+async def execution_supervisor_template_save(template_id:str,expected_revision:int,name:str,guidance:str="",focus:dict[str,bool]|None=None,verification_emphasis:Literal["minimal","standard","quality"]|None=None,user_confirmed:bool=False)->dict:
+    """On explicit human request save a custom supervision template, or replace it at its current revision. Create with revision 0 and a new lowercase ID. Guidance is optional advisory text, not permission. Focus keys: repeated_reads, repeated_tests, scope_review, documentation. Verification emphasis minimal/standard/quality never changes mandatory tests or evidence. Built-ins are immutable; copy to a new ID. Existing applied snapshots are unchanged."""
+    return await local('/api/execution-supervisors/templates/save',dict(template_id_value=template_id,expected_revision=expected_revision,name=name,guidance=guidance,focus=focus,verification_emphasis=verification_emphasis,user_confirmed=user_confirmed))
+
+
+@mcp.tool(annotations=WRITE)
+async def execution_supervisor_template_delete(template_id:str,expected_revision:int,user_confirmed:bool=False)->dict:
+    """Delete only an explicitly selected custom template at its current revision. Existing supervisors and their snapshots are unaffected."""
+    return await local('/api/execution-supervisors/templates/delete',dict(template_id_value=template_id,expected_revision=expected_revision,user_confirmed=user_confirmed))
+
+
+@mcp.tool(annotations=READ)
+async def execution_supervisor_resolve_target(expected_url:str)->dict:
+    """Resolve an exact already mirrored ChatGPT URL to its local chat ID. Does not create a remote chat, bind a browser or grant delivery permission. If missing, the target must be linked through the normal user-initiated MCP connection."""
+    from urllib.parse import quote
+    return await local('/api/execution-supervisors/resolve-target?expected_url='+quote(expected_url,safe=''))
+
+
+@mcp.tool(annotations=WRITE)
+async def execution_supervisor_apply_profile(chat_id:str,expected_revision:int,template_ids:list[str]|None=None,guidance:str="",focus:dict[str,bool]|None=None,verification_emphasis:Literal["minimal","standard","quality"]|None=None,review_provider:Literal["local","chatgpt"]|None=None,user_confirmed:bool=False)->dict:
+    """On explicit human request replace the selected supervisor's advisory preferences with a snapshot of ordered templates and custom guidance. List templates and read supervisor status first. Later templates override explicit focus, then custom focus wins. Empty IDs reset to defaults. Focus keys repeated_reads, repeated_tests, scope_review, documentation. Minimal/standard/quality affects advice only; mandatory verification, pause, consent, feedback and execution authority stay unchanged. Invalidates stale review previews, does not resume a paused supervisor. ChatGPT review remains user-controlled."""
+    return await local('/api/chats/'+ident(chat_id)+'/supervision/profile',dict(expected_revision=expected_revision,template_ids=template_ids or [],guidance=guidance,focus=focus,verification_emphasis=verification_emphasis,review_provider=review_provider,user_confirmed=user_confirmed))
 
 
 @mcp.tool(annotations=WRITE)

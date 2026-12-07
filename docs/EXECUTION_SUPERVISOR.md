@@ -222,3 +222,7 @@ Source regressions: tests/test_supervisor_scoped_status.py. Existing identity an
 ## Stage 5 - independent local evidence monitoring (2026-12-07)
 
 The existing Bridge watcher owns one independent local supervision coroutine. Engine jobs and a slow PLAY browser observation no longer suppress deterministic evidence updates. It is cancelled with the watcher. Periodic monitoring cannot submit browser messages or authorize work. Existing optional local review remains bounded and opt-in. A running task or unresolved effect/feedback receipt keeps completion unverified even when all criteria have evidence. Existing scoped MCP status, pause/stop, owner confirmation and exact-target controls are unchanged. This is source delivery; see VALIDATION.md and the Guard journal for deployment evidence.
+
+## Stage 6: advisory profiles
+
+MCP tools execution_supervisor_templates, execution_supervisor_template_save/delete and execution_supervisor_apply_profile manage reusable advisory settings. Built-ins: default, loops, implementation, quality, efficiency. Custom templates use revisions; ordered templates merge explicitly specified focus, then custom overrides win. Applied snapshots remain independent of subsequent template edits. Registration can choose templates, guidance, provider and an exact already-linked URL. Profiles affect optional advisory focus, not required evidence, permissions or execution. A separate remote ChatGPT session must be user-initiated; the existing approved review exchange remains in force.
