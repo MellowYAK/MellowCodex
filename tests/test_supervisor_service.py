@@ -150,7 +150,7 @@ def test_busy_boundary_clears_after_actual_review(tmp_path):
     svc.evaluate(chat,page,now=now)
     assert svc.evaluate(chat,page,now=now+31)["recommend_send"]
 
-def test_existing_browser_lane_dispatches_once(tmp_path,monkeypatch):
+def test_periodic_supervisor_observation_does_not_dispatch(tmp_path,monkeypatch):
     from hub.bridge_controller import BridgeController
     from hub import mcp_auth,owner_broker
     store,chats,chat,log,svc,anchor,plan,s,request=setup(tmp_path,True)
@@ -187,14 +187,14 @@ def test_existing_browser_lane_dispatches_once(tmp_path,monkeypatch):
     monkeypatch.setattr(owner_broker,'authorize_action',authorize)
     asyncio.run(controller.supervisor_tick())
     assert not sent and not svc.read(chat).get('pending_feedback')
-    assert requests[-1]['operation']=='feedback_status_advisory'
+    assert not requests
     approved=True
     controller._supervisor_poll_at=-100
     asyncio.run(controller.supervisor_tick())
-    assert len(sent)==1 and svc.read(chat)["last_feedback_receipt"]=="fixture-receipt"
+    assert not sent and not requests and not svc.read(chat).get('pending_feedback')
     controller._supervisor_poll_at=-100
     asyncio.run(controller.supervisor_tick())
-    assert len(sent)==1
+    assert not sent and not requests
 
 def test_play_recovery_does_not_replay_supervisor_draft():
     from hub.bridge_controller import BridgeController

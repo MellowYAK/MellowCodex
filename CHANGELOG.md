@@ -1245,3 +1245,9 @@ RC16 acceptance correction: restore original acceptance tests; verify current UR
 
 - Require a live exact owner consent match and a separate one-use elevated OwnerBroker approval for each supervisor browser advisory. Bind the approval to chat, task, reply, URL, connector identity, supervisor revision, policy revision and consent revision. Recheck consent at send time. A full permission tier does not bypass this approval. The compatible Hub and broker are deployed; desktop launch passed. Two-session advisory delivery awaits the owner's acceptance test.
 
+## 0.32.0rc16 - 2026-12-07 (Stage 4.4 scoped MCP status)
+
+- Return bounded supervisor status through `execution_supervisor_authorized_status` only for the authenticated connector and exact owner-paired chat/URL. The response does not send a browser message or authorize continuation. Periodic observation does not dispatch status.
+- Correct the inherited release fixture that expected an automatic periodic send. Guard Candidate revision 27 passed its pinned 15/15 gate and update `b3e4daadb8d3471daa2bda9a3b9427a7` reached `ACTIVE_VERIFIED`.
+- A live ChatGPT MCP call after plugin refresh returned authenticated and consent-matched status. The source task was paused, so its advisory was null; browser status delivery and automatic continuation were not tested.
+
