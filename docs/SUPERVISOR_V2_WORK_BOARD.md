@@ -1,6 +1,6 @@
 # MellowCodex — Supervisor V2: לוח עבודה מרכזי לכל הצ'אטים
 
-**גרסת לוח: 24 | תאריך פתיחה: 2026-12-06 | מטרה: השלמה בפועל של מפקח ChatGPT עצמאי.**
+**גרסת לוח: 25 | תאריך פתיחה: 2026-12-06 | מטרה: השלמה בפועל של מפקח ChatGPT עצמאי.**
 
 ## 1. נקודת האמת והיקף העבודה
 
@@ -243,3 +243,8 @@ S4 / אינטגרטור: hub/app.py, hub/mcp_gateway.py, גרסאות, README, C
 - Stage 6 owner b543003a89ea4848bc5057135a3e29ca requested full product acceptance. Live MCP supervisor list: two records paused by user, one active read-only Stage4.6 fixture. No paused goal resumed. Scoped status for d526736b91cb48cea4d35769b46bc68e and exact saved URL: revision4, connector_authenticated=true, consent_matches=true, advisory_only=true, incomplete, one verified step, second ready, remote_sent=false, continuation_authorized=false. Prior fixture untouched.
 - Connection inventory: all three send_ready=false and feedback_authorized=false; no browser receipt. Test chat saved_url_not_open, current integration chat has no saved URL. Desktop opened via supported desktop_open and readback operational/ready/owned/visible=true PID7580. No owner controls clicked.
 - Stage 6 IN_PROGRESS / WAITING_OWNER_LIVE_ACCEPTANCE. Remaining original S1-S3 criteria: independent human-approved review exchange, actual owner-confirmed status delivery receipt to an exact dedicated test chat, and UI acceptance. Any subsequent execution needs its own ordinary user authorization; do not infer continuation authority. Do not replay old uncertain sends or modify the historical read-only fixture to force acceptance. Next: user initiates dedicated test conversation and independently approves exact preview/binding and one-use status delivery via existing supervision UI. No new code defects established, no source/service/policy change or additional test suite run. Final 0.32.0 and Yak merge remain pending product acceptance.
+
+
+### Stage 6 - usability extension claim (2026-12-07)
+
+- Owner b543003a89ea4848bc5057135a3e29ca; user requested full implementation of reusable templates, custom guidance, advisory focus and MCP natural-language management. Baseline 235eb7f59e6ff0cc2cc75041e0982928bdb5ddae; existing integration worktree. Claim supervisor_service.py, supervisor_advisor.py, supervisor_providers.py, hub/app.py, hub/mcp_gateway.py, a new supervisor_profiles.py and focused test, existing docs and version metadata. No change to OwnerBroker, Guard policy, browser dispatch, approvals, pause/stop, required evidence, Qt or Yak. Existing live acceptance remains unverified; independent chat creation requires a supported interface. No automatic continuation.
