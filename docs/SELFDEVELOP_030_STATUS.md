@@ -155,3 +155,10 @@ Next work: prepare and atomically adopt a separate dependency environment, inclu
 - Original Execution Supervisor implementation is already installed. Its five MCP functions exist in installed and published gateway source, but the current external ChatGPT tool catalog does not expose them. Tool exposure and live GUI/MCP acceptance remain open. No source hash equivalence or successful external feedback receipt is claimed.
 - Next: refresh the connector through the supported client procedure, verify actual supervisor tool availability, and complete bounded product acceptance without repeating the historical 210 tests. Do not reopen general deployment work without a concrete dependency.
 - Actual dependency migration and deferred rollback acceptance remain pending. No DONE for the overall task.
+## CONTINUE checkpoint — revision 19
+
+- עדכון אחרון: 2026-12-07 10:35 +02:00 (Asia/Jerusalem). מסלול העצירה של MellowCodex תוקן ב־`E:\AI\repos\local-agent-hub\scripts\stop-mcp-transports.py` בענף `codex/selfdevelop-deployment`. קומיטים `591f54d`, `2757ff9`, `27d62fb` פורסמו ואומתו מול GitHub.
+- ראיות: 15 בדיקות ממוקדות עברו. עצירה רשמית אחת פינתה את ארבעת הפורטים והסירה את שתי רשומות Guard; לאחריה Guard ו־MellowCodex הופעלו מחדש כמשתמש רגיל. MCP של MellowCodex עבר challenge/ack אמיתי; Guard MCP החזיר `healthy=true` ו־`observed_healthy=true` על שירותים קיימים מאומתים. דגלי העצירה הידנית הוסרו.
+- חסם רשומות ישנות טופל דרך `handover.ps1 -DeferStart` ו־`-RollbackPending` באישור בעלים, תוך חזרה לגרסת Guard הפעילה `0.1.1-b22cd18e761ff06f`; לא בוצעה עריכה ידנית של רשומות מוגנות.
+- שלב 4.3 של Execution Supervisor נשאר PENDING: מועמד 22, שדרוג OwnerBroker וקבלת הרשאה בשני סשנים לא נפרסו ולא אומתו במסגרת תיקון העצירה. אין לסמן DONE לתשתית הכוללת על סמך בדיקת MCP הכללית.
+- פעולה הבאה: לקרוא את יומן המועמד ואת ה־DryRun של שדרוג OwnerBroker, לאמת את זהות חבילת השדרוג וה־Hub התואם, ואז לבצע את הפריסה והקבלה המוגנת לפי `docs/EXECUTION_SUPERVISOR.md`. אין לפתוח מחדש את תיקון העצירה ללא כשל חדש.
