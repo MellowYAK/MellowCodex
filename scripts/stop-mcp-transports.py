@@ -92,7 +92,8 @@ if pair or service=='ollama':
             except psutil.NoSuchProcess:pass
 def stop_guard_receipt(path, module, release):
     if not path.exists():return
-    rec = json.loads(path.read_text(encoding='utf-8-sig'))
+    receipt_bytes = path.read_bytes()
+    rec = json.loads(receipt_bytes.decode('utf-8-sig'))
     try:proc = psutil.Process(rec['pid'])
     except psutil.NoSuchProcess:
         raise RuntimeError('Stale Guard receipt; owner handover reconciliation required')
@@ -106,6 +107,8 @@ def stop_guard_receipt(path, module, release):
         conn.status == psutil.CONN_LISTEN and conn.laddr and conn.laddr.port == int(rec['port'])
         for conn in psutil.net_connections(kind='tcp')):
         raise RuntimeError('Guard transport stop unverified; ownership receipt retained')
+    if path.read_bytes() != receipt_bytes:
+        raise RuntimeError('Guard ownership receipt changed during stop')
     path.unlink()
 for filename, module in [('gateway-process.json','mellow_guard.gateway'),('process.json','mellow_guard.mcp_server')]:
     if service not in ('mcp','all','guard') and not (service=='guard_gateway' and filename=='gateway-process.json'):continue
