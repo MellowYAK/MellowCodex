@@ -929,8 +929,20 @@ class BridgeController:
             state=self.supervisor.read(chat_id)
             url=self.transcript.remote(chat_id)
             if (not state.get('automatic_feedback') or not url or state.get('feedback_url')!=url
-                    or self.state.get('chat_id')!=chat_id or getattr(self.bridge,'bound_url',None)!=url
                     or self.transcript.local(url)!=chat_id):
+                continue
+            if (self.state.get('chat_id')!=chat_id or getattr(self.bridge,'bound_url',None)!=url):
+                if state.get('handoff_mode')!='autonomous':
+                    continue
+                try:
+                    # Autonomous handoff may open the one exact saved worker
+                    # URL once. It never selects a random tab or refreshes in
+                    # a polling loop; select_context reuses the binding.
+                    await self.select_context(chat_id,feedback_only=True)
+                except (OSError,RuntimeError,ValueError,KeyError,Conflict) as exc:
+                    self._supervisor_error=type(exc).__name__+': '+str(exc)[:300]
+                    continue
+            if self.state.get('chat_id')!=chat_id or getattr(self.bridge,'bound_url',None)!=url:
                 continue
             async with self.engine.lock:
                 page=await self.bridge.read()

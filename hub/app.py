@@ -525,6 +525,11 @@ class SupervisorReviewerCreate(BaseModel):
     request_id:str=Field(pattern=r"^[A-Za-z0-9_.:-]{8,120}$")
     user_confirmed:bool=False
 
+class SupervisorAutonomousHandoff(BaseModel):
+    expected_revision:int=Field(ge=1)
+    request_id:str=Field(pattern=r"^[A-Za-z0-9_.:-]{8,120}$")
+    user_confirmed:bool=False
+
 class SupervisorRemoteOwnerRequest(BaseModel):
     expected_revision:int=Field(ge=1)
     operation:Literal["share_review","confirm_review"]
@@ -542,6 +547,17 @@ class SupervisorRemoteOwnerComplete(BaseModel):
 async def execution_supervision_reviewer_create(chat_id:str,body:SupervisorReviewerCreate):
     from .agent_runtime_v2.supervisor_reviewer import create_reviewer
     return await create_reviewer(app.state.bridge,chat_id,body.expected_revision,body.request_id,body.user_confirmed)
+
+@app.post('/api/chats/{chat_id}/supervision/autonomous-handoff')
+async def execution_supervision_autonomous_handoff(chat_id:str,body:SupervisorAutonomousHandoff):
+    if body.user_confirmed is not True:
+        raise ValueError('The current user request must explicitly authorize autonomous advisory handoff')
+    from .agent_runtime_v2.supervisor_reviewer import create_reviewer
+    supervisor=app.state.bridge.supervisor
+    state=supervisor.enable_autonomous_handoff(chat_id,body.expected_revision)
+    reviewer=await create_reviewer(app.state.bridge,chat_id,state['revision'],body.request_id,True)
+    return {**reviewer,"worker_chat_id":chat_id,"autonomous_handoff":True,
+            "execution_authorized":False,"continuation_authorized":False}
 
 @app.post('/api/chats/{chat_id}/supervision/reviewer-observe')
 async def execution_supervision_reviewer_observe(chat_id:str):
