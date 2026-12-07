@@ -453,15 +453,20 @@ class GuardCore:
             state = self.journal.status(update_id)
             existing = state.get("recovery_request_id")
             if existing:
-                if existing != request_id:
+                if existing == request_id:
+                    return state
+                if state["state"] != "RECOVERY_REQUIRED":
                     raise GuardConflict("Recovery request identity conflict")
-                return state
             if state["state"] in ("ACTIVE_VERIFIED", "ROLLED_BACK"):
                 return state
             if state["state"] not in ("STOPPING","INSTALLING","STARTING",
                                        "ROLLING_BACK","RECOVERY_REQUIRED"):
                 raise GuardConflict("Recovery requires an interrupted update")
-            self.journal.record(update_id, "ROLLING_BACK", recovery_request_id=request_id)
+            attempts = list(state.get("recovery_attempts", []))
+            if existing:
+                attempts.append({"request_id": existing, "error": state.get("rollback_error")})
+            self.journal.record(update_id, "ROLLING_BACK", recovery_request_id=request_id,
+                                recovery_attempts=attempts)
             try:
                 self.services.stop()
                 self._install(update_id, manifest, rollback=True)
