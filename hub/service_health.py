@@ -76,7 +76,7 @@ def active_tasks():
    rows=db.execute("SELECT id,state FROM tasks WHERE state IN ('running','queued','verifying','waiting_desktop')").fetchall()
   return [{'id':i,'state':s} for i,s in rows]
  except Exception:return None
-def verified_venv_launcher(process,expected_source,launcher_executables,interpreter_executables):
+def verified_venv_launcher(process,expected_source,launcher_executables,interpreter_executables,child_pid=None):
  # Windows venv launchers can report a temp cwd while their actual Python
  # child owns the configured source. Require the exact direct-child chain.
  try:
@@ -84,12 +84,24 @@ def verified_venv_launcher(process,expected_source,launcher_executables,interpre
   argv=process.cmdline()
   if len(argv)<3:return False
   for child in process.children():
-   if (child.ppid()==process.pid and child.cmdline()[1:]==argv[1:]
+   if ((child_pid is None or child.pid==child_pid)
+       and child.ppid()==process.pid and child.cmdline()[1:]==argv[1:]
        and Path(child.exe()).resolve() in interpreter_executables
        and Path(child.cwd()).resolve()==expected_source):
     return True
  except (psutil.Error,OSError):pass
  return False
+
+def hub_venv_interpreters(launcher):
+ # Trust only the base interpreter named by this exact Hub venv, never Guard's
+ # independent test interpreter. The direct parent/child check still applies.
+ try:
+  cfg=launcher.parent.parent/'pyvenv.cfg'
+  home=next(line.split('=',1)[1].strip() for line in cfg.read_text(encoding='utf-8').splitlines()
+            if line.lower().startswith('home ='))
+  base=Path(home).resolve()
+  return {base/'python.exe',base/'pythonw.exe'}
+ except (OSError,StopIteration,ValueError):return set()
 
 def inventory():
  cfg=config();out={}
@@ -101,20 +113,28 @@ def inventory():
     if any(a==mod or (key=='gateway' and a=='hub.mcp_gateway:app') for a in argv):
      expected=Path(cfg.get('hub_source',str(SOURCE))) if key in ('hub','gateway','desktop') else GUARD/'releases'/str(cfg.get('release_id',''))
 
-     owned=cwd.resolve()==expected.resolve() and exe.resolve() in (Path(cfg.get('hub_python',sys.executable)).resolve(),Path(cfg.get('trusted_base_python',sys.executable)).resolve(),Path(cfg.get('hub_python',sys.executable)).with_name('pythonw.exe').resolve(),Path(cfg.get('trusted_base_python',sys.executable)).with_name('pythonw.exe').resolve()) if key in ('hub','gateway','desktop') else cwd.resolve()==expected.resolve() and exe.resolve() in (Path(cfg.get('trusted_base_python','')).resolve(),(expected/'venv/Scripts/python.exe').resolve())
+     owned=cwd.resolve()==expected.resolve() and exe.resolve() in (Path(cfg.get('hub_python',sys.executable)).resolve(),Path(cfg.get('hub_python',sys.executable)).with_name('pythonw.exe').resolve()) if key in ('hub','gateway','desktop') else cwd.resolve()==expected.resolve() and exe.resolve() in (Path(cfg.get('trusted_base_python','')).resolve(),(expected/'venv/Scripts/python.exe').resolve())
      out.setdefault(key,[]).append({'pid':p.pid,'owned':owned})
    if exe.resolve()==(ROOT/'tools/ollama/ollama.exe').resolve() and 'serve' in argv:out.setdefault('ollama',[]).append({'pid':p.pid,'owned':True})
   except (psutil.Error,OSError):continue
  # Do not classify an unrelated launcher by name/cwd alone.
  expected=Path(cfg.get('hub_source',str(SOURCE))).resolve()
  launcher=Path(cfg.get('hub_python',sys.executable)).resolve()
- interpreter=Path(cfg.get('trusted_base_python',sys.executable)).resolve()
  launchers={launcher,launcher.with_name('pythonw.exe')}
- interpreters={interpreter,interpreter.with_name('pythonw.exe')}
- for key in ('hub','gateway','desktop'):
+ interpreters=hub_venv_interpreters(launcher)
+ for key in ('hub','gateway','desktop','guard','guard_gateway'):
+  if key in ('guard','guard_gateway'):
+   expected=(GUARD/'releases'/str(cfg.get('release_id',''))).resolve()
+   launcher=(expected/'venv/Scripts/python.exe').resolve()
+   launchers={launcher,launcher.with_name('pythonw.exe')}
+   interpreters=hub_venv_interpreters(launcher)
   for item in out.get(key,[]):
    if not item['owned']:
-    try:item['owned']=verified_venv_launcher(psutil.Process(item['pid']),expected,launchers,interpreters)
+    try:
+     process=psutil.Process(item['pid'])
+     parent=process.parent()
+     item['owned']=verified_venv_launcher(process,expected,launchers,interpreters) or bool(
+      parent and verified_venv_launcher(parent,expected,launchers,interpreters,process.pid))
     except psutil.Error:pass
  return out
 

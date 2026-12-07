@@ -1,3 +1,7 @@
+## 2026-12-07 — Windows service ownership preflight
+
+`tests/test_power_boot_launcher.py` and `tests/test_health_recovery_ownership.py`: 16 passed. Live read-only inventory verified the exact Hub, MCP Gateway, Guard and Guard Gateway launcher/child pairs. `hub.service_health --preflight Start all false` and `--preflight Stop all true` each returned `accepted=true`. The official stop action and a subsequent deployment were not performed in this check.
+
 ## 2026-12-05 ? 0.30.0 source delivery, no new validation
 
 Historical evidence: candidate da0041f4dbb54aee9f5b43883a6b558f revision 18, 195 focused tests passed in 38.31 seconds. The isolated live runner demonstrated recorded local effects, pause, final evidence and durable state readback. It did not establish an authorized external continuation receipt.
