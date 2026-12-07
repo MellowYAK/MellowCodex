@@ -406,9 +406,11 @@ class BridgeController:
                     and getattr(self.bridge,"bound_url",None)==expected_url
                     and not self.state.get("enabled")
                     and not self.supervisor.feedback_delivery_pending()
+                    and current.get("reason") not in ("task_requires_attention","unreconciled_action","active_execution")
                     and not any(not job.done() for job in self.engine.jobs.values()))
             if (not expected_url or not authorized() or self.state.get("pending_outbound_text")
-                    or getattr(self.bridge,"pending",None)):
+                    or getattr(self.bridge,"pending",None)
+                    or (self.transcript.session(chat_id) or {}).get("pending_outbound_text")):
                 raise Conflict("Current bound conversation or authorization unavailable")
             page=await self.bridge.read()
             users=page.get("user_messages") or [];replies=page.get("replies") or []
@@ -436,6 +438,9 @@ class BridgeController:
                      "Please acknowledge this status only. Do not execute tools, resume work, change permissions or request another turn.")
             self.state["last_status_advisory_reply"]=reply_id
             self.state["last_status_advisory_receipt"]=None
+            # Mark before preparation: generic PLAY recovery must never submit
+            # a status-only draft after a failed or uncertain owner action.
+            self.state["supervisor_feedback"]=True
             self.save()
             try:
                 receipt=await self.bridge.send(message,expected_turn=(expected_url,users[-1]["id"],reply_id),
@@ -447,6 +452,7 @@ class BridgeController:
                 self.record_send_failure(exc)
                 raise
             self.state["last_status_advisory_receipt"]=user_id
+            self.state.pop("supervisor_feedback",None)
             self.save()
             return {"chat_id":chat_id,"url":expected_url,"sent":True,"receipt":user_id,
                     "advisory_only":True,"automatic_continuation":False}
@@ -896,98 +902,11 @@ class BridgeController:
                     await maybe_review(self.engine,self.supervisor,chat_id)
                 except (OSError,RuntimeError,ValueError,KeyError,Conflict) as exc:
                     self._supervisor_error=type(exc).__name__+': '+str(exc)[:300]
-        # Browser sends are still serialized by the original engine lock,
-        # exact binding, reservation, consent and receipt checks below.
-        opted_in=[chat_id for chat_id in monitored
-                  if self.supervisor.read(chat_id).get("automatic_feedback")]
-        if not opted_in or self.supervisor.feedback_delivery_pending():return
-        # With multiple opted-in objectives, only the explicitly selected,
-        # already-bound browser conversation is eligible. Never switch the
-        # user's tab automatically between competing objectives.
-        if len(opted_in)>1:
-            opted_in=[chat_id for chat_id in opted_in
-                      if self.state.get("chat_id")==chat_id
-                      and getattr(self.bridge,"bound_url",None)==self.transcript.remote(chat_id)]
-        for chat_id in opted_in:
-            state=self.supervisor.read(chat_id)
-            if not state.get('enabled') or not state.get('automatic_feedback'):continue
-            if state.get('reason') in ('task_requires_attention','unreconciled_action','active_execution'):continue
-            if state.get('pending_feedback') or self.state.get('pending_outbound_text'):continue
-            if self.state.get('enabled') or self.engine.lock.locked():continue
-            if any(not job.done() for job in self.engine.jobs.values()):continue
-            url=self.transcript.remote(chat_id)
-            if not url or state.get('feedback_url')!=url:continue
-            try:
-                async with self.engine.lock:
-                    if self.state.get('enabled') or self.state.get('pending_outbound_text'):continue
-                    if self.supervisor.feedback_delivery_pending():continue
-                    if any(not job.done() for job in self.engine.jobs.values()):continue
-                    latest=self.supervisor.read(chat_id)
-                    if not latest.get('enabled') or not latest.get('automatic_feedback') or latest.get('feedback_url')!=url:continue
-                    if self.state.get('chat_id')!=chat_id or getattr(self.bridge,'bound_url',None)!=url:
-                        count,last=self._supervisor_open_attempts.get(chat_id,(0,0))
-                        if count>=2 or time.monotonic()-last<30:continue
-                        self._supervisor_open_attempts[chat_id]=(count+1,time.monotonic())
-                        await self.select_context(chat_id,feedback_only=True)
-                    current=await self.bridge.read()
-                    if current.get('url')!=url or self.transcript.local(url)!=chat_id:
-                        continue
-                    self._supervisor_open_attempts.pop(chat_id,None)
-                    current['bound_verified']=True
-                    state=self.supervisor.evaluate(chat_id,current)
-                    if not state.get('recommend_send'):continue
-                    reply=current['replies'][-1]
-                    user=current['user_messages'][-1]
-                    # Protected consent identifies the target; it does not grant send
-                    # authority. The owner must approve this exact reply once through
-                    # the existing elevated broker pending-action workflow.
-                    from .mcp_auth import active_connector_fingerprints
-                    from .owner_broker import feedback_consent_match,owner_status,authorize_action
-                    matches=[fingerprint for fingerprint in active_connector_fingerprints()
-                             if feedback_consent_match(chat_id,url,fingerprint).get('consent_matches')]
-                    if len(matches)!=1:continue
-                    fingerprint=matches[0]
-                    owner=owner_status(chat_id)
-                    if not owner.get('installed'):continue
-                    plan=self.supervisor.plan(state)
-                    action_id=hashlib.sha256(reply['id'].encode('utf-8')).hexdigest()[:32]
-                    request=dict(command='authorize',chat_id=chat_id,task_id=plan.task_id,
-                                 action_id=action_id,operation='feedback_status_advisory',
-                                 policy_revision=owner['policy_revision'],
-                                 supervisor_revision=state['revision'],target_url=url,
-                                 connector_fingerprint=fingerprint,scope='status_advisory')
-                    decision=authorize_action(request)
-                    if decision.get('allowed') is not True:continue
-                    reserved=self.supervisor.reserve_feedback(state,reply['id'])
-                    def still_authorized():
-                        s=self.supervisor.read(chat_id)
-                        return bool(s.get('enabled') and s.get('automatic_feedback')
-                            and s.get('feedback_url')==url
-                            and s.get('revision')==reserved['revision']
-                            and s.get('pending_feedback')==reserved['pending_feedback']
-                            and self.state.get('chat_id')==chat_id and self.transcript.remote(chat_id)==url
-                            and not self.state.get('enabled')
-                            and owner_status(chat_id).get('policy_revision')==request['policy_revision']
-                            and feedback_consent_match(chat_id,url,fingerprint).get('consent_matches')
-                            and not any(not job.done() for job in self.engine.jobs.values()))
-                    self.state['supervisor_feedback']=True
-                    self.save()
-                    try:
-                        receipt=await self.bridge.send(reserved['pending_feedback']['message'],
-                            expected_turn=(url,user['id'],reply['id']),authorize=still_authorized)
-                    except Exception as exc:
-                        self.supervisor.delivery(chat_id,error=exc)
-                        self.record_send_failure(exc)
-                    else:
-                        delivered=self.supervisor.delivery(chat_id,receipt=receipt)
-                        if not delivered.get('pending_feedback'):
-                            self.state.pop('supervisor_feedback',None)
-                            self.save()
-            except (OSError,RuntimeError,ValueError,KeyError,Conflict) as exc:
-                state=self.supervisor.read(chat_id)
-                if state.get('enabled') and not state.get('pending_feedback'):
-                    self.supervisor._save(state,state='attention',reason='feedback_connection_attention',last_error=str(exc)[:300])
-            return
+        # A periodic observation is not a user-initiated delivery request.
+        # The protected status-only grant is not a continuation grant.
+        # Keep progress/review available through the existing MCP pull and
+        # owner-confirmed status-advisory routes; do not submit from this poll.
+        return
 
     async def watch(self):
         while True:

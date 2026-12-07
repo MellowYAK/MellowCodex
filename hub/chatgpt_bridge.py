@@ -421,6 +421,13 @@ class ChatGPTBridge:
         self.opening_stage='send_receipt_wait'
         for _ in range(120):
             await asyncio.sleep(.25);latest=await self.read()
+            # After submit, accept a receipt only from the same observed target.
+            # Do not retry or reinterpret a changed target as an unsent message.
+            if expected_turn is not None:
+                if (self.browser.page is not page or self.tab_id!=target
+                        or getattr(self.browser,'instance',None)!=instance
+                        or latest.get('url')!=state['url']):
+                    raise RuntimeError('Message submission outcome unknown: original receipt target changed. Do not resend.')
             if latest.get('user_messages'):
                 matches=[m for m in latest['user_messages'] if m['id'] and m['id'] not in self.pending['user_ids'] and submitted_text_matches(text,m['text'])]
                 sent=matches[0] if len(matches)==1 else None
