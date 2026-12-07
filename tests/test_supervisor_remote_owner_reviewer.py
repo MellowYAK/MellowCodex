@@ -15,7 +15,7 @@ from hub.agent_runtime_v2.supervisor_chatgpt import (
     configure_provider, prepare_exchange, fetch_mcp_handoff, submit_mcp_handoff,
     import_exchange,
 )
-from hub.agent_runtime_v2.supervisor_reviewer import create_reviewer, BOOTSTRAP
+from hub.agent_runtime_v2.supervisor_reviewer import create_reviewer, observe_reviewer, BOOTSTRAP
 from hub.agent_runtime_v2.supervisor_reviewer_delivery import send_review, observe_review
 from hub.agent_runtime_v2.supervisor_sessions import session_status
 from hub.store import Conflict
@@ -147,6 +147,28 @@ def test_complete_scoped_independent_advisory_cycle(tmp_path,monkeypatch):
 def test_unavailable_owner_fails_closed(monkeypatch):
     monkeypatch.setattr(owner,"_call",lambda **kw:{"ok":False})
     assert owner.status()["state"]=="owner_upgrade_required"
+
+def test_empty_reviewer_reservation_recovers_without_duplicate_send(tmp_path):
+    store,_,worker,log,svc,anchor,_,_,_=setup(tmp_path)
+    reviewed(store,anchor,"A")
+    state=svc.evaluate(worker)
+    state=configure_provider(svc,worker,state["revision"],"chatgpt")
+    ctrl,calls=fixture_controller(svc,log,worker)
+    original_read=ctrl.bridge.read
+    ready=False
+    async def read():
+        page=await original_read()
+        return {**page,"composer":ready}
+    ctrl.bridge.read=read
+    first=asyncio.run(create_reviewer(ctrl,worker,state["revision"],"recovery-fixture",True))
+    assert first["reviewer_session"]["phase"]=="connection_attention" and not calls
+    with pytest.raises(Conflict):
+        asyncio.run(observe_reviewer(ctrl,worker))
+    ready=True
+    result=asyncio.run(observe_reviewer(ctrl,worker))
+    assert result["reviewer_session"]["phase"]=="ready" and len(calls)==1
+    again=asyncio.run(observe_reviewer(ctrl,worker))
+    assert again["reused"] and len(calls)==1
 
 def test_stale_owner_request_not_consumed(tmp_path,monkeypatch):
     store,_,worker,log,svc,anchor,_,_,_=setup(tmp_path)
