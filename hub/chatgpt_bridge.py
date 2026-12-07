@@ -330,7 +330,7 @@ class ChatGPTBridge:
                 or observed.get('overlay') or observed.get('login_required') or observed.get('rate_limited')
                 or observed.get('approval_required') or observed.get('policy_blocked') or observed.get('user_paused')
                 or not observed.get('composer')
-                or (owned_draft is not None and observed.get('draft','').strip()!=owned_draft.strip())):
+                or (owned_draft is not None and ''.join(observed.get('draft','').split())!=''.join(owned_draft.split()))):
                 raise SubmissionBlocked('supervisor_boundary_changed','Feedback authorization or observed turn changed; no submission attempted.')
         state=await self.read()
         check_turn(state)
@@ -395,7 +395,8 @@ class ChatGPTBridge:
         # Upload processing can resize a background Qt page to zero. Restore
         # the same page viewport before addressing the composer; never reupload.
         self.opening_stage='send_viewport'
-        await self.browser.connect()
+        if paths:
+            await self.browser.connect()
         current=await self.read()
         check_target(current)
         if expected_turn is not None:check_turn(current,owned_draft='')

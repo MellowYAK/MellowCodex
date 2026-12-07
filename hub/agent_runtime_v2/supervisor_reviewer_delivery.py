@@ -3,6 +3,7 @@ import re
 import time
 from ..store import Conflict
 from ..bridge_transcript import BridgeTranscript
+from ..chatgpt_bridge import COMPOSER
 from .supervisor_chatgpt import _snapshot,_exchange_prompt,submit_mcp_handoff
 from .supervisor_remote_owner import reviewer_binding,verify_share_receipt
 from .supervisor_reviewer import save_record,idle,exact_target,same_objective
@@ -132,13 +133,22 @@ async def observe_review(controller,worker):
             baseline=set(bridge_state.get("outbound_baseline") or [])
             if (expected!=_exchange_prompt(state,_snapshot(service,worker,state["revision"])[1],
                                             delivery["review_id"])
-                    or page.get("draft","").strip() or page.get("generating")
+                    or page.get("generating")
                     or page.get("overlay") or not page.get("composer")
                     or page.get("login_required") or page.get("rate_limited")
                     or page.get("approval_required") or page.get("policy_blocked")
                     or page.get("user_paused")
                     or any(m.get("id") not in baseline for m in page.get("user_messages") or [])):
                 raise Conflict("Reviewer send outcome remains uncertain; no replay")
+            draft=page.get("draft","").strip()
+            if draft:
+                if "".join(draft.split())!="".join(expected.split()):
+                    raise Conflict("Reviewer draft is not the exact pending packet; preserve it")
+                await controller.bridge.browser.page.locator(COMPOSER).fill("")
+                cleared=await controller.bridge.read()
+                if (cleared.get("url")!=record["reviewer_url"] or cleared.get("draft","").strip()
+                        or any(m.get("id") not in baseline for m in cleared.get("user_messages") or [])):
+                    raise Conflict("Reviewer draft or receipt changed; no replay")
             controller.transcript.delivery(reviewer,bridge_state["outbound_key"],[],"not_sent")
             bridge_state["pending_outbound_text"]=None
             bridge_state["outbound_stage"]="not_sent"

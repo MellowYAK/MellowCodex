@@ -1,6 +1,7 @@
 ## Unreleased - reviewer pre-submit recovery
 
 - Preserve a failed reviewer send in audit history and allow exact-tab observation to clear it only when no submission began, no new user message exists, the composer is empty, and the pending packet still matches current evidence. Require a fresh owner grant before any later send. Record the send failure reason for diagnosis.
+- Reconcile an exact owned, unsent draft by comparing its full content and clearing it only after checking the original reviewer URL and absence of new user messages. Avoid a viewport reconnect for text-only sends, and compare editor-rendered draft content independent of whitespace.
 
 ## Unreleased - Guard product source scope
 
