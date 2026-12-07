@@ -197,3 +197,10 @@ Next work: prepare and atomically adopt a separate dependency environment, inclu
 
 - עדכון אחרון: 2026-12-07 (Asia/Jerusalem). קוד ותיעוד של שלב 4.3 פורסמו לענף `feature/supervisor-v2` בקומיט `20dafca`; מסלול Guard, Hub ו־OwnerBroker לא הופעל. המשתמש ביקש להפסיק DryRun ובדיקות נוספות ולמסור את הקוד לבדיקה שלו. אין לטעון ששלב 4.3 עובד בתוכנה הפעילה.
 - קובצי עזר זמניים ששימשו להכנה הוסרו מתיקיית העבודה. Candidate 23 וה־Guard release המוכן נשמרו להמשך מורשה; לא שונו שירותים פעילים אחרי שינוי ההנחיה.
+
+## CONTINUE checkpoint — revision 25
+
+- עדכון אחרון: 2026-12-07 (Asia/Jerusalem). Guard release `0.1.1-ca6bd0a3b6874b27` נבחר באמצעות handover בעלים, הופעל כמשתמש רגיל ויומן ה־handover הגיע ל־`ACTIVE_VERIFIED`. הדבר שינה את Guard בלבד; לא הותקן Hub Candidate 23 ולא שודרג OwnerBroker.
+- המשתמש בחר במפורש **לא** להריץ את בדיקת ה־pytest היחידה ש־Guard מחייב כדי להפיק receipt למועמד המדויק. לכן אין להפעיל את Candidate 23 דרך `prepare/approve/activate_prepared`, ואין לעקוף את שער Guard. חבילת OwnerBroker נשארת לא מותקנת משום שה־Hub הפעיל עדיין אינו מכיר את hash הלקוח החדש.
+- מסירה: מקור שלב 4.3 פורסם ב־`feature/supervisor-v2` בקומיט `20dafca`; Candidate `290a7e170ef540caa06aaf855b5bf18e` revision 23 וחבילת Broker ב־`E:\AI\artifacts\SupervisorV2-Stage43-Approval-20261207` נשמרו. המשתמש יבדוק את הקוד; אין טענה לבדיקה של הפיצ'ר בתוכנה הפעילה.
+- פעולה נדרשת להפעלה עתידית: אישור בדיקת השער המחייבת של Guard על Candidate 23; לאחר receipt תקין `prepare`, אישור והפעלת Hub, ואז שדרוג OwnerBroker עם אישור Windows ובדיקת המשתמש בשני סשנים. כל עוד הבדיקה אסורה, שלב 4.3 נשאר IMPLEMENTED במקור ו־BLOCKED לפריסה.
