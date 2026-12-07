@@ -1499,3 +1499,8 @@ Source 0c32efd62f61b066c41a0b7999d3b5a32a45ff39; task 2525eadf26034dbf843d816690
 - Focused Python test `tests/test_supervisor_service.py::test_existing_browser_lane_dispatches_once`: 1 passed. Fixture proves denial before owner approval and one send after approval, including the existing send-time callback. This is not a live browser or two-session acceptance test.
 - Existing pairing diagnostic tests: 18 passed before this additional dispatch change. They do not prove protected authorization or delivery.
 
+## 2026-12-07 - Stage 4.4 scoped MCP status activation
+
+- Guard Candidate `41d1cb20358f4c1f98e0408502b352ac` revision 27: pinned `test_supervisor_service.py` gate 15 passed in 11.68 seconds, verified receipt `0af75e5b6ad48e221e7c0c0b99d37cde460b915beff6103ff822936749854667`. This is fixture evidence for code and authorization boundaries, not live browser delivery.
+- Guard update `b3e4daadb8d3471daa2bda9a3b9427a7`: `ACTIVE_VERIFIED` for four Hub files. After the user refreshed the ChatGPT plugin, a live `execution_supervisor_authorized_status` MCP call in ChatGPT returned `connector_authenticated=true`, `consent_matches=true`, `advisory_only=true`, `remote_sent=false`, `continuation_authorized=false` for the exact saved chat/URL. Its lifecycle was `paused`, hence `advisory=null`. No browser message or automatic continuation was tested.
+

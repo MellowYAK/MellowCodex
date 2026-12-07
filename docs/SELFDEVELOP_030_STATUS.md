@@ -230,3 +230,11 @@ Next work: prepare and atomically adopt a separate dependency environment, inclu
 - בדיקת קבלה ממוקדת: השיחה השנייה דיווחה על קריאת MCP של `execution_supervisor_consent_status` עבור `chat_id=b9037c5b291c4bab961359ef19f2d9f3` וכתובת היעד המקורית. הפלט שהוצג: `broker_verified=true`, `consent_matches=true`, `connector_authenticated=true`, `dispatch_authorized=false`.
 - מצב: VERIFIED עבור זיהוי הסכמה בין שני סשנים בלבד. לפי ההבהרה האחרונה של המשתמש, הפעלת שליחת המשוב שייכת לשלב 4.4; לא בוצעה ולא אומתה שליחה, ואין לפרש את `dispatch_authorized=false` כהרשאת שליחה.
 - פעולה הבאה: להעביר את תוצאת 4.3 לצ'אט הממשיך; לטפל בשליחת משוב רק במסגרת 4.4. לא בוצע שינוי קוד או פריסה בסבב בדיקה זה.
+
+## CONTINUE checkpoint — revision 30
+
+- עדכון אחרון: 2026-12-07 13:43 (Asia/Jerusalem). שלב 4.4: מסירת סטטוס מורשית בתשובת MCP קיימת הופעלה. אין הרשאת המשך או שליחת הודעת דפדפן מתוך קריאת סטטוס.
+- כשל השער הקודם במועמדים 25 ו־26 נגרם מבדיקת fixture ישנה שציפתה לשליחה אוטומטית בזמן `supervisor_tick`, בניגוד לחוזה 4.4. הבדיקה תוקנה ב־`tests/test_supervisor_service.py` במקור הענף ובצילום המקור הפעיל. קוד האינטגרציה בארבעת קובצי Hub היה קיים בענף ופורסם קודם לכן; לא נוצר מנגנון חלופי.
+- Candidate `41d1cb20358f4c1f98e0408502b352ac` revision 27 עבר את שער Guard הרשמי: 15/15 ב־`test_supervisor_service.py`, receipt `0af75e5b6ad48e221e7c0c0b99d37cde460b915beff6103ff822936749854667`. עדכון Guard `b3e4daadb8d3471daa2bda9a3b9427a7` אושר והופעל; מצב `ACTIVE_VERIFIED`, ארבעה קבצים: `hub/app.py`, `hub/bridge_controller.py`, `hub/chatgpt_bridge.py`, `hub/mcp_gateway.py`.
+- בדיקת MCP חיה לאחר רענון הפלאגין: `execution_supervisor_authorized_status` נקרא ב־`https://chatgpt.com/c/6b169bb6-c94c-83eb-9290-269a447b8880` עבור צ'אט/URL המקוריים. הוחזרו `connector_authenticated=true`, `consent_matches=true`, `advisory_only=true`, `remote_sent=false`, `continuation_authorized=false`. משימת המקור `paused`, ולכן `advisory=null`; לא נטען שנשלח משוב או שהמשימה חודשה.
+- מצב: DEPLOYED ו־VERIFIED למסלול סטטוס מורשה דרך MCP. הודעת סטטוס בדפדפן והמשך עבודה אוטומטי לא בוצעו במסגרת קבלה זו. Git: תיקון בדיקת השער ותיעוד זה ממתינים לפרסום.
