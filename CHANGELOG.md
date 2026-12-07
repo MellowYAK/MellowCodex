@@ -1,3 +1,7 @@
+## Unreleased - reviewer pre-submit recovery
+
+- Preserve a failed reviewer send in audit history and allow exact-tab observation to clear it only when no submission began, no new user message exists, the composer is empty, and the pending packet still matches current evidence. Require a fresh owner grant before any later send. Record the send failure reason for diagnosis.
+
 ## Unreleased - Guard product source scope
 
 - Replace per-file repair and test pins with owner-installed `hub/**`, `tests/**` and `test_*.py` scope entries. Future ordinary Hub modules and tests can be staged without modifying Guard again. Preserve exact candidate hashes, independent test interpreter, manifest, approval, protected-path exclusions, owner handover and rollback. Existing exact installed entries remain compatible.

@@ -88,7 +88,9 @@ async def send_review(controller,worker,revision,fingerprint):
             record["review_delivery"]={**delivery,"state":"awaiting_reply","user_id":sent_id}
             save_record(service,worker,record)
         except Exception as exc:
-            record["review_delivery"]={**delivery,"state":"send_uncertain","error":type(exc).__name__}
+            record["review_delivery"]={**delivery,"state":"send_uncertain",
+                "error":type(exc).__name__,"error_reason":getattr(exc,"reason",None),
+                "send_stage":controller.state.get("outbound_stage")}
             saved=save_record(service,worker,record)
             return dict(revision=saved["revision"],reviewer_session=record,
                         requires_observation=True,execution_authorized=False)
@@ -109,7 +111,46 @@ async def observe_review(controller,worker):
         if delivery.get("state") in ("reply_recorded","reply_not_accepted"):
             return dict(revision=state["revision"],reviewer_session=record,reused=True,execution_authorized=False)
         if not delivery.get("user_id"):
-            raise Conflict("No observed review receipt; no replay")
+            reviewer=record["reviewer_chat_id"]
+            bridge_state=controller.state
+            if (delivery.get("state")!="send_uncertain" or bridge_state.get("chat_id")!=reviewer
+                    or bridge_state.get("outbound_stage")!="preparing"
+                    or bridge_state.get("pending_outbound_text") is None
+                    or not bridge_state.get("outbound_target_id")):
+                raise Conflict("No observed review receipt; no replay")
+            tabs=(await controller.bridge.browser.tabs())["tabs"]
+            matches=[t for t in tabs if t.get("url")==record["reviewer_url"]]
+            if len(matches)!=1:
+                raise Conflict("Exact reviewer tab unavailable or ambiguous; no replay")
+            target=matches[0]["id"]
+            connected=await controller.bridge.connect(target)
+            if not connected.get("ready") or getattr(controller.bridge,"tab_id",None)!=target:
+                raise Conflict("Exact reviewer tab not ready; no replay")
+            page=await controller.bridge.read()
+            exact_target(controller,worker,record,page.get("url"))
+            expected=bridge_state["pending_outbound_text"]
+            baseline=set(bridge_state.get("outbound_baseline") or [])
+            if (expected!=_exchange_prompt(state,_snapshot(service,worker,state["revision"])[1],
+                                            delivery["review_id"])
+                    or page.get("draft","").strip() or page.get("generating")
+                    or page.get("overlay") or not page.get("composer")
+                    or page.get("login_required") or page.get("rate_limited")
+                    or page.get("approval_required") or page.get("policy_blocked")
+                    or page.get("user_paused")
+                    or any(m.get("id") not in baseline for m in page.get("user_messages") or [])):
+                raise Conflict("Reviewer send outcome remains uncertain; no replay")
+            controller.transcript.delivery(reviewer,bridge_state["outbound_key"],[],"not_sent")
+            bridge_state["pending_outbound_text"]=None
+            bridge_state["outbound_stage"]="not_sent"
+            bridge_state.pop("supervisor_feedback",None)
+            controller.bridge.pending=None
+            controller.save()
+            record={**record,"review_delivery":None,
+                    "review_delivery_history":(record.get("review_delivery_history") or [])+[
+                        {**delivery,"state":"verified_not_sent"}]}
+            saved=save_record(service,worker,record)
+            return dict(revision=saved["revision"],reviewer_session=record,
+                        verified_not_sent=True,execution_authorized=False)
         reviewer=record["reviewer_chat_id"]
         if (controller.state.get("enabled") or controller.state.get("pending_outbound_text")
                 or any(not j.done() for j in controller.engine.jobs.values())):
