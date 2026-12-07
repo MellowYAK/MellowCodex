@@ -107,7 +107,25 @@ async def create_reviewer(controller,worker,revision,request_id,user_confirmed):
 async def observe_locked(controller,worker,record):
     service=controller.supervisor
     if not record.get("bootstrap_receipt"):
-        raise Conflict("No observed receipt; no resend")
+        # Recover a reservation only when the selected new page is still
+        # demonstrably empty. An uncertain send must never be replayed.
+        if record.get("phase")!="connection_attention" or getattr(controller.bridge,"pending",None):
+            raise Conflict("No observed receipt; no resend")
+        if controller.state.get("chat_id")!=record["reviewer_chat_id"]:
+            idle(controller)
+            await controller.select_context(record["reviewer_chat_id"])
+        page=await controller.bridge.read()
+        if (page.get("url")!="https://chatgpt.com/" or page.get("user_messages")
+                or page.get("replies") or page.get("draft","").strip()
+                or page.get("generating") or page.get("overlay")
+                or page.get("login_required") or not page.get("composer")):
+            raise Conflict("Reviewer page is not confirmed empty and ready; no resend")
+        receipt=await controller.bridge.send(BOOTSTRAP)
+        user_id=(receipt.get("pending") or {}).get("user_id")
+        if not receipt.get("sent") or not user_id:
+            raise Conflict("Bootstrap outcome uncertain; do not resend")
+        record={**record,"phase":"bootstrap_delivered","bootstrap_receipt":user_id}
+        save_record(service,worker,record)
     if controller.state.get("chat_id")!=record["reviewer_chat_id"]:
         idle(controller)
         await controller.select_context(record["reviewer_chat_id"])
