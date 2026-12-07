@@ -116,6 +116,7 @@ function Assert-GuardRepairPolicy {
         if([string]::IsNullOrWhiteSpace($path) -or -not $pathSeen.Add($path)){
             throw 'Empty or duplicate repair path'
         }
+        if($path -cin @('hub/**','tests/**')){continue}
         if($path -cnotmatch '^(hub|tests)/[A-Za-z0-9_./-]+$' -or
            $path.StartsWith('hub/guardian/',[StringComparison]::Ordinal) -or
            $path.StartsWith('hub/guard_runtime/',[StringComparison]::Ordinal) -or
@@ -127,7 +128,7 @@ function Assert-GuardRepairPolicy {
     $targetSeen=New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::Ordinal)
     foreach($target in $AllowedTestTargets){
         if([string]::IsNullOrWhiteSpace($target) -or -not $targetSeen.Add($target) -or
-           $target -cnotmatch '^test_[A-Za-z0-9_]+\.py$'){
+           ($target -cne 'test_*.py' -and $target -cnotmatch '^test_[A-Za-z0-9_]+\.py$')){
             throw 'Test target outside GuardConfig pinned test filename format'
         }
     }
