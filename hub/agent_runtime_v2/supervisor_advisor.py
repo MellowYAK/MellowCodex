@@ -144,6 +144,26 @@ def confirmed_external_annotation(service, chat_id, revision, *, inspection=Fals
     return result
 
 
+def active_observation_jobs(engine,service,tasks):
+    """Distinguish a live in-flight action from an unreconciled effect.
+
+    Only the existing local advisory may observe a running job. This is not
+    action reconciliation or permission to perform any other effect.
+    """
+    jobs=getattr(engine,"jobs",{})
+    observations=[]
+    for task in tasks:
+        pending=[a for a in service.store.actions(task["id"]) if a["state"]=="pending"]
+        if not pending:
+            continue
+        job=jobs.get(task["id"])
+        if (task["state"]!="running" or job is None or job.done()
+                or len(pending)!=1):
+            return None
+        observations.append((task["id"],pending[0]["id"],job))
+    return observations
+
+
 async def review_plan(engine,service,chat_id,expected_revision,expected_basis=None):
     initial,digest=local_review_admission(service,chat_id,expected_revision,expected_basis)
     admission=local_review_token(initial,digest)
@@ -168,23 +188,32 @@ async def review_plan(engine,service,chat_id,expected_revision,expected_basis=No
         elif previous:context["reply_review"]={**previous,"automatic_send_eligible":False,"historical":True}
         runtime=context["advisory"]["classification"]
         pending=any(a["state"]=="pending" for t in tasks for a in service.store.actions(t["id"]))
+        active_observation=(active_observation_jobs(engine,service,tasks)
+                            if pending and runtime=="working" else None)
+        # A pending action remains unverified. A genuinely live executor may
+        # be observed by the explicitly requested tool-free local model;
+        # unresolved effects, paused work and automatic reviews stay fenced.
         if report.completed:
             return {"current":True,"review":{"classification":"criteria_verified","explanation":"Recorded mandatory criteria are satisfied; only the existing verifier may mark completion.","next_step_id":"","evidence_action_ids":[],"basis":digest},"advisory_only":True}
         # An ordinary non-packet reply may be inspected locally for meaning,
         # but is never an authorization to resume or propose an executable action.
         ordinary_reply=state.get("reason")=="no_authorized_continuation_signal" or bool(mirrored) or bool(previous and previous.get("classification")!="authorized_continuation_signal")
-        if pending or runtime == "blocked" or state.get("state") in ("paused","attention") or (state.get("state")=="waiting_user" and state.get("reason")!="no_authorized_continuation_signal"):
+        if (pending and not active_observation) or runtime == "blocked" or state.get("state") in ("paused","attention") or (state.get("state")=="waiting_user" and state.get("reason")!="no_authorized_continuation_signal"):
             return {"current":True,"review":{"classification":"blocked","explanation":"Recorded work, approval or an unresolved effect requires attention. No additional action proposed.","next_step_id":"","evidence_action_ids":[],"basis":digest},"advisory_only":True}
         # Supply observed facts and the source-bound assistant excerpt when
         # available. The response is an annotation, not a command or permission.
+        if active_observation:
+            context["review_instruction"]="Observe only the current running task and its unverified in-flight action. Do not propose another action or continuation, infer success or reconcile an effect. Explain the observed boundary."
         provider = create_provider("local", engine=engine)
         provider_context = prepare_review_context(context, digest, include_reply_excerpt=True)
+        review_started_at=time.time()
         provider_review = await provider.review(provider_context)
         result = provider_review.draft.model_dump(mode="json")
-        latest,_,_,latest_digest=basis(service,chat_id)
+        latest,_,latest_tasks,latest_digest=basis(service,chat_id)
         if (not current_review_context(provider_context, latest_digest)
                 or local_review_token(latest,latest_digest)!=admission
-                or not latest.get("enabled") or latest.get("pending_feedback")):
+                or not latest.get("enabled") or latest.get("pending_feedback")
+                or (active_observation and active_observation_jobs(engine,service,latest_tasks)!=active_observation)):
             raise Conflict("Evidence or execution boundary changed while reviewing; stale result discarded")
         ready={s["id"] for s in context.get("ready_steps",[])}
         known={a["id"] for a in context.get("recent_actions",[])}
@@ -192,9 +221,19 @@ async def review_plan(engine,service,chat_id,expected_revision,expected_basis=No
         result["evidence_action_ids"]=[i for i in result["evidence_action_ids"] if i in known]
         if runtime == "working" or ordinary_reply or result["classification"] in ("blocked","uncertain") or result["next_step_id"] not in ready:
             result["next_step_id"]=""
+        if active_observation:
+            # Keep the execution fence visible even if model prose is wrong.
+            # The actual model explanation remains advisory data.
+            result["classification"]="blocked"
+            result["next_step_id"]=""
         result={**sanitize(result),"basis":digest,"model":provider_review.model,"recorded_at":time.time(),
                 "context_digest":provider_context["context_digest"],"context_schema_version":2,
                 "advisory_only":True}
+        if active_observation:
+            result.update(review_started_at=review_started_at,active_work_observation=True,
+                active_task_ids=[t for t,_,_ in active_observation],
+                active_action_ids=[a for _,a,_ in active_observation],
+                execution_authorized=False,continuation_authorized=False,remote_sent=False)
         # CAS the same supervisor record; do not touch feedback budgets,
         # completion, enablement, permissions, transport, or dispatch state.
         saved=service._save(latest,semantic_review=result)
