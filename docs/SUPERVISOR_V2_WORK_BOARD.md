@@ -1,6 +1,6 @@
 # MellowCodex — Supervisor V2: לוח עבודה מרכזי לכל הצ'אטים
 
-**גרסת לוח: 41 | תאריך פתיחה: 2026-12-06 | מטרה: השלמה בפועל של מפקח ChatGPT עצמאי.**
+**גרסת לוח: 42 | תאריך פתיחה: 2026-12-06 | מטרה: השלמה בפועל של מפקח ChatGPT עצמאי.**
 
 ## 1. נקודת האמת והיקף העבודה
 
@@ -51,6 +51,7 @@ S4 / אינטגרטור: hub/app.py, hub/mcp_gateway.py, גרסאות, README, C
 
 | זמן | Worker / משימה | פעולה | קומיט / ראיה | מצב / המשך |
 |---|---|---|---|---|
+| 2026-12-07 | Stage 6 / Qt minimize | תוקן מנגנון שהחליף דף לבן זמני בדף חדש ללא JavaScript לאחר מזעור. Guard התקין את הקוד; הדסקטופ נסגר ונפתח מחדש דרך IPC ו־desktop_open. | feature/supervisor-v2 `88e0724`; Guard `266840ea847b4713b66c3af31d294a2a` ACTIVE_VERIFIED; PID פעיל 24588 | IN_PROGRESS: התיקון נטען בדסקטופ החדש; קבלת ביקורת חיה עדיין חסרה. אין לשלוח שוב לפני בירור ה־send_uncertain. |
 | 2026-12-07 | Stage 6 / embedded browser | תוקן חיבור חוזר שפתח לשונית חלופית ורענון אוטומטי בעת חוסר זמינות של renderer. קריאה חוזרת משתמשת בדף הקיים או נעצרת בבטחה. | feature/supervisor-v2 `98119cc`; Guard update `b6ffb5e4b8004bc8a27ea4025e488958` ACTIVE_VERIFIED; 57/57 gate | IN_PROGRESS: reviewer-collect עדיין מסרב כשהלשונית המדויקת לא טעונה. אין שליחה חוזרת עד אימות ה־receipt. |
 | 2026-12-07 19:35 +02:00 | Stage 6 / reviewer delivery | אושרו שתי בקשות share_review; התאוששות מטיוטה מדויקת אומתה בפועל. שליחה חדשה נעצרה ב־ConnectTimeout לפני קבלת receipt, ו־Bridge מזהה מזהה לשונית משתנה. | feature/supervisor-v2 `41724f1`; Guard update `5be769f75df044b185aaafc893caeae2` ACTIVE_VERIFIED; VALIDATION.md | IN_PROGRESS: revision 27, send_uncertain. אין לשלוח שוב לפני `reviewer-collect` עם אימות מצב הלשונית המדויקת. לאחר מכן נדרש מחזור ביקורת ואישור נפרד. |
 | 2026-12-07 19:18 +02:00 | Stage 6 / reviewer delivery | אישור בעלים אמיתי ל־share_review התקבל; השליחה נחסמה לפני הפעלה. נוסף מסלול התאוששות מאומת ללא שליחה חוזרת. | feature/supervisor-v2 `4248ce0`; Guard update `ccb87e3a958c46f79c0bd4e83b9435ab` ACTIVE_VERIFIED; VALIDATION.md | IN_PROGRESS: דפדפן MellowCodex מציג `Loading chat…` בשיחת המפקח המדויקת, ולכן `reviewer-collect` מסרב בבטחה. יש להחזיר טעינת שיחה מלאה, לאמת not_sent, לקבל אישור בעלים חדש ולבצע מחזור חי. אין לסמן DONE. |
