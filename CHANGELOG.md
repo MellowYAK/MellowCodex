@@ -1118,4 +1118,5 @@ Validation: focused Hub, isolated MellowYak adapter, conversation/API and SelfDe
 - Verify each Windows venv launcher against the base interpreter in its own `pyvenv.cfg`; stop Hub transports before Guard so a Guard child cannot be mistaken for an unrelated process.
 - Remove a Guard transport receipt only after its exact owned process tree is gone and its configured port is free. A stale or reused PID still requires owner handover reconciliation.
 - Validation: 15 focused tests passed. The official `stop.ps1` completed and freed service ports. Restarting Guard was blocked by stale receipts left by the older stop path; owner handover dry run found two stale receipts. Guard remains stopped pending protected reconciliation.
+- Follow-up acceptance: the protected handover reconciled the two stale receipts and restored the same Guard release. A second official stop removed both receipts and freed all four ports; ordinary-user Guard and MellowCodex starts succeeded. MellowCodex MCP challenge/ack returned `verified=true`, and Guard MCP reported the Hub pair healthy from verified existing services.
 
