@@ -1,6 +1,6 @@
 # MellowCodex — Supervisor V2: לוח עבודה מרכזי לכל הצ'אטים
 
-**גרסת לוח: 30 | תאריך פתיחה: 2026-12-06 | מטרה: השלמה בפועל של מפקח ChatGPT עצמאי.**
+**גרסת לוח: 31 | תאריך פתיחה: 2026-12-06 | מטרה: השלמה בפועל של מפקח ChatGPT עצמאי.**
 
 ## 1. נקודת האמת והיקף העבודה
 
@@ -282,3 +282,7 @@ S4 / אינטגרטור: hub/app.py, hub/mcp_gateway.py, גרסאות, README, C
 - Owner b543003a89ea4848bc5057135a3e29ca. New MCP tools discovered in current external client; actual templates call returned five built-ins, session_status and provision succeeded. Dedicated read-only fixture supervisor 7eebed4eda0d5a43294d5fac6f47bd28. Step A task 0783be8513b54d22aee5610e8b883e49 and step B task f75db00e1c214930a7a8b2889c158def read actual document headings. At revision5, B running, advisory 853f2818ab72a71ffec1a2a9a9331a0bf4b6f8a1515ca4662a941dfac42bfea7: working, step-1 verified, two criteria open, goal_verified=false, remote_sent=false, continuation_authorized=false. Explicit review_now failed with generic MCP INVALID_ARGUMENT; semantic_review=null. Both read tasks later approved, fixture DONE rev10.
 - Confirmed concrete missing review_status import in review-now handler. Correction 7aaab47d436971eacbdce045c0ef3ccdbe78c312; candidate 4585505e8fb748a2bd46c5aab1d2cba2 rev32, mandatory focused regression 1/1 in 2.08s, receipt 03d29052fa5b568ec9194c83457cb95f9df6b2320f2865dd25dc951f96d5056a; Guard 8cf43b035e0d4f2dae23a5506a3600ba ACTIVE_VERIFIED. Installed app.py hash matches staged source; Hub fully healthy. Live session read after update succeeded. Documentation published fef5f2e3d3f86ed00b532208bd760227b25932ff. No unrelated runtime changes or broad tests.
 - Stage 6 IN_PROGRESS / WAITING_FRESH_LIVE_FIXTURE_AND_OWNER. Actual active-work model inference remains unverified following the correction; completed fixture not reopened. Current integration chat URL null, no independently initiated reviewer session or owner-confirmed exact-target browser receipt. User must initiate a fresh dedicated worker conversation with actual URL and read-only fixture request; existing supported reviewer preview/approval, independent reviewer and owner-confirmed delivery follow. No automatic remote session creation, fake identity, approval or receipt. Historical fixtures untouched. No MellowYak, Qt or Guard policy changes. Do not mark overall DONE.
+
+### Stage 6 - evidence matching repair claim (2026-12-07)
+
+- Owner b543003a89ea4848bc5057135a3e29ca; explicit user authorization to repair false completion, preserve failed record 5db94e8bc8d7471c8b7d970035f0c514 rev3 and action b4a2c5f4cf944981956f12d8eba6f485. Baseline fef5f2e3d3f86ed00b532208bd760227b25932ff. Claim supervisor_service.py, MCP criterion documentation, focused regression and validation docs. No Yak, Qt, Guard/OwnerBroker policy, or historical record changes. No remote delivery. Source and mandatory Guard test/deployment required.
