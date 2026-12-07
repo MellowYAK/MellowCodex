@@ -1,6 +1,6 @@
 # MellowCodex — Supervisor V2: לוח עבודה מרכזי לכל הצ'אטים
 
-**גרסת לוח: 43 | תאריך פתיחה: 2026-12-06 | מטרה: השלמה בפועל של מפקח ChatGPT עצמאי.**
+**גרסת לוח: 44 | תאריך פתיחה: 2026-12-06 | מטרה: השלמה בפועל של מפקח ChatGPT עצמאי.**
 
 ## 1. נקודת האמת והיקף העבודה
 
@@ -334,3 +334,8 @@ S4 / אינטגרטור: hub/app.py, hub/mcp_gateway.py, גרסאות, README, C
 
 ### Stage 6 - last live local-review acceptance claim (2026-12-07)
 - User requested only the remaining active-work local review. Owner b543003a89ea4848bc5057135a3e29ca. Existing remote reviewer acceptance remains closed. Current source blocks all pending actions even while an actual local job is running; distinguish live in-flight observation from unresolved effects without granting action, completion, sharing, or continuation. Claim supervisor_advisor.py and one focused new regression, if needed; keep automatic review and unresolved-effect/owner/stop fences. Use existing task anchor and register local supervision before one bounded read-only command. No repeated earlier acceptance.
+
+### Stage 6 - final active local review attempt (2026-12-07)
+
+- Published scoped explicit in-flight local observation correction `62410c2f1b04eecf5003e1e16e184bc86234b201`. Guard candidate rev56 `88c9ed2e3afd44e98fdd89155ec10196`, focused 3/3 passed in 9.05s, receipt `94e5da85d24f26b1536a44418d766568cb8867e748c74ff11936507d1cc65045`; update `59ce4fcba4dd4a0187c85825220c0af7` ACTIVE_VERIFIED. Live-only local observation never reconciles pending effects, grants execution or sends feedback; stale and stopped jobs remain blocked. Prior acceptance not repeated.
+- Registered local supervisor `c24077858bb933076006d3dd36a0f0d8` rev21 before one new bounded read task `c18c96dce07041f4bc654143fc71a47e`, action `8792e369dee34724bb20cab203fa6e6b`. Running 18:18:41.498807 UTC, observed running 18:18:58.302445. Actual review-now rev24 returned revision_conflict/current rev25, no saved review; fresh rev25 still running, second explicit call returned revision_conflict, no saved review, post-read rev27 waiting_review. Read result heading correct exit0, waiting_review 18:20:43.248874 UTC, approved done 18:21:51.638938; supervisor done rev30, no missing criteria. semantic_review=null. No model-review ID or recording time to report. Targeted conflict log read returned no matches. Existing client advertises only expected_revision, no expected_basis. Exact second conflict cause unproven. No new fixture or blind replay. Stage6 IN_PROGRESS: only remaining live local annotation during actual running task not proven. Existing owner/independent reviewer acceptance preserved. No remote send or continuation. Do not mark DONE.Validation commit: 7062d5cd26a070ae054425268c25e484bc069862
