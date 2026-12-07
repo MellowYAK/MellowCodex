@@ -694,6 +694,11 @@ class Supervisor:
         if blocked:
             advisory={"classification":"blocked","message":"Inspect the recorded blocker. No new action is authorized.",
                       "source_task_id":recent.get("id")}
+            exact=self.store.latest_event(recent["id"],"director_exact_command") if recent.get("id") else None
+            if exact and exact["data"].get("route")=="mcp_direct" and recent.get("state") in ("waiting_review","waiting_user"):
+                advisory["message"]=("Inspect the exact command action and its output. If the command needs correction, "
+                                      "use direct_command_correct on this task with its current revision and a new exact command; "
+                                      "task_request_changes cannot correct an exact command. If the result is valid, review the task.")
         elif working:
             advisory={"classification":"working","message":"Wait for the current execution boundary."}
         elif state.get("pending_feedback") or any(a["state"]=="pending" for t in tasks for a in self.store.actions(t["id"])):
@@ -834,7 +839,7 @@ class Supervisor:
                 phase='working' if active else 'waiting_user' if blocked else 'waiting'
                 reason='active_execution' if active else 'task_requires_attention' if blocked else 'unreconciled_action'
                 changes=dict(state=phase,reason=reason,recommend_send=False)
-                if active or local_pending:
+                if active or local_pending or blocked:
                     context=self.review_context(state,plan,tasks,report,evidence)
                     changes.update(review_context=context,guidance=context["advisory"]["message"])
                 if any(state.get(k)!=v for k,v in changes.items()):

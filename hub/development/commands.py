@@ -79,7 +79,7 @@ def command_receipt(store,task_id):
             'execution_succeeded':successful,'semantic_verified':False,
             'model_inference':False,'actions':actions}
 
-def correct(store,chat_id,task_id,expected_revision,request_id,reason,command,shell='powershell',timeout=60):
+def correct(store,chat_id,task_id,expected_revision,request_id,reason,command,shell='powershell',timeout=60,*,normal_direct=False):
     """Queue an explicitly corrected command on the same stopped task."""
     if not isinstance(request_id,str) or not 8<=len(request_id)<=100 or not reason.strip() or len(reason)>8000:
         raise ValueError('Correction identity and reason are required')
@@ -87,16 +87,22 @@ def correct(store,chat_id,task_id,expected_revision,request_id,reason,command,sh
         raise ValueError('Invalid corrected command')
     if not isinstance(timeout,int) or isinstance(timeout,bool) or not 1<=timeout<=180:
         raise ValueError('Invalid timeout')
-    service=SelfDevelop(store)
-    if service.status(chat_id)['task_id']!=task_id:
-        raise Conflict('Correction must target the current step in this chat')
-    service.guard(task_id)
+    if not normal_direct:
+        service=SelfDevelop(store)
+        if service.status(chat_id)['task_id']!=task_id:
+            raise Conflict('Correction must target the current step in this chat')
+        service.guard(task_id)
     args={'command':command,'shell':shell,'timeout':timeout}
     with store.connect() as db:
         db.execute('BEGIN IMMEDIATE')
         task=db.execute('SELECT * FROM tasks WHERE id=?',(task_id,)).fetchone()
+        if not task or not db.execute('SELECT 1 FROM chat_tasks WHERE chat_id=? AND task_id=?',(chat_id,task_id)).fetchone():
+            raise Conflict('Correction requires a task owned by this chat')
         events=db.execute("SELECT data FROM events WHERE task_id=? AND kind='director_exact_command' ORDER BY seq",(task_id,)).fetchall()
         if not events:raise Conflict('Task is not an exact command')
+        original=json.loads(events[0]['data'])
+        if bool(original.get('route')=='mcp_direct')!=normal_direct:
+            raise Conflict('Use the correction route matching the original command mode')
         for row in events:
             data=json.loads(row['data'])
             if data.get('request_id')==request_id:

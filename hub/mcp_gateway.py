@@ -275,6 +275,14 @@ async def direct_command(chat_id:str,request_id:str,instruction:str,command:str,
         return _normal_direct_conflict(exc, chat_id)
     return await wait_for_task(task['id'])
 
+@mcp.tool(annotations=WRITE)
+async def direct_command_correct(chat_id:str,task_id:str,expected_revision:int,request_id:str,reason:str,command:str,shell:Literal['powershell','cmd']='powershell',timeout:int=60)->dict:
+    """Correct the SAME stopped normal direct-command task with an exact new command. Requires chat ownership, current revision, no pending action and a stable request ID. Inspect its previous action first; this is never an automatic replay."""
+    task=await local('/api/chats/'+ident(chat_id)+'/direct-command/correct',
+                     dict(task_id=ident(task_id),expected_revision=expected_revision,
+                          request_id=request_id,reason=reason,command=command,shell=shell,timeout=timeout))
+    return await wait_for_task(task['id'])
+
 @mcp.tool(annotations=READ)
 async def direct_request_audit(chat_id:str,after:int=0)->dict:
     """Read durable blocked direct-MCP requests and reasons, paginated by sequence. No inference."""

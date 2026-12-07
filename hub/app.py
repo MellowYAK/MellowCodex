@@ -923,6 +923,10 @@ async def review(task_id: str,body: Review):
         raise Conflict('Task is not awaiting this revision of review')
     if body.decision=='request_changes' and any(a['state']=='pending' for a in store.actions(task_id)):
         raise Conflict('Reconcile uncertain actions before resuming this task')
+    if body.decision=='request_changes':
+        exact=store.latest_event(task_id,'director_exact_command')
+        if exact:
+            raise Conflict('Use direct_command_correct for normal exact commands or selfdevelop_command_correct for SelfDevelop exact commands; provide the corrected command explicitly')
     checks=engine.verify(task)
     if body.decision=='approve' and any(not c['passed'] for c in checks):
         raise Conflict('Acceptance criteria still fail')
@@ -1337,6 +1341,15 @@ async def selfdevelop_command_correct(chat_id:str,body:SelfDevelopCorrection):
     require_active_selfdevelop(chat_id)
     from .development.commands import correct
     task=correct(store,chat_id,**body.model_dump())
+    if task['state']=='queued':engine.enqueue(task['id'])
+    return public_task(task)
+
+@app.post('/api/chats/{chat_id}/direct-command/correct')
+async def mcp_direct_command_correct(chat_id:str,body:SelfDevelopCorrection):
+    if conversations().mode_status(chat_id)['mode']!='normal':
+        raise Conflict('Normal direct command correction requires normal chat mode')
+    from .development.commands import correct
+    task=correct(store,chat_id,**body.model_dump(),normal_direct=True)
     if task['state']=='queued':engine.enqueue(task['id'])
     return public_task(task)
 

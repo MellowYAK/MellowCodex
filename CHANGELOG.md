@@ -1,5 +1,7 @@
 ## Unreleased - reviewer pre-submit recovery
 
+- Added an exact-command correction route for normal MCP tasks, preserving task identity, history, chat ownership, revision checks and pending-effect fencing. The supervisor now identifies this route from recorded evidence when an exact-command task waits for review. Deployment remains pending Guard recovery.
+
 - Reconcile an uncertain send from the exact observed reviewer transcript without replay. Accept a late exact reviewer receipt after the original share grant expires while retaining separate owner confirmation for the review. A live independent reviewer reply was confirmed by the owner and recorded as advisory only.
 
 - Preserve a failed reviewer send in audit history and allow exact-tab observation to clear it only when no submission began, no new user message exists, the composer is empty, and the pending packet still matches current evidence. Require a fresh owner grant before any later send. Record the send failure reason for diagnosis.
