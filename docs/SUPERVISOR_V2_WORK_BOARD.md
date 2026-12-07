@@ -1,6 +1,6 @@
 # MellowCodex — Supervisor V2: לוח עבודה מרכזי לכל הצ'אטים
 
-**גרסת לוח: 23 | תאריך פתיחה: 2026-12-06 | מטרה: השלמה בפועל של מפקח ChatGPT עצמאי.**
+**גרסת לוח: 24 | תאריך פתיחה: 2026-12-06 | מטרה: השלמה בפועל של מפקח ChatGPT עצמאי.**
 
 ## 1. נקודת האמת והיקף העבודה
 
@@ -236,3 +236,10 @@ S4 / אינטגרטור: hub/app.py, hub/mcp_gateway.py, גרסאות, README, C
 - Runtime source changes: hub/bridge_controller.py and hub/agent_runtime_v2/supervisor_service.py; new tests/test_supervisor_stage5_monitoring.py; existing tests unchanged. No automatic browser send, continuation, new execution or owner authority. Existing Stage 4.6 evidence retained.
 - Guard live hub status healthy=true, supervisor_healthy=true, observed_healthy=true. Guard inspect_source root returned a protected repair allowlist excluding hub/agent_runtime_v2/supervisor_service.py and the new regression file; exact inspection of the supervisor module was rejected. Published Guard core/workspace enforce this allowlist at stage and prepare. Do not stage a partial release, change protected policy as executor or switch routes to circumvent.
 - 5.5 protected deployment BLOCKED; 5.6 live verification NOT_RUN. Next: independent Windows owner reviews the exact two additional source/test paths and intended test target through existing guard_runtime/scripts/install.ps1 AllowedPaths/AllowedTestTargets and protected handover, preserving all existing settings, pinned interpreter and rollback. Then use existing Guard stage/test/prepare/approve/activate and verify actual installed hashes. No self-grant. No service change, new release candidate or live task executed here. Stage 5 overall WAITING_OWNER_DEPLOYMENT; not DONE.
+
+### Stage 5 deployment reconciliation and Stage 6 live acceptance - 2026-12-07
+
+- Stage 5: owner-supplied validation records Guard release 0.1.1-31fb6310bd9c7b92 and candidate 45c98f04b60340108f68c2b47deffe79 rev28, 3/3 mandatory tests; independent live Guard status confirmed update 88d4f265c8a943db9c744b94c706887c ACTIVE_VERIFIED, approved, three exact changed paths. Hub healthy=true, supervisor_healthy=true, observed_healthy=true; PIDs 18204,22224. This resolves prior Stage 5 deployment blocker.
+- Stage 6 owner b543003a89ea4848bc5057135a3e29ca requested full product acceptance. Live MCP supervisor list: two records paused by user, one active read-only Stage4.6 fixture. No paused goal resumed. Scoped status for d526736b91cb48cea4d35769b46bc68e and exact saved URL: revision4, connector_authenticated=true, consent_matches=true, advisory_only=true, incomplete, one verified step, second ready, remote_sent=false, continuation_authorized=false. Prior fixture untouched.
+- Connection inventory: all three send_ready=false and feedback_authorized=false; no browser receipt. Test chat saved_url_not_open, current integration chat has no saved URL. Desktop opened via supported desktop_open and readback operational/ready/owned/visible=true PID7580. No owner controls clicked.
+- Stage 6 IN_PROGRESS / WAITING_OWNER_LIVE_ACCEPTANCE. Remaining original S1-S3 criteria: independent human-approved review exchange, actual owner-confirmed status delivery receipt to an exact dedicated test chat, and UI acceptance. Any subsequent execution needs its own ordinary user authorization; do not infer continuation authority. Do not replay old uncertain sends or modify the historical read-only fixture to force acceptance. Next: user initiates dedicated test conversation and independently approves exact preview/binding and one-use status delivery via existing supervision UI. No new code defects established, no source/service/policy change or additional test suite run. Final 0.32.0 and Yak merge remain pending product acceptance.
