@@ -1,6 +1,6 @@
 # MellowCodex — Supervisor V2: לוח עבודה מרכזי לכל הצ'אטים
 
-**גרסת לוח: 37 | תאריך פתיחה: 2026-12-06 | מטרה: השלמה בפועל של מפקח ChatGPT עצמאי.**
+**גרסת לוח: 38 | תאריך פתיחה: 2026-12-06 | מטרה: השלמה בפועל של מפקח ChatGPT עצמאי.**
 
 ## 1. נקודת האמת והיקף העבודה
 
@@ -319,3 +319,4 @@ S4 / אינטגרטור: hub/app.py, hub/mcp_gateway.py, גרסאות, README, C
 ### Stage 6 - remote owner and independent reviewer implementation claim (2026-12-07)
 
 - User explicitly requested implementation of independently verified remote owner, exact scoped approval and independent reviewer sessions. Integration owner b543003a89ea4848bc5057135a3e29ca; code baseline 55f1678d9a07518a6f2b85373f73b0432a8a43f3. Scope: existing supervisor sessions/chatgpt adapter, Hub/MCP routes, narrowly scoped remote owner verification source in the protected OwnerBroker with separate owner-controlled installation/enrollment, existing browser bridge, new focused tests and documentation. No Guard policy or MellowYak/Qt changes, no self-approval, no grant from OAuth token alone, no real evidence disclosure or remote send without separately verified owner authorization. Existing pending review and closed evidence preserved. Any native broker upgrade requires its existing independent owner installation gate; unsigned source build is not installed or authority.
+- 2026-12-07: Stage 6 remote owner and independent reviewer source implemented and published 923e55b0b1a7b3e6756d106bd19959a90c9dba65. Guard candidate rev36, 3/3 tests, Hub ACTIVE_VERIFIED update 57035a6d72b84c4c85de81effd177381; live worker rev9 and new browser-via-MCP creation capability observed. Native candidate built and regression passed; unsigned bundle SHA256 0bd77aa527a997cb032d297e2cc52efc0a8e59ecbd76b7ae1b95ce3ce5ff7d4e. Native install/enrollment and live external review not verified. WAITING_OWNER_INSTALLATION; next independently authorized state-preserving native upgrade and owner enrollment, then one real reviewer exchange. No self-approval or fake completion.
