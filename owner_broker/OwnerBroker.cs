@@ -125,9 +125,21 @@ static class Program {
  static string Hash(Dictionary<string,object> q){using(var h=SHA256.Create())return BitConverter.ToString(h.ComputeHash(Encoding.UTF8.GetBytes(Json.Serialize(Canon(q))))).Replace("-","").ToLowerInvariant();}
  static Dictionary<string,object> CheckAction(Dictionary<string,object> q,bool consume){string chat=Str(q,"chat_id"),task=Str(q,"task_id"),action=Str(q,"action_id"),op=Str(q,"operation");
  if(chat.Length<8||task.Length<8||action.Length<8||op.Length==0)throw new Exception("Bound chat/task/action/operation required");if(Num(q,"policy_revision",-1)!=Num(Policy,"revision"))throw new Exception("Stale policy revision");
+ if(op=="feedback_status_advisory"){
+  // A grant match is a prerequisite, never authority. Even the full tier must
+  // receive a separate exact, one-use owner approval for browser delivery.
+  var pairing=FeedbackGrantPolicy.CheckPairing(Policy,new Dictionary<string,object>{{"command","feedback_consent_match"},{"chat_id",chat},{"scope",FeedbackGrantPolicy.Scope},{"target_url",Str(q,"target_url")},{"connector_fingerprint",Str(q,"connector_fingerprint")}},Epoch());
+  if(q.Count!=10||Str(q,"scope")!=FeedbackGrantPolicy.Scope||!System.Text.RegularExpressions.Regex.IsMatch(action,@"\A[a-f0-9]{32}\z")||
+     !System.Text.RegularExpressions.Regex.IsMatch(task,@"\A[a-f0-9]{32}\z")||
+     Num(q,"supervisor_revision",-1)<1||
+     !Convert.ToBoolean(pairing["consent_matches"]))
+   throw new Exception("Exact active status advisory consent required");
+  q=new Dictionary<string,object>(q);
+  q["feedback_revision"]=FeedbackGrantPolicy.Revision(Policy);
+ }
  string tier=Effective(chat);string hash=Hash(q);
- if(tier=="full"){Audit("full_action_authorized",new Dictionary<string,object>{{"binding",hash},{"chat_id",chat},{"operation",op}});return new Dictionary<string,object>{{"ok",true},{"allowed",true},{"binding",hash},{"policy_revision",Policy["revision"]}};}
- if(tier=="safe")return new Dictionary<string,object>{{"ok",true},{"allowed",false},{"reason","safe_mode_no_privileged_actions"}};
+ if(tier=="full"&&op!="feedback_status_advisory"){Audit("full_action_authorized",new Dictionary<string,object>{{"binding",hash},{"chat_id",chat},{"operation",op}});return new Dictionary<string,object>{{"ok",true},{"allowed",true},{"binding",hash},{"policy_revision",Policy["revision"]}};}
+ if(tier=="safe"&&op!="feedback_status_advisory")return new Dictionary<string,object>{{"ok",true},{"allowed",false},{"reason","safe_mode_no_privileged_actions"}};
  Dictionary<string,object> pending;
  if(!Pending.TryGetValue(hash,out pending)){pending=new Dictionary<string,object>{{"request",q},{"expires_at",Epoch()+180},{"approved",false},{"consumed",false}};Pending[hash]=pending;Audit("approval_requested",new Dictionary<string,object>{{"binding",hash},{"request",q}});}
  bool allowed=Convert.ToBoolean(pending["approved"])&&!Convert.ToBoolean(pending["consumed"])&&Num(pending,"expires_at")>Epoch();

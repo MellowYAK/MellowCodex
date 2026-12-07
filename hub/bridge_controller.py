@@ -938,6 +938,26 @@ class BridgeController:
                     if not state.get('recommend_send'):continue
                     reply=current['replies'][-1]
                     user=current['user_messages'][-1]
+                    # Protected consent identifies the target; it does not grant send
+                    # authority. The owner must approve this exact reply once through
+                    # the existing elevated broker pending-action workflow.
+                    from .mcp_auth import active_connector_fingerprints
+                    from .owner_broker import feedback_consent_match,owner_status,authorize_action
+                    matches=[fingerprint for fingerprint in active_connector_fingerprints()
+                             if feedback_consent_match(chat_id,url,fingerprint).get('consent_matches')]
+                    if len(matches)!=1:continue
+                    fingerprint=matches[0]
+                    owner=owner_status(chat_id)
+                    if not owner.get('installed'):continue
+                    plan=self.supervisor.plan(state)
+                    action_id=hashlib.sha256(reply['id'].encode('utf-8')).hexdigest()[:32]
+                    request=dict(command='authorize',chat_id=chat_id,task_id=plan.task_id,
+                                 action_id=action_id,operation='feedback_status_advisory',
+                                 policy_revision=owner['policy_revision'],
+                                 supervisor_revision=state['revision'],target_url=url,
+                                 connector_fingerprint=fingerprint,scope='status_advisory')
+                    decision=authorize_action(request)
+                    if decision.get('allowed') is not True:continue
                     reserved=self.supervisor.reserve_feedback(state,reply['id'])
                     def still_authorized():
                         s=self.supervisor.read(chat_id)
@@ -947,6 +967,8 @@ class BridgeController:
                             and s.get('pending_feedback')==reserved['pending_feedback']
                             and self.state.get('chat_id')==chat_id and self.transcript.remote(chat_id)==url
                             and not self.state.get('enabled')
+                            and owner_status(chat_id).get('policy_revision')==request['policy_revision']
+                            and feedback_consent_match(chat_id,url,fingerprint).get('consent_matches')
                             and not any(not job.done() for job in self.engine.jobs.values()))
                     self.state['supervisor_feedback']=True
                     self.save()

@@ -150,8 +150,9 @@ def test_busy_boundary_clears_after_actual_review(tmp_path):
     svc.evaluate(chat,page,now=now)
     assert svc.evaluate(chat,page,now=now+31)["recommend_send"]
 
-def test_existing_browser_lane_dispatches_once(tmp_path):
+def test_existing_browser_lane_dispatches_once(tmp_path,monkeypatch):
     from hub.bridge_controller import BridgeController
+    from hub import mcp_auth,owner_broker
     store,chats,chat,log,svc,anchor,plan,s,request=setup(tmp_path,True)
     reviewed(store,anchor,"A")
     page=remote(plan)
@@ -173,6 +174,21 @@ def test_existing_browser_lane_dispatches_once(tmp_path):
     controller.state={"chat_id":chat,"enabled":False}
     controller.save=lambda:None
     controller._supervisor_open_attempts={}
+    controller._supervisor_poll_at=-100
+    approved=False
+    requests=[]
+    monkeypatch.setattr(mcp_auth,'active_connector_fingerprints',lambda:['a'*64])
+    monkeypatch.setattr(owner_broker,'feedback_consent_match',
+                        lambda chat_id,url,fingerprint:{'consent_matches':fingerprint=='a'*64})
+    monkeypatch.setattr(owner_broker,'owner_status',lambda chat_id:{'installed':True,'policy_revision':3})
+    def authorize(request):
+        requests.append(request)
+        return {'allowed':approved}
+    monkeypatch.setattr(owner_broker,'authorize_action',authorize)
+    asyncio.run(controller.supervisor_tick())
+    assert not sent and not svc.read(chat).get('pending_feedback')
+    assert requests[-1]['operation']=='feedback_status_advisory'
+    approved=True
     controller._supervisor_poll_at=-100
     asyncio.run(controller.supervisor_tick())
     assert len(sent)==1 and svc.read(chat)["last_feedback_receipt"]=="fixture-receipt"
