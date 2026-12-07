@@ -223,3 +223,10 @@ Next work: prepare and atomically adopt a separate dependency environment, inclu
 - בדיקת קבלה לבקשת המשתמש: MCP `desktop_status` החזיר `operational`, `ready=true`, `owned=true`; `desktop_open(show=true)` החזיר `shown=true`; קריאת סטטוס חוזרת החזירה `visible=true` עבור אותו PID 2716. לא הורצו בדיקות מערכת נוספות אחרי הפריסה.
 - גבול הראיה: לא בוצעה בדיקת שליחת advisory בפועל בין שני סשנים; המשתמש ביקש לקבל את התוכנה לבדיקה שלו. אין לסמן DONE להתנהגות דו־סשנית עד שיתקבלו תוצאות המשתמש. קוד 4.3 ומסלול הבעלים פעילים, והחלון פתוח.
 - Git: מקור הענף `feature/supervisor-v2` פורסם; יש לפרסם עדכון תיעוד זה. מקור העבודה הפעיל `E:\AI\repos\local-agent-hub` מכיל שינויים מקבילים שאינם חלק ממשימה זו; אין לבצע commit גורף או לאפסם.
+
+## CONTINUE checkpoint — revision 29
+
+- עדכון אחרון: 2026-12-07 11:26 (Asia/Jerusalem). נפתחה שיחת ChatGPT שנייה ב־`https://chatgpt.com/c/6b167ba4-ce30-83eb-b86a-8df6062e16cc` לצורך בדיקת אותה הסכמה, ללא אישור בעלים חדש.
+- בדיקת קבלה ממוקדת: השיחה השנייה דיווחה על קריאת MCP של `execution_supervisor_consent_status` עבור `chat_id=b9037c5b291c4bab961359ef19f2d9f3` וכתובת היעד המקורית. הפלט שהוצג: `broker_verified=true`, `consent_matches=true`, `connector_authenticated=true`, `dispatch_authorized=false`.
+- מצב: VERIFIED עבור זיהוי הסכמה בין שני סשנים בלבד. לפי ההבהרה האחרונה של המשתמש, הפעלת שליחת המשוב שייכת לשלב 4.4; לא בוצעה ולא אומתה שליחה, ואין לפרש את `dispatch_authorized=false` כהרשאת שליחה.
+- פעולה הבאה: להעביר את תוצאת 4.3 לצ'אט הממשיך; לטפל בשליחת משוב רק במסגרת 4.4. לא בוצע שינוי קוד או פריסה בסבב בדיקה זה.
