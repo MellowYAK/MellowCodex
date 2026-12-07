@@ -1,3 +1,8 @@
+## Unreleased — Windows service ownership (2026-12-07)
+
+- Resolve the base Python executable from each configured Hub or Guard virtual environment when verifying Windows launcher children. Require an exact parent, child, command line and working directory match before accepting a listener as owned. Guard's independent test interpreter remains separate.
+- Focused validation: 16 tests passed; live `Start all` and `Stop all` preflight returned `accepted=true`. No service was stopped during validation.
+
 ## 0.30.0 ? 2026-12-05 (source candidate, pending release)
 
 - Connected the existing V2 plan store, execution-supervision service and feedback review context.
