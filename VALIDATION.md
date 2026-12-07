@@ -1492,6 +1492,8 @@ Source 0c32efd62f61b066c41a0b7999d3b5a32a45ff39; task 2525eadf26034dbf843d816690
 ## 2026-12-07 - Stage 4.3 owner-approved dispatch source
 
 - Guard release `0.1.1-ca6bd0a3b6874b27` completed owner handover with `ACTIVE_VERIFIED` and ordinary-user start. No Hub Candidate 23 test receipt, Hub activation, protected broker upgrade or two-session acceptance followed; the user declined the mandatory Guard candidate test gate. No further tests were run after that decision.
+- Later authorization to install and deploy required Guard's exact candidate gate. Candidate 23 failed only because its staged test snapshot contained the old fixture (14 passed, 1 failed). Candidate 24 refreshed that fixture and passed 15/15; receipt `7ffd984129178c65bc474ec22d7725d142c92baedfeefb386a2245975ee3b242` bound the four files. Guard update `3dcf5a6cfe0a4bf48b1ec8a4989a3fb4` reached `ACTIVE_VERIFIED`. Protected OwnerBroker upgrade completed with expected binary hash and running service.
+- Requested launch-only acceptance: MellowCodex desktop status was `operational`, owned and ready; `desktop_open(show=true)` reported shown; status readback showed the same PID 2716 with `visible=true`. This does not verify two-session advisory delivery or revocation; user acceptance is pending.
 
 - Native OwnerBroker source compiled to all three Windows executables; no protected installation or service restart was performed. The installed binaries remain unchanged.
 - Focused Python test `tests/test_supervisor_service.py::test_existing_browser_lane_dispatches_once`: 1 passed. Fixture proves denial before owner approval and one send after approval, including the existing send-time callback. This is not a live browser or two-session acceptance test.
