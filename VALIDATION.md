@@ -1548,4 +1548,10 @@ Focused tests/test_supervisor_stage6_profiles.py: 2 passed in 1.52s, task 6d37d0
 ## 2026-12-07 - Stage 6 active-work review source check
 
 - Focused isolated SQLite test `test_supervisor_stage6_concurrent_review.py`: 1 passed in 1.64 seconds. A running task stayed running while the tool-free review analyzed recorded evidence with custom guidance; its next-step field was suppressed and the current annotation appeared in MCP pull with `continuation_authorized=false`. The existing session/provision regression passed 1/1 in the same focused development round after its profile update.
-- This is source evidence. No real model inference, remote ChatGPT reviewer, browser message or full Stage 6 acceptance is implied until deployment and a live focused check.
+- This test is source evidence; live model inference, remote ChatGPT reviewer and browser delivery require separate acceptance.
+
+## 2026-12-07 - Stage 6 active-work review deployment
+
+- Guard Candidate `bbe3781473ef45839df4f23a712f6fb8` revision 31 passed its exact pinned test 1/1 in 2.33 seconds; verified receipt SHA-256 `60853af65c396662fc584c39268395fba7a8d6747ef160bf10e055dcc69cce8b`. Guard update `a238517a42774119a2fa503e74edb667` was prepared, approved and activated as `ACTIVE_VERIFIED`. All seven installed runtime files matched the candidate hashes. Health returned `healthy=true`, `supervisor_healthy=true`, `observed_healthy=true`.
+- A live authenticated request to the installed Hub returned the existing read-only Stage 4.6 fixture's saved local supervisor session and then its current partial-progress advisory: classification `incomplete`, one verified step, two missing criteria, `remote_sent=false`, `continuation_authorized=false`. This verifies service availability and current advisory readout after deployment; it does not exercise local model inference during an active task.
+- Ordinary ChatGPT reviewer chat creation, automatic remote delivery, new MCP tool discovery in this client, and a live active-work model review remain unverified. Stage 6 remains open for those acceptance conditions.
