@@ -1,6 +1,6 @@
 # MellowCodex — Supervisor V2: לוח עבודה מרכזי לכל הצ'אטים
 
-**גרסת לוח: 28 | תאריך פתיחה: 2026-12-06 | מטרה: השלמה בפועל של מפקח ChatGPT עצמאי.**
+**גרסת לוח: 29 | תאריך פתיחה: 2026-12-06 | מטרה: השלמה בפועל של מפקח ChatGPT עצמאי.**
 
 ## 1. נקודת האמת והיקף העבודה
 
@@ -268,3 +268,10 @@ S4 / אינטגרטור: hub/app.py, hub/mcp_gateway.py, גרסאות, README, C
 - Follow-up source commit `e3aecad` reuses a current local annotation rather than starting duplicate inference. Guard Candidate `cf566acca1574a9ba43c945e9f39a4a0` revision 30 passed the exact pinned test 1/1 in 1.34s; receipt SHA-256 `5cb617fc05c13b62d2f2dd6bab0320a18e7b322ecd2364720c687746ebc69014`.
 - Guard update `ab26106a5d5b4413bf84b4bce2b62b8f` prepared, approved and activated to `ACTIVE_VERIFIED`. Five installed file hashes matched the candidate; Hub `healthy=true`, `supervisor_healthy=true`, `observed_healthy=true`. No remote message, grant, independent reviewer session or task continuation occurred.
 - Stage 6 is still IN_PROGRESS. The current client tool catalog has not refreshed to show the three new MCP names; one live provision/review acceptance is outstanding. Autonomous external review while execution is active and ordinary ChatGPT chat creation remain unsupported by the existing authorized interfaces. Do not claim full product completion.
+
+### Stage 6 - independent local review deployed (2026-12-07)
+
+- Source `2f2313d` and deployment evidence `2cf7fa6` pushed to `feature/supervisor-v2`. Review now uses a separate inference lock and can inspect recorded evidence while an engine task or PLAY runs, without granting continuation. A current structured annotation can appear in MCP advisory pull. Existing consent, pause and pending-effect gates remain.
+- Guard Candidate `bbe3781473ef45839df4f23a712f6fb8` revision 31 passed its exact pinned test 1/1 in 2.33s, receipt SHA-256 `60853af65c396662fc584c39268395fba7a8d6747ef160bf10e055dcc69cce8b`. Update `a238517a42774119a2fa503e74edb667` reached `ACTIVE_VERIFIED`; seven installed runtime hashes matched the candidate and Hub health was fully green.
+- Live authenticated Hub readback of the existing read-only fixture returned its saved local supervisor session and a real incomplete advisory with one verified step, two missing criteria, `remote_sent=false`, `continuation_authorized=false`. No fixture mutation, browser send, or task continuation occurred.
+- Stage 6 remains IN_PROGRESS. An active-work local model inference has only focused isolated test evidence, not a live model trace. The current client has not discovered the new MCP names. Independent ordinary ChatGPT reviewer chat creation and automatic remote delivery remain unsupported; do not mark final product acceptance. Next: normal connector refresh, one owner-authorized active-task model review, and a user-initiated ChatGPT review/delivery acceptance through the existing exact-consent path.
