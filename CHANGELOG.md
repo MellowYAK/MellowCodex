@@ -1,5 +1,7 @@
 ## Unreleased - reviewer pre-submit recovery
 
+- Reconcile an uncertain send from the exact observed reviewer transcript without replay. Accept a late exact reviewer receipt after the original share grant expires while retaining separate owner confirmation for the review. A live independent reviewer reply was confirmed by the owner and recorded as advisory only.
+
 - Preserve a failed reviewer send in audit history and allow exact-tab observation to clear it only when no submission began, no new user message exists, the composer is empty, and the pending packet still matches current evidence. Require a fresh owner grant before any later send. Record the send failure reason for diagnosis.
 - Reconcile an exact owned, unsent draft by comparing its full content and clearing it only after checking the original reviewer URL and absence of new user messages. Avoid a viewport reconnect for text-only sends, and compare editor-rendered draft content independent of whitespace.
 - Reuse the already-bound browser page during reads. When the saved page or renderer is unavailable, stop without automatically reloading it or creating a replacement tab; preserve the pending delivery for explicit reconciliation.
