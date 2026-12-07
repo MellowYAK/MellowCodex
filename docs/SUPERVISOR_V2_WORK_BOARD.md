@@ -1,6 +1,6 @@
 # MellowCodex — Supervisor V2: לוח עבודה מרכזי לכל הצ'אטים
 
-**גרסת לוח: 45 | תאריך פתיחה: 2026-12-06 | מטרה: השלמה בפועל של מפקח ChatGPT עצמאי.**
+**גרסת לוח: 46 | תאריך פתיחה: 2026-12-06 | מטרה: השלמה בפועל של מפקח ChatGPT עצמאי.**
 
 ## 1. נקודת האמת והיקף העבודה
 
@@ -343,3 +343,9 @@ S4 / אינטגרטור: hub/app.py, hub/mcp_gateway.py, גרסאות, README, C
 
 ### Stage 6 - exact MCP review basis compatibility claim (2026-12-07)
 - Owner b543003a89ea4848bc5057135a3e29ca. Prior review-now requests rev24 and rev25 both omitted expected_basis; returned status token identical 5b76db3932f9fc09f7d0b2617e08ac4e2f13f90db2228496c26589970236bbeb. First conflict current rev25, second rev25 with no stored review; exact second cause unproven. Installed gateway already declares expected_basis but existing client advertises legacy two-argument schema. Scope: gateway compatibility binding only to same authenticated connector/chat/revision previously returned basis, preserve Hub admission and strict external CAS, exact conflict diagnostics, new focused regression. One live acceptance after deployment; no repeat of passed conditions.
+
+### Stage 6 — DONE (2026-12-07)
+
+- Final outstanding acceptance PASSED. Prior rev24/rev25 review calls omitted expected_basis despite identical observed status basis; cached client schema confirmed. Exact same-connector/chat/revision observed-basis gateway compatibility deployed, explicit basis preserved, no new basis substituted or Hub/authorization fences changed. Source 0c426258ce09d0e8af6dc3e1783fb8f29a0aa0f4; Guard candidate rev57 48dd82e72b9a407d8c2d0c7609ea773a, focused 8/8 passed 2.34s; update b8cff4979b3849729d0bac7f0972f60f ACTIVE_VERIFIED. Initial activation pre-claim rejection reconciled, same approved request succeeded; no retest.
+- Exactly one live acceptance read, local supervisor f1f7742f9e8d714e1addcd20c5945b1c registered rev31 before dispatch. Task 7e255fca8ef04b42b50a37197eb3f294, action ad6ef4d3af0b4b1baf2921ed3813ada2, running since 18:32:51.372536 UTC. Actual review-now rev34 transferred exact previously observed basis 23f261aa386af2a3dfeb60dbf3c48ebdf80d313aa38b5b1391d584c1ae127c6b. Real qwen3.5:4b started 18:33:30.111752, recorded 18:33:49.570807 UTC, rev36, context_digest 2c1bc20fead26c873838441dfee15f18a44fcaa0b6382949b9963f1536e5e743. Immediate status confirmed current=true, task still running, stored active task/action linkage, advisory_only=true, execution_authorized=false, continuation_authorized=false, remote_sent=false, next_step_id empty, no feedback receipt. No separate review_id allocated by local provider.
+- Read completed at 18:35:34.151178 UTC, expected document heading and exit0, task done rev5 at 18:35:54.491921 UTC. Supervisor done rev40, no missing criteria, annotation retained as historical current=false. Prior remote reviewer and owner-confirmed exchange acceptance remains closed. **Stage 6 DONE**; no other stage or overall production-release acceptance inferred. No further tests or live fixtures required for this Stage 6 condition.Validation commit: 6bc36420e3af96df1445db136a20cb53e258117c
