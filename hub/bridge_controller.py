@@ -894,7 +894,7 @@ class BridgeController:
             self.transcript.append(self.state.get('chat_id'),'local_agent','agent_status','לא ניתן לשלוח עדכון ל־ChatGPT: '+self.state['status_delivery_error'],'status-send:'+key,status='failed')
             self.save()
     async def supervisor_tick(self):
-        """One optional feedback poll, on the existing browser lane."""
+        """Poll independent local evidence and optional local review; never send."""
         if time.monotonic()-self._supervisor_poll_at<5:return
         self._supervisor_poll_at=time.monotonic()
         # First evaluate every independent local record. A busy shared browser
@@ -923,25 +923,37 @@ class BridgeController:
         return
 
     async def watch(self):
-        while True:
-            await asyncio.sleep(.5 if self.state.get('enabled') else 2)
-            # Idle browser observation must never monopolize the task runner.
-            if any(not job.done() for job in self.engine.jobs.values()):
-                if self.state.get('task_id'):self.publish_status(self.state['task_id'])
-                continue
-            try:
-                idle=self.state.get('phase') in ('listening','waiting_reply')
-                async with asyncio.timeout(15 if idle else 180):
-                    await self.tick()
+        # The existing local evidence monitor must not wait for an engine job
+        # or a long PLAY browser observation. Its lifetime is still owned by
+        # this watcher, and it never submits a browser message.
+        async def observe_supervisors():
+            while True:
+                await asyncio.sleep(2)
                 try:
                     async with asyncio.timeout(60):
                         await self.supervisor_tick()
+                except asyncio.CancelledError:
+                    raise
+                except Exception as exc:
+                    self._supervisor_error=type(exc).__name__+': '+str(exc)[:300]
+
+        supervisor_monitor=asyncio.create_task(observe_supervisors(), name="supervisor-local-monitor")
+        try:
+            while True:
+                await asyncio.sleep(.5 if self.state.get('enabled') else 2)
+                # Idle browser observation must never monopolize the task runner.
+                if any(not job.done() for job in self.engine.jobs.values()):
+                    if self.state.get('task_id'):self.publish_status(self.state['task_id'])
+                    continue
+                try:
+                    idle=self.state.get('phase') in ('listening','waiting_reply')
+                    async with asyncio.timeout(15 if idle else 180):
+                        await self.tick()
                 except asyncio.CancelledError:raise
                 except Exception as exc:
-                    # Do not alter PLAY connection state on supervisor failure.
-                    self._supervisor_error=type(exc).__name__+': '+str(exc)[:300]
-            except asyncio.CancelledError:raise
-            except Exception as exc:
-                if self.state.get('continuous') and self.state['phase'] in ('listening','waiting_reply','waiting_task','sending_feedback'):
-                    self.state.update(connection='reconnecting',error=type(exc).__name__+': '+(str(exc) or 'Browser listener exceeded its time limit; task execution is available.'));self.save()
-                else:self.state.update(enabled=False,phase='needs_user',error=type(exc).__name__+': '+str(exc));self.save()
+                    if self.state.get('continuous') and self.state['phase'] in ('listening','waiting_reply','waiting_task','sending_feedback'):
+                        self.state.update(connection='reconnecting',error=type(exc).__name__+': '+(str(exc) or 'Browser listener exceeded its time limit; task execution is available.'));self.save()
+                    else:self.state.update(enabled=False,phase='needs_user',error=type(exc).__name__+': '+str(exc));self.save()
+        finally:
+            supervisor_monitor.cancel()
+            await asyncio.gather(supervisor_monitor, return_exceptions=True)
