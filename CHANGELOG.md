@@ -1265,5 +1265,5 @@ RC16 acceptance correction: restore original acceptance tests; verify current UR
 ## Unreleased — Supervisor V2 Stage 6 session interface
 
 - Added read-only MCP session status with the saved worker identity, objective, profile snapshot, lifecycle, connection and provider capabilities. No remote ChatGPT reviewer session is claimed.
-- Added an idempotent MCP provisioning adapter that reuses an unfinished supervisor and delegates new objectives to the existing concrete-plan admission gate. Added one MCP review entry point that uses the existing local review or the user-initiated ChatGPT preview path.
+- Added an idempotent MCP provisioning adapter that reuses an unfinished supervisor and delegates new objectives to the existing concrete-plan admission gate. Added one MCP review entry point that reuses a current local annotation or uses the existing local review/user-initiated ChatGPT preview path.
 - Focused source check: one session/provision test passed; Python syntax check passed. This source is not yet installed. Independent remote session creation, unattended AI review, live feedback delivery and final Stage 6 acceptance remain open.
