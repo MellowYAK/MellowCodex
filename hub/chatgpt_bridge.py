@@ -147,13 +147,8 @@ class ChatGPTBridge:
                             'reason':'Multiple tabs match the saved conversation; select the exact existing tab.'}
                 tab_id=known or matching[0]['id']
             else:
-                now=time.monotonic();count,last=self._restore_attempts.get(target,(0,None))
-                if count<2 and (last is None or now-last>=30):
-                    self._restore_attempts[target]=(count+1,now)
-                    await self.browser.new_tab(target)
                 return {'connected':False,'tabs':candidates,'url':target,'reason':
-                        'Restoring the original linked ChatGPT conversation; task and message history are preserved.' if count<2 else
-                        'The original linked ChatGPT conversation is unavailable after two restore attempts. Its link and pending work are preserved; no other chat will be used.'}
+                        'The original linked ChatGPT conversation is not open. Open it explicitly; no duplicate tab was created.'}
         if not candidates and create:
             await self.browser.new_tab('https://chatgpt.com/')
             for _ in range(20):
@@ -210,7 +205,9 @@ class ChatGPTBridge:
             if not self.preferred_url:raise ObservationError('Connect a ChatGPT tab first')
             restored=await self.connect()
             if not restored.get('connected'):raise ObservationError(restored.get('reason','Reconnect the saved ChatGPT conversation'))
-        page=await self.browser.select_tab(self.tab_id)
+        page=getattr(self.browser,'page',None)
+        if (page is None or page.is_closed() or getattr(self.browser,'target_id',None)!=self.tab_id):
+            page=await self.browser.select_tab(self.tab_id)
         if urlsplit(page.url).hostname!='chatgpt.com':raise ObservationError('Connected tab is no longer on ChatGPT')
         if self.bound_url and page.url!=self.bound_url and not await self.adopt_final_url(page,self.tab_id):raise ObservationError('The connected ChatGPT conversation changed. Reconnect explicitly; no other conversation will be used.')
         if not self.bound_url and self.pending and is_conversation_url(page.url):
