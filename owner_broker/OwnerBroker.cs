@@ -8,6 +8,7 @@ using System.Linq;
 using System.Security.AccessControl;
 using System.Security.Principal;
 using System.Security.Cryptography;
+using System.Text.RegularExpressions;
 using System.ServiceProcess;
 using System.Runtime.InteropServices;
 using System.Threading;
@@ -149,6 +150,20 @@ static class Program {
  internal static object Data(Dictionary<string,object> q){string cmd=Str(q,"command");
  if(cmd=="status")return Snapshot(Str(q,"chat_id"));
  if(cmd=="feedback_consent_match")return FeedbackGrantPolicy.CheckPairing(Policy,q,Epoch());
+ if(cmd=="remote_review_owner_status")return RemoteReviewOwner.Status(Policy);
+ if(cmd=="remote_review_prepare"){
+  var result=RemoteReviewOwner.Prepare(Policy,q,Epoch());
+  if(result.ContainsKey("ticket"))Audit("remote_review_requested",new Dictionary<string,object>{{"ticket",result["ticket"]},{"binding",result["binding"]}});
+  return result;
+ }
+ if(cmd=="remote_review_ticket")return RemoteReviewOwner.Read(Policy,q,Epoch());
+ if(cmd=="remote_review_verify"){
+  var previous=Policy;var next=Parse(Json.Serialize(Policy));
+  var receipt=RemoteReviewOwner.Verify(next,q,Epoch());
+  Policy=next;try{Save();}catch{Policy=previous;throw;}
+  if(Convert.ToBoolean(receipt["owner_verified"]))Audit("remote_review_owner_verified",new Dictionary<string,object>{{"ticket",receipt["ticket"]},{"binding",receipt["binding"]}});
+  return receipt;
+ }
  if(cmd=="authorize")return CheckAction(q,true);
  if(cmd!="execute")throw new Exception("Command not exposed to executor");
  string op=Str(q,"operation");if(op!="identity"&&op!="service_query")throw new Exception("Unsupported elevated operation; arbitrary shell forbidden");
@@ -161,6 +176,16 @@ static class Program {
  if(cmd=="pending")return new Dictionary<string,object>{{"ok",true},{"requests",Pending.Where(x=>Num(x.Value,"expires_at")>Epoch()&&!Convert.ToBoolean(x.Value["consumed"])).ToDictionary(x=>x.Key,x=>(object)x.Value)}};
  if(cmd=="approve"){string id=Str(q,"request_id");Dictionary<string,object> p;if(!Pending.TryGetValue(id,out p)||Num(p,"expires_at")<=Epoch()||Convert.ToBoolean(p["consumed"]))throw new Exception("Approval expired or unavailable");var request=(Dictionary<string,object>)p["request"];if(Num(request,"policy_revision")!=Num(Policy,"revision"))throw new Exception("Policy changed");p["approved"]=true;Audit("owner_approved",new Dictionary<string,object>{{"binding",id}});return new Dictionary<string,object>{{"ok",true},{"request_id",id}};}
  if(cmd=="feedback_grant_status")return FeedbackGrantPolicy.Status(Policy,q,Epoch());
+ if(cmd=="remote_review_owner_status")return RemoteReviewOwner.Status(Policy);
+ if(cmd=="remote_review_enroll"||cmd=="remote_review_revoke"){
+  var previous=Policy;var next=Parse(Json.Serialize(Policy));
+  object result;
+  if(cmd=="remote_review_enroll")result=RemoteReviewOwner.Enroll(next);
+  else{RemoteReviewOwner.Revoke(next);result=RemoteReviewOwner.Status(next);}
+  Policy=next;try{Save();}catch{Policy=previous;throw;}
+  Audit(cmd,new Dictionary<string,object>{{"scope","advisory_review_only"}});
+  return result;
+ }
  if(cmd=="feedback_grant_set"||cmd=="feedback_grant_revoke"){
   // This branch is reachable only through the existing elevated owner control pipe.
   var previous=Policy;var next=Parse(Json.Serialize(Policy));
@@ -234,7 +259,21 @@ static class Program {
   f.Controls.AddRange(new Control[]{intro,chatLabel,chat,urlLabel,url,fingerprintLabel,fingerprint,daysLabel,hours,refresh,approve,revoke,detail});return f;
  }
  static void OwnerUi(string[] args){using(var id=WindowsIdentity.GetCurrent()){if(Native.Integrity(id.Token)<12288||!new WindowsPrincipal(id).IsInRole(WindowsBuiltInRole.Administrator))throw new Exception("Owner helper requires Windows UAC elevation");}
- Application.EnableVisualStyles();if(args.Length==1&&args[0]=="--feedback"){Application.Run(CreateFeedbackOwnerForm());return;}var form=new Form{Text="Mellow Owner Permissions — administrator",Width=640,Height=660,Font=new System.Drawing.Font("Segoe UI",10),StartPosition=FormStartPosition.CenterScreen};var label=new Label{Left=20,Top=15,Width=560,Height=55,Text="Owner-only permission control. Changes affect execution immediately.\nFull permits supported administrative actions; it does not disable Windows UAC."};
+ Application.EnableVisualStyles();if(args.Length==1&&args[0]=="--feedback"){Application.Run(CreateFeedbackOwnerForm());return;}
+ if(args.Length==1&&args[0]=="--remote-review"){
+  var current=Call(new Dictionary<string,object>{{"command","remote_review_owner_status"}},true);
+  // Status is available through the protected control pipe, not an elevation shortcut.
+  bool enrolled=current.ContainsKey("enrolled")&&Convert.ToBoolean(current["enrolled"]);
+  var action=MessageBox.Show(enrolled?"Replace remote-review authenticator? Choose No to revoke it.":"Enroll an authenticator for remote advisory-only approvals? This does not grant execution or browser delivery.","Remote owner authentication",MessageBoxButtons.YesNoCancel,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button3);
+  if(action==DialogResult.Yes){
+   var result=Call(new Dictionary<string,object>{{"command","remote_review_enroll"}},true);
+   if(!Convert.ToBoolean(result["ok"]))throw new Exception("Enrollment failed");
+   MessageBox.Show("Add a time-based entry in your authenticator (6 digits, 30 seconds, SHA1). Keep this setup key private. Never paste it into ChatGPT.\r\n\r\n"+Str(result,"setup_key"),"Owner-only setup key");
+  }else if(enrolled&&action==DialogResult.No&&MessageBox.Show("Revoke remote-review authentication?","Revoke",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)==DialogResult.Yes){
+   Call(new Dictionary<string,object>{{"command","remote_review_revoke"}},true);
+  }
+  return;
+ }var form=new Form{Text="Mellow Owner Permissions — administrator",Width=640,Height=660,Font=new System.Drawing.Font("Segoe UI",10),StartPosition=FormStartPosition.CenterScreen};var label=new Label{Left=20,Top=15,Width=560,Height=55,Text="Owner-only permission control. Changes affect execution immediately.\nFull permits supported administrative actions; it does not disable Windows UAC."};
  var scope=new ComboBox{Left=20,Top=80,Width=140,DropDownStyle=ComboBoxStyle.DropDownList};scope.Items.AddRange(new object[]{"global","chat"});scope.SelectedIndex=0;
  var chat=new TextBox{Left=180,Top=80,Width=380};if(args.Length>=2&&args[0]=="--chat"){chat.Text=args[1];scope.SelectedIndex=1;}
  var tier=new ComboBox{Left=20,Top=120,Width=180,DropDownStyle=ComboBoxStyle.DropDownList};tier.Items.AddRange(new object[]{"safe","ask","full","inherit"});tier.SelectedIndex=0;
@@ -262,4 +301,74 @@ static class Program {
  var result=Call(q,false);Console.WriteLine(Json.Serialize(result));return Convert.ToBoolean(result["ok"])?0:2;
  }catch(Exception ex){Console.WriteLine(Json.Serialize(new Dictionary<string,object>{{"ok",false},{"server_identity_verified",false},{"error",ex.Message}}));return 2;}}
 }
+
+ static class RemoteReviewOwner {
+  internal const string Key="remote_review_owner";
+  static readonly Dictionary<string,Dictionary<string,object>> Tickets=new Dictionary<string,Dictionary<string,object>>();
+  static bool Hex(string s,int n){return s!=null&&s.Length==n&&Regex.IsMatch(s,@"\A[a-f0-9]+\z");}
+  static bool Url(string s){return s!=null&&Regex.IsMatch(s,@"\Ahttps://chatgpt\.com/(?:g/[A-Za-z0-9_-]{1,200}/)?c/[A-Za-z0-9_-]{1,128}\z");}
+  static string S(Dictionary<string,object>d,string k){return Program.Str(d,k);}
+  static long N(Dictionary<string,object>d,string k,long def=0){return d.ContainsKey(k)?Convert.ToInt64(d[k]):def;}
+  static Dictionary<string,object> Credential(Dictionary<string,object>p){object c;return p.TryGetValue(Key,out c)?c as Dictionary<string,object>:null;}
+  static string RandomHex(){byte[] b=new byte[32];using(var rng=RandomNumberGenerator.Create())rng.GetBytes(b);return BitConverter.ToString(b).Replace("-","").ToLowerInvariant();}
+  internal static string Base32(byte[] secret){const string a="ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";var s=new StringBuilder();int v=0,bits=0;foreach(byte c in secret){v=(v<<8)|c;bits+=8;while(bits>=5){bits-=5;s.Append(a[(v>>bits)&31]);}}if(bits>0)s.Append(a[(v<<(5-bits))&31]);return s.ToString();}
+  internal static string Totp(byte[] secret,long counter){
+   var msg=BitConverter.GetBytes(counter);if(BitConverter.IsLittleEndian)Array.Reverse(msg);
+   using(var h=new HMACSHA1(secret)){byte[] b=h.ComputeHash(msg);int i=b[b.Length-1]&15;int n=((b[i]&127)<<24)|(b[i+1]<<16)|(b[i+2]<<8)|b[i+3];return (n%1000000).ToString("D6",System.Globalization.CultureInfo.InvariantCulture);}
+  }
+  static bool Equal(string a,string b){if(a==null||b==null||a.Length!=b.Length)return false;int d=0;for(int i=0;i<a.Length;i++)d|=a[i]^b[i];return d==0;}
+  internal static Dictionary<string,object> Status(Dictionary<string,object>p){var c=Credential(p);return new Dictionary<string,object>{{"ok",true},{"supported",true},{"enrolled",c!=null},{"owner_write_via_mcp",false},{"scope","advisory_review_only"}};}
+  internal static Dictionary<string,object> Enroll(Dictionary<string,object>p){
+   var secret=new byte[20];using(var rng=RandomNumberGenerator.Create())rng.GetBytes(secret);
+   p[Key]=new Dictionary<string,object>{{"secret",Convert.ToBase64String(secret)},{"generation",RandomHex()},{"last_counter",-1L},{"failure_count",0L},{"failure_window",0L}};
+   Tickets.Clear();return new Dictionary<string,object>{{"ok",true},{"setup_key",Base32(secret)},{"digits",6},{"period",30},{"algorithm","SHA1"}};
+  }
+  internal static void Revoke(Dictionary<string,object>p){p.Remove(Key);Tickets.Clear();}
+  internal static Dictionary<string,object> ValidateBinding(Dictionary<string,object>b){
+   string[] fields={"operation","worker_chat_id","worker_url","objective_id","plan_version","supervisor_revision","review_id","context_digest","submission_id","reviewer_chat_id","reviewer_url","connector_fingerprint"};
+   if(b==null||b.Count!=fields.Length||fields.Any(k=>!b.ContainsKey(k)))throw new Exception("Exact remote review binding required");
+   string op=S(b,"operation"),submission=S(b,"submission_id");
+   if((op!="share_review"&&op!="confirm_review")||!Hex(S(b,"worker_chat_id"),32)||!Url(S(b,"worker_url"))||
+     !Hex(S(b,"objective_id"),32)||N(b,"plan_version")<1||N(b,"supervisor_revision")<1||
+     !Hex(S(b,"review_id"),32)||!Hex(S(b,"context_digest"),64)||
+     !Hex(S(b,"reviewer_chat_id"),32)||!Url(S(b,"reviewer_url"))||
+     S(b,"reviewer_chat_id")==S(b,"worker_chat_id")||S(b,"reviewer_url")==S(b,"worker_url")||
+     !Hex(S(b,"connector_fingerprint"),64)||
+     (op=="share_review"?submission!="":!Hex(submission,32)))throw new Exception("Invalid remote review binding");
+   return new Dictionary<string,object>(b);
+  }
+  static string BindingKey(Dictionary<string,object>b){return Program.Json.Serialize(new SortedDictionary<string,object>(b,StringComparer.Ordinal));}
+  internal static Dictionary<string,object> Prepare(Dictionary<string,object>p,Dictionary<string,object>q,long now){
+   var c=Credential(p);if(c==null)return new Dictionary<string,object>{{"ok",true},{"state","owner_enrollment_required"},{"owner_verified",false}};
+   object raw;var b=ValidateBinding(q.TryGetValue("binding",out raw)?raw as Dictionary<string,object>:null);
+   foreach(var k in Tickets.Where(x=>N(x.Value,"expires_at")<=now).Select(x=>x.Key).ToArray())Tickets.Remove(k);
+   string key=BindingKey(b);
+   foreach(var t in Tickets.Values)if(S(t,"binding_key")==key&&S(t,"state")=="pending"&&N(t,"policy_revision")==N(p,"revision"))return View(t);
+   if(Tickets.Count>=64)throw new Exception("Too many pending owner approvals");
+   var ticket=new Dictionary<string,object>{{"ticket",RandomHex()},{"binding",b},{"binding_key",key},{"state","pending"},{"expires_at",now+300},{"policy_revision",N(p,"revision")},{"generation",S(c,"generation")}};
+   Tickets.Add(S(ticket,"ticket"),ticket);
+   return View(ticket);
+  }
+  static Dictionary<string,object> View(Dictionary<string,object>t){return new Dictionary<string,object>{{"ok",true},{"ticket",S(t,"ticket")},{"binding",t["binding"]},{"state",S(t,"state")},{"expires_at",N(t,"expires_at")},{"owner_verified",S(t,"state")=="consumed"},{"execution_authorized",false}};}
+  static Dictionary<string,object> Current(Dictionary<string,object>p,string id,long now){
+   Dictionary<string,object> t;var c=Credential(p);
+   if(c==null||!Hex(id,64)||!Tickets.TryGetValue(id,out t)||N(t,"expires_at")<=now||
+      N(t,"policy_revision")!=N(p,"revision")||S(t,"generation")!=S(c,"generation"))throw new Exception("Owner approval expired or unavailable");
+   return t;
+  }
+  internal static Dictionary<string,object> Read(Dictionary<string,object>p,Dictionary<string,object>q,long now){return View(Current(p,S(q,"ticket"),now));}
+  // Called only under the protected service lock. The caller durably saves
+  // the updated credential counter and failure window before returning.
+  internal static Dictionary<string,object> Verify(Dictionary<string,object>p,Dictionary<string,object>q,long now){
+   var t=Current(p,S(q,"ticket"),now);if(S(t,"state")!="pending")throw new Exception("Owner approval already consumed");
+   var c=Credential(p);long window=N(c,"failure_window");if(now-window>=600||now<window){c["failure_window"]=now;c["failure_count"]=0L;}
+   if(N(c,"failure_count")>=5)return new Dictionary<string,object>{{"ok",true},{"state","rate_limited"},{"owner_verified",false}};
+   string code=S(q,"code");long matched=-1,step=now/30,last=N(c,"last_counter",-1);
+   byte[] secret=Convert.FromBase64String(S(c,"secret"));
+   if(Regex.IsMatch(code,@"\A[0-9]{6}\z"))for(long i=step-1;i<=step+1;i++)if(i>last&&Equal(Totp(secret,i),code))matched=i;
+   if(matched<0){c["failure_count"]=N(c,"failure_count")+1;return new Dictionary<string,object>{{"ok",true},{"state","invalid_or_replayed_code"},{"owner_verified",false}};}
+   c["last_counter"]=matched;c["failure_count"]=0L;c["failure_window"]=now;t["state"]="consumed";
+   return View(t);
+  }
+ }
 }

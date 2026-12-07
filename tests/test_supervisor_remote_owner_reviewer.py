@@ -1,0 +1,164 @@
+"""Focused integration of independent reviewer + protected owner receipt.
+
+The browser and broker are isolated fakes; native factor verification has its
+own compiled regression. No live owner identity or external send is claimed.
+"""
+import asyncio
+import json
+import time
+from types import SimpleNamespace
+
+import pytest
+
+from hub.agent_runtime_v2 import supervisor_remote_owner as owner
+from hub.agent_runtime_v2.supervisor_chatgpt import (
+    configure_provider, prepare_exchange, fetch_mcp_handoff, submit_mcp_handoff,
+    import_exchange,
+)
+from hub.agent_runtime_v2.supervisor_reviewer import create_reviewer, BOOTSTRAP
+from hub.agent_runtime_v2.supervisor_reviewer_delivery import send_review, observe_review
+from hub.agent_runtime_v2.supervisor_sessions import session_status
+from hub.store import Conflict
+from test_supervisor_service import setup, reviewed
+
+FP="e"*64
+REVIEWER_URL="https://chatgpt.com/c/independent-reviewer-fixture"
+
+def fixture_controller(service,log,worker):
+    controller=SimpleNamespace(supervisor=service,transcript=log,
+        engine=SimpleNamespace(lock=asyncio.Lock(),jobs={}),state={"enabled":False})
+    bridge=SimpleNamespace(bound_url=None,pending=None)
+    page={"url":"https://chatgpt.com/","composer":True,"user_messages":[],"replies":[]}
+    calls=[]
+    async def select(chat):
+        controller.state["chat_id"]=chat
+    async def read():
+        return page
+    async def send(text,**options):
+        calls.append(text)
+        if len(calls)==1:
+            assert text==BOOTSTRAP and not options
+            log.link(controller.state["chat_id"],REVIEWER_URL)
+            bridge.bound_url=REVIEWER_URL
+            page["url"]=REVIEWER_URL
+            uid,rid,answer="boot-user","boot-reply","Ready"
+        else:
+            assert options["expected_turn"]==(REVIEWER_URL,"boot-user","boot-reply")
+            assert options["authorize"]()
+            pending=service.read(worker)["external_review_pending"]
+            uid,rid="review-user","review-reply"
+            answer=json.dumps(dict(review_id=pending["review_id"],context_digest=pending["context_digest"],
+                review=dict(classification="incomplete",explanation="Second step remains open.",
+                            next_step_id="step2",evidence_action_ids=[])))
+        page["user_messages"].append(dict(id=uid,text=text))
+        page["replies"].append(dict(id=rid,user_id=uid,text=answer))
+        bridge.pending={"user_id":uid}
+        return dict(sent=True,pending=bridge.pending)
+    async def wait_reply(timeout):
+        return page["replies"][-1]
+    controller.select_context=select
+    controller.save=lambda:None
+    controller.record_answer=lambda reply:None
+    bridge.read=read
+    bridge.send=send
+    bridge.wait_reply=wait_reply
+    controller.bridge=bridge
+    return controller,calls
+
+def fake_broker(monkeypatch):
+    tickets={}
+    def call(request):
+        command=request["command"]
+        base=dict(ok=True,server_identity_verified=True)
+        if command=="remote_review_owner_status":
+            return {**base,"supported":True,"enrolled":True}
+        if command=="remote_review_prepare":
+            ticket=str(len(tickets)+1).zfill(64)
+            result=dict(ticket=ticket,binding=request["binding"],state="pending",
+                        expires_at=time.time()+300,owner_verified=False,execution_authorized=False)
+            tickets[ticket]=result
+            return {**base,**result}
+        result=tickets[request["ticket"]]
+        if command=="remote_review_verify":
+            if request["code"]!="123456" or result["state"]!="pending":
+                return {**base,"state":"invalid_or_replayed_code","owner_verified":False}
+            result.update(state="consumed",owner_verified=True)
+        elif command!="remote_review_ticket":
+            raise AssertionError(command)
+        return {**base,**result}
+    monkeypatch.setattr(owner,"_call",call)
+    monkeypatch.setattr(owner,"active_connector",lambda fp:fp==FP)
+    return tickets
+
+def test_complete_scoped_independent_advisory_cycle(tmp_path,monkeypatch):
+    store,_,worker,log,svc,anchor,_,_,_=setup(tmp_path)
+    reviewed(store,anchor,"A")
+    s=svc.evaluate(worker)
+    s=configure_provider(svc,worker,s["revision"],"chatgpt")
+    preview=prepare_exchange(svc,worker,s["revision"])
+    ctrl,calls=fixture_controller(svc,log,worker)
+    with pytest.raises(ValueError):
+        asyncio.run(create_reviewer(ctrl,worker,preview["revision"],"create-fixture",False))
+    created=asyncio.run(create_reviewer(ctrl,worker,preview["revision"],"create-fixture",True))
+    record=created["reviewer_session"]
+    assert record["phase"]=="ready" and record["reviewer_url"]==REVIEWER_URL
+    assert len(calls)==1 and not ctrl.state["enabled"]
+    duplicate=asyncio.run(create_reviewer(ctrl,worker,created["revision"],"other-request",True))
+    assert duplicate["reused"] and len(calls)==1
+    assert session_status(svc,worker)["reviewer_chat_url"]==REVIEWER_URL
+    tickets=fake_broker(monkeypatch)
+    request=owner.request(svc,worker,created["revision"],"share_review",FP)
+    assert request["state"]=="awaiting_owner_authentication" and not request["owner_verified"]
+    denied=owner.complete(svc,request["ticket"],"000000")
+    assert not denied["owner_verified"]
+    assert not svc.read(worker)["external_review_pending"].get("mcp_handoff")
+    granted=owner.complete(svc,request["ticket"],"123456")
+    assert granted["owner_verified"] and not granted["execution_authorized"]
+    with pytest.raises(Conflict):
+        owner.complete(svc,request["ticket"],"123456")
+    with pytest.raises(Conflict):
+        fetch_mcp_handoff(svc,worker,preview["review_id"],preview["context_digest"])
+    fabricated=json.dumps(dict(review_id=preview["review_id"],context_digest=preview["context_digest"],
+        review=dict(classification="incomplete",explanation="fabricated",next_step_id="",evidence_action_ids=[])))
+    with pytest.raises(Conflict):
+        submit_mcp_handoff(svc,worker,preview["review_id"],preview["context_digest"],fabricated)
+    with pytest.raises(Conflict):
+        import_exchange(svc,worker,granted["revision"],fabricated,True)
+    with pytest.raises(Conflict):
+        asyncio.run(send_review(ctrl,worker,granted["revision"],"f"*64))
+    sent=asyncio.run(send_review(ctrl,worker,granted["revision"],FP))
+    assert sent["reviewer_packet_sent"] and len(calls)==2
+    duplicate=asyncio.run(send_review(ctrl,worker,sent["revision"],FP))
+    assert duplicate["reused"] and len(calls)==2
+    observed=asyncio.run(observe_review(ctrl,worker))
+    assert observed["state"]=="awaiting_human_confirmation"
+    assert observed["reviewer_conversation_observed"] and not observed["reviewer_identity_verified"]
+    assert not svc.read(worker).get("semantic_review")
+    confirmation=owner.request(svc,worker,observed["revision"],"confirm_review",FP)
+    assert confirmation["ticket"]!=request["ticket"]
+    confirmed=owner.complete(svc,confirmation["ticket"],"123456")
+    assert confirmed["owner_verified"] and not confirmed["execution_authorized"]
+    s=svc.read(worker)
+    assert s["semantic_review"]["owner_confirmation_ticket"]==confirmation["ticket"]
+    assert s["semantic_review"]["reviewer_conversation_observed"]
+    assert s["enabled"] and s["verified_steps"]==["step1"] and not s["automatic_feedback"]
+    assert s["last_feedback_receipt"] is None and len(calls)==2
+
+def test_unavailable_owner_fails_closed(monkeypatch):
+    monkeypatch.setattr(owner,"_call",lambda **kw:{"ok":False})
+    assert owner.status()["state"]=="owner_upgrade_required"
+
+def test_stale_owner_request_not_consumed(tmp_path,monkeypatch):
+    store,_,worker,log,svc,anchor,_,_,_=setup(tmp_path)
+    reviewed(store,anchor,"A")
+    s=svc.evaluate(worker)
+    s=configure_provider(svc,worker,s["revision"],"chatgpt")
+    preview=prepare_exchange(svc,worker,s["revision"])
+    ctrl,_=fixture_controller(svc,log,worker)
+    created=asyncio.run(create_reviewer(ctrl,worker,preview["revision"],"stale-fixture",True))
+    tickets=fake_broker(monkeypatch)
+    request=owner.request(svc,worker,created["revision"],"share_review",FP)
+    svc._save(svc.read(worker),guidance="Changed revision")
+    with pytest.raises(Conflict):
+        owner.complete(svc,request["ticket"],"123456")
+    assert tickets[request["ticket"]]["state"]=="pending"

@@ -519,6 +519,70 @@ async def execution_supervision_external_api_review(chat_id:str,body:SupervisorA
     data=body.model_dump()
     return await run_api_review(app.state.bridge.supervisor,chat_id,data.pop("expected_revision"),**data)
 
+
+class SupervisorReviewerCreate(BaseModel):
+    expected_revision:int=Field(ge=1)
+    request_id:str=Field(pattern=r"^[A-Za-z0-9_.:-]{8,120}$")
+    user_confirmed:bool=False
+
+class SupervisorRemoteOwnerRequest(BaseModel):
+    expected_revision:int=Field(ge=1)
+    operation:Literal["share_review","confirm_review"]
+    connector_fingerprint:str=Field(pattern=r"^[a-f0-9]{64}$")
+
+class SupervisorReviewerSend(BaseModel):
+    expected_revision:int=Field(ge=1)
+    connector_fingerprint:str=Field(pattern=r"^[a-f0-9]{64}$")
+
+class SupervisorRemoteOwnerComplete(BaseModel):
+    ticket:str=Field(pattern=r"^[a-f0-9]{64}$")
+    code:str=Field(pattern=r"^[0-9]{6}$")
+
+@app.post('/api/chats/{chat_id}/supervision/reviewer-create')
+async def execution_supervision_reviewer_create(chat_id:str,body:SupervisorReviewerCreate):
+    from .agent_runtime_v2.supervisor_reviewer import create_reviewer
+    return await create_reviewer(app.state.bridge,chat_id,body.expected_revision,body.request_id,body.user_confirmed)
+
+@app.post('/api/chats/{chat_id}/supervision/reviewer-observe')
+async def execution_supervision_reviewer_observe(chat_id:str):
+    from .agent_runtime_v2.supervisor_reviewer import observe_reviewer
+    return await observe_reviewer(app.state.bridge,chat_id)
+
+@app.post('/api/chats/{chat_id}/supervision/reviewer-send')
+async def execution_supervision_reviewer_send(chat_id:str,body:SupervisorReviewerSend):
+    from .agent_runtime_v2.supervisor_reviewer_delivery import send_review
+    return await send_review(app.state.bridge,chat_id,body.expected_revision,body.connector_fingerprint)
+
+@app.post('/api/chats/{chat_id}/supervision/reviewer-collect')
+async def execution_supervision_reviewer_collect(chat_id:str):
+    from .agent_runtime_v2.supervisor_reviewer_delivery import observe_review
+    return await observe_review(app.state.bridge,chat_id)
+
+@app.get('/api/supervisor/remote-owner/status')
+async def execution_supervision_remote_owner_status():
+    from .agent_runtime_v2.supervisor_remote_owner import status
+    return await asyncio.to_thread(status)
+
+@app.post('/api/chats/{chat_id}/supervision/remote-owner-request')
+async def execution_supervision_remote_owner_request(chat_id:str,body:SupervisorRemoteOwnerRequest):
+    from .agent_runtime_v2.supervisor_remote_owner import request
+    return await asyncio.to_thread(request,app.state.bridge.supervisor,chat_id,
+        body.expected_revision,body.operation,body.connector_fingerprint)
+
+@app.get('/api/supervisor/remote-owner/tickets/{ticket}')
+async def execution_supervision_remote_owner_ticket(ticket:str):
+    from .agent_runtime_v2.supervisor_remote_owner import ticket_view
+    return await asyncio.to_thread(ticket_view,ticket)
+
+@app.post('/api/supervisor/remote-owner/complete')
+async def execution_supervision_remote_owner_complete(body:SupervisorRemoteOwnerComplete):
+    # This is reached by the HTTPS human confirmation form, not an MCP tool.
+    # The protected broker independently verifies the enrolled factor. The
+    # ordinary Hub key, an OAuth grant or a boolean is never owner proof.
+    from .agent_runtime_v2.supervisor_remote_owner import complete
+    return await asyncio.to_thread(complete,app.state.bridge.supervisor,body.ticket,body.code)
+
+
 # Owner-approved frozen Safe Mode is managed by an independent offline runtime.
 SAFE_MODE_ROOT = Path('E:/AI/safe-mode')
 
