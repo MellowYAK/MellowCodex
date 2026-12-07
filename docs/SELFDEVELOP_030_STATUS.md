@@ -209,3 +209,17 @@ Next work: prepare and atomically adopt a separate dependency environment, inclu
 
 - עדכון אחרון: 2026-12-07 (Asia/Jerusalem). המשתמש ביקש בסיום להפעיל את התוכנה ולראות שהיא נפתחת ללא שגיאה כבדיקה היחידה. זה אינו מחליף את ראיית המועמד ש־Guard דורש **לפני** פריסה. גם מסלול `hub/guardian/control_plane.py` דורש `evidence.verified` בשלב ההכנה. לא נמצא מסלול פריסה רשמי בלי ראיית בדיקה, ולא בוצע ניסיון לעקוף את השער.
 - אין לפתוח את התוכנה הישנה ולהציג זאת כבדיקת 4.3: Hub Candidate 23 ו־OwnerBroker החדשים עדיין אינם פעילים. אם המשתמש ישנה את ההנחיה ויאפשר בדיקת שער אחת, ניתן להמשיך מיד מן המועמד והחבילות הקיימים, לפרוס במסלול המורשה, ואז לבצע רק פתיחת תוכנה כבדיקת הקבלה שביקש.
+
+## CONTINUE checkpoint — revision 27
+
+- עדכון אחרון: 2026-12-07 (Asia/Jerusalem). המשתמש הורה להתקין ולפרוס את 4.3 ואז לבדוק רק שהתוכנה נפתחת ללא שגיאה. בדיקת השער המחייבת הראשונה על Candidate 23 גילתה בדיקת fixture ישנה בצילום Guard (14 עברו, 1 נכשל); מקור הבדיקה תוקן, והוכן Candidate חדש `950531c4ebda4a1e9eb943365a451ffd` revision 24. בדיקת השער היחידה לאחר התיקון עברה 15/15 עם receipt `7ffd984129178c65bc474ec22d7725d142c92baedfeefb386a2245975ee3b242`.
+- Guard update `3dcf5a6cfe0a4bf48b1ec8a4989a3fb4` הוכן ואושר על המניפסט המדויק, ו־`activate_prepared` החזיר `ACTIVE_VERIFIED` עבור ארבעת קובצי ה־Hub. Guard נשאר ב־`0.1.1-ca6bd0a3b6874b27`.
+- פעולה נוכחית: חלון בעלים מוגבה פתוח להתקנת חבילת OwnerBroker שנבנתה מראש. המתקין דורש מהבעלים להקליד `UPGRADE UNSIGNED BROKER` לפני שינוי השירות. עד אישור ותוצאה מאומתת אין לסמן את ה־Broker כמותקן.
+- פעולה הבאה: לקרוא את תוצאת המתקין, ואז לפתוח את MellowCodex ולוודא עליה ללא שגיאה כפי שביקש המשתמש. אין לבצע סבב בדיקות רחב.
+
+## CONTINUE checkpoint — revision 28
+
+- עדכון אחרון: 2026-12-07 (Asia/Jerusalem). Stage 4.3 DEPLOYED ומוכן לבדיקת המשתמש. Guard release `0.1.1-ca6bd0a3b6874b27` פעיל. Hub update `3dcf5a6cfe0a4bf48b1ec8a4989a3fb4` הגיע ל־`ACTIVE_VERIFIED` דרך Guard לאחר Candidate `950531c4ebda4a1e9eb943365a451ffd` revision 24, receipt מחייב 15/15. חבילת OwnerBroker `B57C8B204F502C4CCC7CC348C4BBC29078D83CB10A6A31EA6DB3B2E22E496711` הותקנה דרך המתקין המוגן באישור בעלים אינטראקטיבי; השירות Running ו־client hash `dee10482f9c1069935f5a5c297c6712e5bdc184e15309a4aea247ae236cb8944` תואם לפין ה־Hub.
+- בדיקת קבלה לבקשת המשתמש: MCP `desktop_status` החזיר `operational`, `ready=true`, `owned=true`; `desktop_open(show=true)` החזיר `shown=true`; קריאת סטטוס חוזרת החזירה `visible=true` עבור אותו PID 2716. לא הורצו בדיקות מערכת נוספות אחרי הפריסה.
+- גבול הראיה: לא בוצעה בדיקת שליחת advisory בפועל בין שני סשנים; המשתמש ביקש לקבל את התוכנה לבדיקה שלו. אין לסמן DONE להתנהגות דו־סשנית עד שיתקבלו תוצאות המשתמש. קוד 4.3 ומסלול הבעלים פעילים, והחלון פתוח.
+- Git: מקור הענף `feature/supervisor-v2` פורסם; יש לפרסם עדכון תיעוד זה. מקור העבודה הפעיל `E:\AI\repos\local-agent-hub` מכיל שינויים מקבילים שאינם חלק ממשימה זו; אין לבצע commit גורף או לאפסם.

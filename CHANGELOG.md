@@ -1,10 +1,10 @@
 ## Unreleased - Guard pytest compatibility repair
 
-- Use the project pytest framework for the pinned Guard staged-test target; preserve independent interpreter selection, allowed target, before/after source hashes, timeout and positive executed-test requirement. Installer checks required test imports. No live release or authorization change.
+- Use the project pytest framework for the pinned Guard staged-test target; preserve independent interpreter selection, allowed target, before/after source hashes, timeout and positive executed-test requirement. Installer checks required test imports. Guard release `0.1.1-ca6bd0a3b6874b27` was activated on 2026-12-07 through owner handover.
 
 ## Unreleased - owner-operated protected broker upgrade
 
-- Add explicit Upgrade mode to existing native installer, with reviewed package and current binary identities, owner confirmation, retained rollback, and no configuration or policy replacement. Pin the two exact reviewed client builds for controlled transition.
+- Add explicit Upgrade mode to existing native installer, with reviewed package and current binary identities, owner confirmation, retained rollback, and no configuration or policy replacement. Pin the reviewed client builds for controlled transition. The Stage 4.3 broker package was installed on 2026-12-07 after the compatible Hub update.
 
 ## Unreleased - protected consent matching diagnostic
 
@@ -1243,5 +1243,5 @@ Explicit local owner feedback-only browser binding for an existing MCP chat. No 
 RC16 acceptance correction: restore original acceptance tests; verify current URL via existing observation before composer fill and submission.
 ## Unreleased - protected Stage 4.3 advisory delivery
 
-- Require a live exact owner consent match and a separate one-use elevated OwnerBroker approval for each supervisor browser advisory. Bind the approval to chat, task, reply, URL, connector identity, supervisor revision, policy revision and consent revision. Recheck consent at send time. A full permission tier does not bypass this approval. Source and focused fixture validation only; protected deployment and two-session acceptance pending.
+- Require a live exact owner consent match and a separate one-use elevated OwnerBroker approval for each supervisor browser advisory. Bind the approval to chat, task, reply, URL, connector identity, supervisor revision, policy revision and consent revision. Recheck consent at send time. A full permission tier does not bypass this approval. The compatible Hub and broker are deployed; desktop launch passed. Two-session advisory delivery awaits the owner's acceptance test.
 
