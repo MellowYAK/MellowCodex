@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 import subprocess
 import uuid
+from .path_policy import PRODUCT_TEST_SCOPE, allowed_test_target
 
 try:
     from .workspace import authenticate, atomic_json, canonical, digest, exact_path
@@ -37,7 +38,7 @@ class StagedPatchTester:
     def __init__(self, config, *, allowed_test_targets, python):
         self.config = config
         self.targets = frozenset(allowed_test_targets)
-        if not self.targets or any(not _PATTERN.fullmatch(x) for x in self.targets):
+        if not self.targets or any(x != PRODUCT_TEST_SCOPE and not _PATTERN.fullmatch(x) for x in self.targets):
             raise ValueError("Installed pinned test targets required")
         if python is None or not Path(python).is_absolute() or Path(python).is_symlink():
             raise ValueError("Explicit trusted Guard runner Python path required")
@@ -58,7 +59,7 @@ class StagedPatchTester:
             raise ValueError("Invalid test/candidate ID")
         if type(revision) is not int or revision < 1:
             raise ValueError("Invalid candidate revision")
-        if target not in self.targets:
+        if not allowed_test_target(target, self.targets):
             raise ValueError("Test target not installed/authorized")
         if type(timeout) is not int or not 1 <= timeout <= 60:
             raise ValueError("Test deadline must be within 1..60 seconds")

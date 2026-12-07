@@ -12,6 +12,7 @@ from pathlib import Path, PurePosixPath
 import re
 import shutil
 import uuid
+from .path_policy import PRODUCT_PATH_SCOPES, source_path_allowed
 
 _HEX = re.compile(r"^[0-9a-f]{64}$")
 _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$")
@@ -95,7 +96,8 @@ class ExactRepairWorkspace:
         if not self.paths:
             raise ValueError("Installed allowlist required")
         for path in self.paths:
-            exact_path(Path(config.hub_source), path)
+            if path not in PRODUCT_PATH_SCOPES:
+                exact_path(Path(config.hub_source), path)
         self.staging = Path(config.staging_root).resolve() / "exact-repairs"
         live = Path(config.hub_source).resolve()
         if self.staging.is_relative_to(live) or live.is_relative_to(self.staging):
@@ -119,7 +121,7 @@ class ExactRepairWorkspace:
             if not isinstance(item, dict) or set(item) != {"path", "original_sha256", "content"}:
                 raise ValueError("Exact change contract required")
             path, original, content = item["path"], item["original_sha256"], item["content"]
-            if path not in self.paths or path in normalized:
+            if not source_path_allowed(path, self.paths) or path in normalized:
                 raise ValueError("Path not authorized or duplicate")
             if original is not None and (not isinstance(original, str) or not _HEX.fullmatch(original)):
                 raise ValueError("Invalid original SHA")
@@ -227,7 +229,14 @@ def inspect_source(request: dict, *, credential: str, config, allowed_paths) -> 
     if "path" not in request:
         if request:
             raise ValueError("Path omitted: no range arguments permitted")
-        names = sorted(p for p in allowed if _inspectable_path(p))
+        names = [p for p in allowed if p not in PRODUCT_PATH_SCOPES and _inspectable_path(p)]
+        if allowed.intersection(PRODUCT_PATH_SCOPES):
+            names.extend(p.relative_to(source).as_posix() for scope in ("hub", "tests")
+                         if (scope + "/**") in allowed and (source / scope).is_dir()
+                         for p in (source / scope).rglob("*")
+                         if p.is_file() and source_path_allowed(p.relative_to(source).as_posix(), allowed)
+                         and _inspectable_path(p.relative_to(source).as_posix()))
+        names = sorted(set(names))
         for name in names:
             exact_path(source, name)
         return {"allowed_paths": names[:_INSPECT_MAX_ALLOWED_NAMES],
@@ -235,7 +244,7 @@ def inspect_source(request: dict, *, credential: str, config, allowed_paths) -> 
     if set(request) != {"path", "start_line", "line_count"}:
         raise ValueError("Exact source inspection request required")
     name = request["path"]
-    if not isinstance(name, str) or name not in allowed or not _inspectable_path(name):
+    if not source_path_allowed(name, allowed) or not _inspectable_path(name):
         raise ValueError("Source path not authorized for inspection")
     start = request["start_line"]
     count = request["line_count"]

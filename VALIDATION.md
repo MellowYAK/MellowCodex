@@ -1522,3 +1522,9 @@ Source 0c32efd62f61b066c41a0b7999d3b5a32a45ff39; task 2525eadf26034dbf843d816690
 ## 2026-12-07 - Stage 5 continuous local monitoring
 
 Source task 3d78f5bff0f64be6b961fc1d9b5e34d9: 9/9 focused pytest regressions passed in 18.92s, exit 0. New tests exercise the actual asyncio watcher with an active unrelated engine job and a stalled PLAY coroutine, real isolated SQLite, cancellation of the owned monitor, no periodic send, current working/pending-effect status and final completion after reconciliation. Existing multi-supervisor, pull-advisory and scoped-status tests unchanged and passed. This is isolated source evidence, not proof of a live deployment or remote delivery.
+## 2026-12-07 - Guard product scope source verification
+
+- Focused scope/staging check: 10 passed in 0.27 seconds. It staged a previously unknown nested Hub module in an isolated candidate without writing live source; escape paths, protected directories, unapproved extensions and arbitrary test targets were rejected.
+- Existing pinned-test runner check after the policy change: 5 passed in 2.63 seconds. These are isolated source tests, not an installed Guard release or Stage 5 deployment receipt.
+- The existing PowerShell installer policy accepted the fixed `hub/**`, `tests/**`, `test_*.py` product scope with the current independent test interpreter. No protected installation was changed by this check.
+- Owner installation and Guard handover remain required before the new `hub/**`, `tests/**`, `test_*.py` policy is active. The installed release still has exact entries until that handover.

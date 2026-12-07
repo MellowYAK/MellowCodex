@@ -1,3 +1,7 @@
+## Unreleased - Guard product source scope
+
+- Replace per-file repair and test pins with owner-installed `hub/**`, `tests/**` and `test_*.py` scope entries. Future ordinary Hub modules and tests can be staged without modifying Guard again. Preserve exact candidate hashes, independent test interpreter, manifest, approval, protected-path exclusions, owner handover and rollback. Existing exact installed entries remain compatible.
+
 ## Unreleased - Guard pytest compatibility repair
 
 - Use the project pytest framework for the pinned Guard staged-test target; preserve independent interpreter selection, allowed target, before/after source hashes, timeout and positive executed-test requirement. Installer checks required test imports. Guard release `0.1.1-ca6bd0a3b6874b27` was activated on 2026-12-07 through owner handover.

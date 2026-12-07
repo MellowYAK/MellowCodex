@@ -5,6 +5,7 @@ import os
 import re
 from pathlib import Path
 import sys
+from .path_policy import PRODUCT_PATH_SCOPES, PRODUCT_TEST_SCOPE
 
 
 def _directory(value: str) -> Path:
@@ -47,6 +48,8 @@ class GuardConfig:
             if self.test_python.resolve() == self.hub_python.resolve():
                 raise ValueError("Independent test Python must differ from Hub Python")
         for path in self.allowed_paths:
+            if path in PRODUCT_PATH_SCOPES:
+                continue
             if (not isinstance(path, str) or not path.startswith(("hub/", "tests/"))
                 or path.startswith(("hub/guardian/", "hub/guard_runtime/"))
                 or not re.fullmatch(r"[A-Za-z0-9_./-]+", path)
@@ -54,6 +57,8 @@ class GuardConfig:
                 or not path.endswith((".py", ".txt", ".md", ".json", ".toml", ".js", ".css", ".html"))):
                 raise ValueError("Unsafe installed repair path allowlist")
         for target in self.allowed_test_targets:
+            if target == PRODUCT_TEST_SCOPE:
+                continue
             if (not isinstance(target, str) or not re.fullmatch(r"test_[A-Za-z0-9_]+\.py", target)):
                 raise ValueError("Unsafe installed pinned test target")
         if len(set(self.allowed_paths))!=len(self.allowed_paths) or len(set(self.allowed_test_targets))!=len(self.allowed_test_targets):

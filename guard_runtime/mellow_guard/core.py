@@ -11,6 +11,7 @@ import uuid
 from .config import GuardConfig
 from .journal import GuardJournal, sha, safe, read_json, write_json_atomic
 from .supervisor import OwnedServices
+from .path_policy import source_path_allowed
 
 
 class GuardError(RuntimeError):
@@ -199,7 +200,7 @@ class GuardCore:
             raise GuardConflict("Installed writable repair allowlist required")
         for rel, digest in files.items():
             _scope(rel)
-            if rel not in self.config.allowed_paths:
+            if not source_path_allowed(rel, self.config.allowed_paths):
                 raise GuardConflict("Changed path not in installed allowlist: "+rel)
             _digest(digest)
         proof = self._evidence(request.get("evidence"), files, source)
