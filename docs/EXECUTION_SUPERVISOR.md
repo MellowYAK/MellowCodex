@@ -199,3 +199,22 @@ A failed initial PLAY handshake is not task feedback. A missing task ID must not
 Persist target ID and desktop instance alongside outbound intent. Before submission, the original page, target, instance and URL must still match. Send stages distinguish viewport, composer fill, button wait, activation and receipt. An old uncertain bootstrap without a recorded target cannot be automatically reconciled by selecting a homepage. This is reliability hardening, not authorization to retry or continue work.
 
 RC16 final candidate uses fresh observations before existing send actions, with the original acceptance tests preserved. Legacy uncertain attempts remain unresolved; do not replay them.
+
+### Stage 4.4 ? scoped status advisory acceptance (source specification)
+
+The scoped MCP read returns bounded recorded status for an authenticated connector with current verified owner pairing and the exact saved MCP conversation. It rechecks pairing and target before returning. It never submits a browser message, grants dispatch authority, starts a new turn, or authorizes continuation. An explicit authenticated owner UI confirmation is required for browser status delivery; idle observation does not submit messages.
+
+Acceptance matrix for the new source behavior:
+
+| Condition | Required result |
+|---|---|
+| Verified current pairing and exact chat/URL | Structured advisory, no remote send or continuation |
+| Missing authentication, unverified broker, nonmatching/revoked/expired pairing | No advisory |
+| Wrong chat or URL | No advisory or conflict |
+| Browser request via MCP or without owner confirmation | Reject before sending |
+| Wrong bound target or user draft | Reject before sending |
+| Explicit owner action at clear idle boundary | Status only, exact target and observed receipt |
+| Duplicate attempt for same reply | Reject, no repeated send |
+| Periodic observation | No browser submission or continuation |
+
+Source regressions: tests/test_supervisor_scoped_status.py. Existing identity and consent regressions remain unchanged. The original protected release suite remains unchanged. Its historical periodic dispatch expectation conflicts with the new no-periodic-submission requirement; release remains blocked until an independently authorized acceptance review resolves the contract. Source checks do not certify a Guard candidate, remote delivery, or an installed version.
