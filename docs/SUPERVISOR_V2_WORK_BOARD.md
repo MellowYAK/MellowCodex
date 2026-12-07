@@ -1,6 +1,6 @@
 # MellowCodex — Supervisor V2: לוח עבודה מרכזי לכל הצ'אטים
 
-**גרסת לוח: 25 | תאריך פתיחה: 2026-12-06 | מטרה: השלמה בפועל של מפקח ChatGPT עצמאי.**
+**גרסת לוח: 26 | תאריך פתיחה: 2026-12-06 | מטרה: השלמה בפועל של מפקח ChatGPT עצמאי.**
 
 ## 1. נקודת האמת והיקף העבודה
 
@@ -248,3 +248,10 @@ S4 / אינטגרטור: hub/app.py, hub/mcp_gateway.py, גרסאות, README, C
 ### Stage 6 - usability extension claim (2026-12-07)
 
 - Owner b543003a89ea4848bc5057135a3e29ca; user requested full implementation of reusable templates, custom guidance, advisory focus and MCP natural-language management. Baseline 235eb7f59e6ff0cc2cc75041e0982928bdb5ddae; existing integration worktree. Claim supervisor_service.py, supervisor_advisor.py, supervisor_providers.py, hub/app.py, hub/mcp_gateway.py, a new supervisor_profiles.py and focused test, existing docs and version metadata. No change to OwnerBroker, Guard policy, browser dispatch, approvals, pause/stop, required evidence, Qt or Yak. Existing live acceptance remains unverified; independent chat creation requires a supported interface. No automatic continuation.
+
+
+### Stage 6 - advisory profiles source and deployment milestone (2026-12-07)
+
+- Owner b543003a89ea4848bc5057135a3e29ca. Published source 3cdb34b5d3ffcf4e58be2ef568090e65d30f14de (feature/supervisor-v2), 11 changed files, clean worktree. Five built-in advisory templates, revisioned custom templates, ordered composition, applied snapshots, optional focus and free-text guidance, exact linked conversation resolution, extended proposal registration and five MCP tools. No dependencies, protected policy, Qt or Yak changes.
+- Development tests 2/2 in 1.52s, task 6d37d008bda3492ca23872383f16edd8; Guard candidate bcd3debf353d49a6b9c459cd0d95c260 rev29, test receipt 088d566a3df36ad63da95395e45965d1d55e1e259253337c94e1680511dd5ff7, 2/2 in 1.84s. Guard update a645e9334c224231a438e993de7f1e3b ACTIVE_VERIFIED; seven runtime/test paths installed; Hub/MCP operational on system_health_check. Final product version not bumped. Current external ChatGPT tool inventory still lacks five new MCP tools; normal connector refresh required to establish visibility.
+- Stage 6 remains IN_PROGRESS / partial deployment. Existing owner consent and human-controlled review exchange preserved; independent ChatGPT session creation and fully automatic cross-chat workflow are not implemented. No live remote delivery or external review verified. No historical fixture changes.
