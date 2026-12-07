@@ -894,7 +894,7 @@ class BridgeController:
             self.transcript.append(self.state.get('chat_id'),'local_agent','agent_status','לא ניתן לשלוח עדכון ל־ChatGPT: '+self.state['status_delivery_error'],'status-send:'+key,status='failed')
             self.save()
     async def supervisor_tick(self):
-        """Poll independent local evidence and optional local review; never send."""
+        """Poll local evidence and deliver only explicitly authorized feedback."""
         if time.monotonic()-self._supervisor_poll_at<5:return
         self._supervisor_poll_at=time.monotonic()
         # First evaluate every independent local record. A busy shared browser
@@ -916,10 +916,59 @@ class BridgeController:
                     await maybe_review(self.engine,self.supervisor,chat_id)
                 except (OSError,RuntimeError,ValueError,KeyError,Conflict) as exc:
                     self._supervisor_error=type(exc).__name__+': '+str(exc)[:300]
-        # A periodic observation is not a user-initiated delivery request.
-        # The protected status-only grant is not a continuation grant.
-        # Keep progress/review available through the existing MCP pull and
-        # owner-confirmed status-advisory routes; do not submit from this poll.
+        # Status-only owner consent is not dispatch consent. Automatic feedback
+        # requires its own explicit setting, a bound idle browser turn and the
+        # existing continuation packet. Never navigate or open another tab.
+        if self.engine.lock.locked() or self.state.get('enabled') or self.state.get('pending_outbound_text'):
+            return
+        if self.supervisor.feedback_delivery_pending() or getattr(self.bridge,'pending',None):
+            return
+        if any(not job.done() for job in self.engine.jobs.values()):
+            return
+        for chat_id in monitored:
+            state=self.supervisor.read(chat_id)
+            url=self.transcript.remote(chat_id)
+            if (not state.get('automatic_feedback') or not url or state.get('feedback_url')!=url
+                    or self.state.get('chat_id')!=chat_id or getattr(self.bridge,'bound_url',None)!=url
+                    or self.transcript.local(url)!=chat_id):
+                continue
+            async with self.engine.lock:
+                page=await self.bridge.read()
+                users=page.get('user_messages') or [];replies=page.get('replies') or []
+                if (page.get('url')!=url or not page.get('composer') or not users or not replies
+                        or not users[-1].get('id') or not replies[-1].get('id')
+                        or replies[-1].get('user_id')!=users[-1]['id']
+                        or page.get('draft','').strip()
+                        or any(page.get(k) for k in ('generating','overlay','login_required','rate_limited',
+                                                     'approval_required','policy_blocked','user_paused',
+                                                     'conversation_load_error'))):
+                    continue
+                observed={**page,'bound_verified':True}
+                state=self.supervisor.evaluate(chat_id,observed)
+                reply_id=replies[-1]['id']
+                if not state.get('recommend_send'):
+                    continue
+                reserved=self.supervisor.reserve_feedback(state,reply_id)
+                def authorized():
+                    current=self.supervisor.read(chat_id)
+                    return bool(current.get('enabled') and current.get('automatic_feedback')
+                                and current.get('revision')==reserved['revision']
+                                and current.get('feedback_url')==url
+                                and (current.get('pending_feedback') or {}).get('reply_id')==reply_id
+                                and self.state.get('chat_id')==chat_id
+                                and getattr(self.bridge,'bound_url',None)==url
+                                and self.transcript.local(url)==chat_id)
+                self.state['supervisor_feedback']=True;self.save()
+                try:
+                    receipt=await self.bridge.send(reserved['pending_feedback']['message'],
+                        expected_turn=(url,users[-1]['id'],reply_id),authorize=authorized)
+                    self.supervisor.delivery(chat_id,receipt=receipt)
+                except Exception as exc:
+                    self.supervisor.delivery(chat_id,error=exc)
+                    self.record_send_failure(exc)
+                    return
+                self.state.pop('supervisor_feedback',None);self.save()
+                return
         return
 
     async def watch(self):
