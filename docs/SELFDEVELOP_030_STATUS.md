@@ -192,3 +192,8 @@ Next work: prepare and atomically adopt a separate dependency environment, inclu
 - המצב הפעיל: Guard נשאר `0.1.1-b22cd18e761ff06f`; ה־DryRun של handover הסתיים ללא שינוי (`stale_receipts=0`). גרסת Guard `0.1.1-ca6bd0a3b6874b27` הוכנה בלבד. Hub Candidate `290a7e170ef540caa06aaf855b5bf18e` revision 23 נשאר STAGED ולא הופעל. OwnerBroker המוגן נשאר בגרסה הישנה; חבילת השדרוג החדשה לא הותקנה. לא בוצעה קבלת שני סשנים.
 - מצב שלב 4.3: IMPLEMENTED במקור לפעולת אישור מוגן חד־פעמי; PENDING לפריסה ולאימות משתמש. אין סימון DEPLOYED או DONE.
 - פעולות שנותרו לבדיקה של המשתמש: handover בעלים לגרסת Guard המוכנה; בדיקת Candidate 23 דרך Guard והפעלת Hub; שדרוג חבילת OwnerBroker לאחר Hub תואם; אישור מדויק בממשק הבעלים; בדיקת שליחת advisory אמיתית בין שני סשנים, כולל ביטול הסכמה ומניעת שליחה חוזרת. לשמור rollback בכל שלב.
+
+## CONTINUE checkpoint — revision 24
+
+- עדכון אחרון: 2026-12-07 (Asia/Jerusalem). קוד ותיעוד של שלב 4.3 פורסמו לענף `feature/supervisor-v2` בקומיט `20dafca`; מסלול Guard, Hub ו־OwnerBroker לא הופעל. המשתמש ביקש להפסיק DryRun ובדיקות נוספות ולמסור את הקוד לבדיקה שלו. אין לטעון ששלב 4.3 עובד בתוכנה הפעילה.
+- קובצי עזר זמניים ששימשו להכנה הוסרו מתיקיית העבודה. Candidate 23 וה־Guard release המוכן נשמרו להמשך מורשה; לא שונו שירותים פעילים אחרי שינוי ההנחיה.
