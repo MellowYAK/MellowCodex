@@ -208,7 +208,10 @@ def submit_mcp_handoff(service, chat_id, review_id, context_digest, reply_text, 
             raise Conflict("A different review has already been submitted")
         # An exact duplicate is readback only, never another mutation.
         return _submission_view(state, previous)
-    if grant.get("expires_at", 0) <= time.time():
+    # The share grant bounds dispatch, not the time ChatGPT may take to reply.
+    # A browser receipt is bound to the one observed sent message and reply;
+    # acceptance still requires a separate owner confirmation.
+    if browser_receipt is None and grant.get("expires_at", 0) <= time.time():
         raise Conflict("Review handoff expired")
     attempt = state.get("external_api_attempt") or {}
     if (attempt.get("context_digest") == context_digest and

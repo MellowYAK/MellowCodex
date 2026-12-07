@@ -3,7 +3,7 @@ import re
 import time
 from ..store import Conflict
 from ..bridge_transcript import BridgeTranscript
-from ..chatgpt_bridge import COMPOSER
+from ..chatgpt_bridge import COMPOSER,submitted_text_matches
 from .supervisor_chatgpt import _snapshot,_exchange_prompt,submit_mcp_handoff
 from .supervisor_remote_owner import reviewer_binding,verify_share_receipt
 from .supervisor_reviewer import save_record,idle,exact_target,same_objective
@@ -109,7 +109,7 @@ async def observe_review(controller,worker):
         if not same_objective(state,record):
             raise Conflict("No current reviewer")
         delivery=record.get("review_delivery") or {}
-        if delivery.get("state") in ("reply_recorded","reply_not_accepted"):
+        if delivery.get("state")=="reply_recorded":
             return dict(revision=state["revision"],reviewer_session=record,reused=True,execution_authorized=False)
         if not delivery.get("user_id"):
             reviewer=record["reviewer_chat_id"]
@@ -131,6 +131,20 @@ async def observe_review(controller,worker):
             exact_target(controller,worker,record,page.get("url"))
             expected=bridge_state["pending_outbound_text"]
             baseline=set(bridge_state.get("outbound_baseline") or [])
+            if expected!=_exchange_prompt(state,_snapshot(service,worker,state["revision"])[1],delivery["review_id"]):
+                raise Conflict("Reviewer evidence changed; no receipt accepted")
+            new=[m for m in page.get("user_messages") or [] if m.get("id") and m["id"] not in baseline]
+            if len(new)==1 and submitted_text_matches(expected,new[0].get("text","")):
+                sent_id=new[0]["id"]
+                controller.transcript.delivery(reviewer,bridge_state["outbound_key"],[],"sent")
+                bridge_state["pending_outbound_text"]=None
+                bridge_state["outbound_stage"]="observed_sent"
+                controller.bridge.pending=None
+                controller.save()
+                record={**record,"review_delivery":{**delivery,"state":"awaiting_reply","user_id":sent_id}}
+                saved=save_record(service,worker,record)
+                return dict(revision=saved["revision"],reviewer_session=record,
+                            observed_send_receipt=True,execution_authorized=False)
             if (expected!=_exchange_prompt(state,_snapshot(service,worker,state["revision"])[1],
                                             delivery["review_id"])
                     or page.get("generating")
