@@ -164,9 +164,16 @@ def test_empty_reviewer_reservation_recovers_without_duplicate_send(tmp_path):
     assert first["reviewer_session"]["phase"]=="connection_attention" and not calls
     with pytest.raises(Conflict):
         asyncio.run(observe_reviewer(ctrl,worker))
+    opened=[]
+    ctrl.bridge.tab_id=None
+    async def reopen(url):
+        assert url is None
+        opened.append(url)
+        ctrl.bridge.tab_id="fresh-tab"
+    ctrl.bridge.open_conversation=reopen
     ready=True
     result=asyncio.run(observe_reviewer(ctrl,worker))
-    assert result["reviewer_session"]["phase"]=="ready" and len(calls)==1
+    assert result["reviewer_session"]["phase"]=="ready" and len(calls)==1 and len(opened)==1
     again=asyncio.run(observe_reviewer(ctrl,worker))
     assert again["reused"] and len(calls)==1
 
