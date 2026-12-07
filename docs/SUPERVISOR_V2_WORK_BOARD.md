@@ -1,6 +1,6 @@
 # MellowCodex — Supervisor V2: לוח עבודה מרכזי לכל הצ'אטים
 
-**גרסת לוח: 31 | תאריך פתיחה: 2026-12-06 | מטרה: השלמה בפועל של מפקח ChatGPT עצמאי.**
+**גרסת לוח: 32 | תאריך פתיחה: 2026-12-06 | מטרה: השלמה בפועל של מפקח ChatGPT עצמאי.**
 
 ## 1. נקודת האמת והיקף העבודה
 
@@ -286,3 +286,9 @@ S4 / אינטגרטור: hub/app.py, hub/mcp_gateway.py, גרסאות, README, C
 ### Stage 6 - evidence matching repair claim (2026-12-07)
 
 - Owner b543003a89ea4848bc5057135a3e29ca; explicit user authorization to repair false completion, preserve failed record 5db94e8bc8d7471c8b7d970035f0c514 rev3 and action b4a2c5f4cf944981956f12d8eba6f485. Baseline fef5f2e3d3f86ed00b532208bd760227b25932ff. Claim supervisor_service.py, MCP criterion documentation, focused regression and validation docs. No Yak, Qt, Guard/OwnerBroker policy, or historical record changes. No remote delivery. Source and mandatory Guard test/deployment required.
+
+### Stage 6 - evidence matching correction deployed (2026-12-07)
+
+- Confirmed live false completion in historical fixture chat 5db94e8bc8d7471c8b7d970035f0c514 rev3, task 26851c86cad24df9af7c81aa32823cfc: the same action b4a2c5f4cf944981956f12d8eba6f485 proved both steps and finals although only the first document was read. Original record remains unchanged; post-deployment MCP read verified rev3, one task, same duplicated evidence.
+- Published correction cec35fc9e08727a6da5740dde64c7a43b7675829. Exact argument/action/task binding, rejection of generic metadata, distinct step action ownership, explicit reuse only for a matching named verified prerequisite plus exact action ID and reason, dependency gating and final criterion evidence matching. New and active legacy weak predicates fail closed. Closed historical records are not rewritten. General verifier, protected policy, Qt and Yak unchanged. Exact comparisons, not semantic shell parsing; ambiguous/numeric-only results need explicit binding.
+- Guard candidate b4f0716ecc2149e6809c3819ae8bf74f rev33, required focused regression 4/4 passed in 3.33s, receipt 0c704bdc7bb06771b1b21db5836e20d5650ee708490cbec2b51cc2ff31089214. Update b05a54a8a5994914b0b177c23baf07f4 ACTIVE_VERIFIED; all three installed hashes match exact candidate; Hub healthy=true, supervisor_healthy=true, observed_healthy=false (supervisor_started), actual external MCP status call succeeded. Validation/docs published 3b40bafaad3c17e4323e11331d522563a23dcbe2. Scoped correction delivered. Stage 6 overall remains IN_PROGRESS: fresh live fixture following the repair, live active-work model annotation, separate user-initiated ChatGPT review and owner-confirmed exact-target delivery remain unverified. No automatic continuation, extra broad tests or historical record changes.
