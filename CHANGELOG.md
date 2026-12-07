@@ -1251,3 +1251,6 @@ RC16 acceptance correction: restore original acceptance tests; verify current UR
 - Correct the inherited release fixture that expected an automatic periodic send. Guard Candidate revision 27 passed its pinned 15/15 gate and update `b3e4daadb8d3471daa2bda9a3b9427a7` reached `ACTIVE_VERIFIED`.
 - A live ChatGPT MCP call after plugin refresh returned authenticated and consent-matched status. The source task was paused, so its advisory was null; browser status delivery and automatic continuation were not tested.
 
+## Stage 5 source milestone - 2026-12-07
+
+- Run existing local evidence monitoring independently of the PLAY watcher and engine jobs. Prevent premature completion/advisory suppression while work or an unresolved effect remains. Preserve all Stage 4 authorization boundaries and existing version metadata.

@@ -218,3 +218,7 @@ Acceptance matrix for the new source behavior:
 | Periodic observation | No browser submission or continuation |
 
 Source regressions: tests/test_supervisor_scoped_status.py. Existing identity and consent regressions remain unchanged. The original protected release suite remains unchanged. Its historical periodic dispatch expectation conflicts with the new no-periodic-submission requirement; release remains blocked until an independently authorized acceptance review resolves the contract. Source checks do not certify a Guard candidate, remote delivery, or an installed version.
+
+## Stage 5 - independent local evidence monitoring (2026-12-07)
+
+The existing Bridge watcher owns one independent local supervision coroutine. Engine jobs and a slow PLAY browser observation no longer suppress deterministic evidence updates. It is cancelled with the watcher. Periodic monitoring cannot submit browser messages or authorize work. Existing optional local review remains bounded and opt-in. A running task or unresolved effect/feedback receipt keeps completion unverified even when all criteria have evidence. Existing scoped MCP status, pause/stop, owner confirmation and exact-target controls are unchanged. This is source delivery; see VALIDATION.md and the Guard journal for deployment evidence.
