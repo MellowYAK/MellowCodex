@@ -877,11 +877,16 @@ async def execution_supervisor_review(chat_id:str,expected_revision:int)->dict:
 
 
 @mcp.tool(annotations=WRITE)
-async def execution_supervisor_review_now(chat_id:str,expected_revision:int)->dict:
-    """On an explicit human request, review the selected active supervisor at its current revision. Local provider performs the existing tool-free review, subject to its inference and execution-boundary checks. ChatGPT provider returns the existing bounded preview for a separately user-initiated review exchange; it does not create a remote chat or send data. Present that preview before any sharing. No review text grants execution, approval or automatic continuation. First read session_status and current supervision status; revision_conflict or review_outcome_unknown includes read-only reconciliation when available, never a retry. A returned existing annotation is readback, not proof that this invocation produced it."""
+async def execution_supervisor_review_now(chat_id:str,expected_revision:int,expected_basis:str|None=None)->dict:
+    """On an explicit human request, review the selected active supervisor at its current revision. Local provider performs the existing tool-free review, subject to its inference and execution-boundary checks. ChatGPT provider returns the existing bounded preview for a separately user-initiated review exchange; it does not create a remote chat or send data. Present that preview before any sharing. No review text grants execution, approval or automatic continuation. First read session_status and current supervision status. For a local review pass the exact local_review_basis from that status as expected_basis, allowing only presentation-only revision drift. Do not pass it for external review; revision_conflict or review_outcome_unknown includes read-only reconciliation when available, never a retry. A returned existing annotation is readback, not proof that this invocation produced it."""
     path='/api/chats/'+ident(chat_id)+'/supervision'
+    data=dict(expected_revision=expected_revision)
+    if expected_basis is not None:
+        if not re.fullmatch(r"[a-f0-9]{64}",expected_basis):
+            raise ValueError("Invalid local review basis")
+        data["expected_basis"]=expected_basis
     try:
-        return await local(path+'/review-now',dict(expected_revision=expected_revision),timeout=80)
+        return await local(path+'/review-now',data,timeout=80)
     except (httpx.TimeoutException,LocalStateConflict) as exc:
         # The Hub may already have stored a review. Never replay inference on
         # a transport failure or silently substitute a different revision.
