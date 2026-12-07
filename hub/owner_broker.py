@@ -9,6 +9,8 @@ CLIENT = Path(r'C:\ProgramData\MellowOwnerBroker\bin\MellowOwnerClient.exe')
 # Explicit reviewed old and candidate binaries during the owner-controlled transition.
 # Keep the old pin for rollback; never accept an arbitrary local hash.
 REVIEWED_CLIENT_SHA256 = frozenset({
+    # Owner-upgraded QR enrollment build; prior reviewed hashes remain for rollback.
+    '8a75e8e92af8600d5ebd508d02d0ba64bc25bc67b2842be7043c460230013c78',
     # Exact compiled candidate; owner-controlled installation and enrollment still required.
     'fcc6912e57179bc4054acfb182421fedf027d949117dea927a601aaf9202af7a',
     '5d303edd6e749e1d025cf9f2ab844c19652d69f83ef1986c1f82ab2f4c55e7e2',
