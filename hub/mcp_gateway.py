@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Literal
 from urllib.parse import urlsplit
 import httpx
-from fastapi import FastAPI,HTTPException
+from fastapi import FastAPI,HTTPException,Request
 from fastapi.responses import HTMLResponse,RedirectResponse,FileResponse
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.context import Context
@@ -670,6 +670,60 @@ def download(file_id:str,expires:int,signature:str):
     except (KeyError,ValueError):raise HTTPException(404)
     return FileResponse(item['path'],filename=item['name'],media_type='application/octet-stream',headers={'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'})
 
+
+def _owner_page(content,status=200):
+    return HTMLResponse('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>MellowCodex owner approval</title><h1>MellowCodex owner approval</h1>'+content+'</html>',
+        status_code=status,headers={'Cache-Control':'no-store','Referrer-Policy':'no-referrer',
+        'X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY',
+        'Content-Security-Policy':"default-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"})
+
+@app.get('/owner-review/{ticket}')
+async def owner_review_page(ticket:str):
+    if not re.fullmatch(r'[a-f0-9]{64}',ticket):
+        return _owner_page('<p>Invalid or expired request.</p>',404)
+    try:
+        result=await local('/api/supervisor/remote-owner/tickets/'+ticket)
+    except (ValueError,LocalStateConflict,httpx.HTTPError,OSError):
+        return _owner_page('<p>Approval unavailable or expired. Return to ChatGPT.</p>',409)
+    if result.get('state')!='pending':
+        return _owner_page('<p>This request has already been handled. Return to ChatGPT and inspect status.</p>',409)
+    b=result['binding']
+    labels={'share_review':'Approve sharing this exact advisory preview','confirm_review':'Confirm this exact returned review'}
+    fields=('worker_url','reviewer_url','objective_id','plan_version','supervisor_revision',
+            'review_id','context_digest','submission_id','connector_fingerprint')
+    details=''.join('<dt>'+html.escape(k)+'</dt><dd>'+html.escape(str(b.get(k,'')))+'</dd>' for k in fields)
+    return _owner_page('<h2>'+html.escape(labels.get(b['operation'],'Unknown operation'))+
+        '</h2><p>Inspect the full corresponding preview in ChatGPT. This approval grants no execution, browser feedback to the worker, or continuation.</p><dl>'+details+
+        '</dl><form method="post"><label>Authenticator code <input name="code" type="password" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required></label><button type="submit">Verify and approve this exact operation</button></form>')
+
+@app.post('/owner-review/{ticket}')
+async def owner_review_submit(ticket:str,request:Request):
+    from urllib.parse import parse_qs
+    if (not re.fullmatch(r'[a-f0-9]{64}',ticket) or not PUBLIC.startswith('https://')
+            or request.headers.get('origin')!=PUBLIC
+            or request.headers.get('content-type','').split(';')[0]!='application/x-www-form-urlencoded'):
+        return _owner_page('<p>Invalid origin or request.</p>',403)
+    body=b''
+    async for chunk in request.stream():
+        body+=chunk
+        if len(body)>256:return _owner_page('<p>Invalid request.</p>',400)
+    try:
+        form=parse_qs(body.decode('ascii'),strict_parsing=True,max_num_fields=1)
+        code=form['code'][0]
+        if set(form)!={'code'} or len(form['code'])!=1 or not re.fullmatch(r'[0-9]{6}',code):
+            raise ValueError('Invalid code format')
+    except (UnicodeError,KeyError,ValueError,IndexError):
+        return _owner_page('<p>Invalid request.</p>',400)
+    try:
+        result=await local('/api/supervisor/remote-owner/complete',dict(ticket=ticket,code=code),timeout=25)
+    except (LocalStateConflict,httpx.HTTPError,OSError,ValueError):
+        # A consumed proof or changed evidence is never replayed automatically.
+        return _owner_page('<p>Approval not confirmed. Return to ChatGPT and inspect the current status before any new request.</p>',409)
+    if result.get('owner_verified') is True and result.get('state')=='approved':
+        return _owner_page('<p>Exact advisory operation approved. Return to ChatGPT. No execution or continuation was authorized.</p>')
+    return _owner_page('<p>Authentication failed or rate limited. No operation was approved. Return to the request only if still valid.</p>',403)
+
+
 app.mount('/',mcp.streamable_http_app(stateless_http=True,json_response=True,transport_security=TransportSecuritySettings(allowed_hosts=[urlsplit(PUBLIC).netloc,f'127.0.0.1:{GATEWAY_PORT}','testserver'],allowed_origins=[PUBLIC])))
 
 @mcp.tool(annotations=READ)
@@ -1027,3 +1081,51 @@ async def execution_supervisor_external_mcp_submit(chat_id:str,review_id:str,con
         raise ValueError("Expected bounded review JSON")
     return await local('/api/chats/'+ident(chat_id)+'/supervision/external-mcp-submit',
                        dict(review_id=review_id,context_digest=context_digest,reply_text=reply_text))
+
+async def _reviewer_operation(path,data,timeout):
+    try:
+        return await local(path,data,timeout=timeout)
+    except httpx.TimeoutException:
+        return dict(state="outcome_unknown",required_action="inspect existing session status",
+                    retry_performed=False,execution_authorized=False)
+
+@mcp.tool(annotations=READ)
+async def execution_supervisor_remote_owner_status()->dict:
+    """Check independent protected owner authenticator capability and enrollment. No credential, identity proof, approval or write."""
+    return await local('/api/supervisor/remote-owner/status')
+
+@mcp.tool(annotations=WRITE)
+async def execution_supervisor_reviewer_create(chat_id:str,expected_revision:int,request_id:str,user_confirmed:bool=False)->dict:
+    """On explicit human request only, create a distinct advisory-only ChatGPT conversation through the existing signed-in browser. Fixed non-sensitive bootstrap only, no PLAY execution listener. Stable request_id; inspect status on timeout, never resend. Requires actual browser receipt and URL; no evidence sharing or execution grant."""
+    return await _reviewer_operation('/api/chats/'+ident(chat_id)+'/supervision/reviewer-create',
+        dict(expected_revision=expected_revision,request_id=request_id,user_confirmed=user_confirmed),140)
+
+@mcp.tool(annotations=WRITE)
+async def execution_supervisor_reviewer_observe(chat_id:str)->dict:
+    """Observe the exact reserved reviewer bootstrap and reply. No new message, no retry, no execution. Use when creation is awaiting observation."""
+    return await _reviewer_operation('/api/chats/'+ident(chat_id)+'/supervision/reviewer-observe',{},60)
+
+@mcp.tool(annotations=WRITE)
+async def execution_supervisor_remote_owner_request(chat_id:str,expected_revision:int,operation:Literal["share_review","confirm_review"])->dict:
+    """Prepare exact owner challenge only. Present full returned preview and HTTPS approval_url to the human. Owner enters authenticator code in that page, never in ChatGPT or MCP. Requires separately installed/enrolled protected owner verifier. No boolean, OAuth token or reviewer reply is owner approval; no sharing or execution in this call."""
+    fingerprint=auth.authenticated_connector_fingerprint(get_access_token())
+    if not fingerprint:raise ValueError("Authenticated connector required")
+    result=await local('/api/chats/'+ident(chat_id)+'/supervision/remote-owner-request',
+        dict(expected_revision=expected_revision,operation=operation,connector_fingerprint=fingerprint),25)
+    if result.get("ticket"):
+        if not PUBLIC.startswith('https://'):raise ValueError("Trusted HTTPS gateway required")
+        result["approval_url"]=PUBLIC+'/owner-review/'+result["ticket"]
+    return result
+
+@mcp.tool(annotations=WRITE)
+async def execution_supervisor_reviewer_send(chat_id:str,expected_revision:int)->dict:
+    """On explicit human request, share one exact preview with the observed reviewer only after a separately verified owner approval. The protected receipt is revalidated; no generic submission, execution or continuation. Never resend uncertain output."""
+    fingerprint=auth.authenticated_connector_fingerprint(get_access_token())
+    if not fingerprint:raise ValueError("Authenticated connector required")
+    return await _reviewer_operation('/api/chats/'+ident(chat_id)+'/supervision/reviewer-send',
+        dict(expected_revision=expected_revision,connector_fingerprint=fingerprint),100)
+
+@mcp.tool(annotations=WRITE)
+async def execution_supervisor_reviewer_collect(chat_id:str)->dict:
+    """On explicit human request, observe and stage the actual returned advisory from the exact reviewer and observed send receipt. No new send, no synthetic reply, no confirmation or execution grant. Returned review requires separate owner confirmation."""
+    return await _reviewer_operation('/api/chats/'+ident(chat_id)+'/supervision/reviewer-collect',{},60)

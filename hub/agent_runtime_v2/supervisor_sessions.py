@@ -11,7 +11,7 @@ from ..bridge_transcript import BridgeTranscript
 
 def provider_capabilities(provider: str) -> dict:
     if provider == "chatgpt":
-        return dict(can_create_session=False, can_attach_existing_session=False,
+        return dict(can_create_session=True, can_attach_existing_session=False,
                     can_review=True, can_deliver_advisory=False,
                     requires_user_initiation=True, requires_owner_confirmation=True)
     if provider == "local":
@@ -35,6 +35,12 @@ def session_status(service, chat_id: str) -> dict:
     external = state.get("semantic_review") or {}
     activity = (state.get("review_context") or {}).get("local_activity") or {}
     local_reviewer_id=("local-"+supervisor_id) if provider=="local" else None
+    remote_reviewer=state.get("reviewer_session") or {}
+    remote_created=bool(provider=="chatgpt" and remote_reviewer.get("remote_session_created")
+                        and remote_reviewer.get("objective_id")==plan.task_id
+                        and remote_reviewer.get("plan_version")==plan.version
+                        and remote_reviewer.get("reviewer_url")
+                        and BridgeTranscript(service.store).remote(remote_reviewer.get("reviewer_chat_id"))==remote_reviewer["reviewer_url"])
     # Expose the existing exchange checkpoint so another authorized MCP
     # client can discover it without a human copying identifiers or packets.
     # No prompt or review text is included here; fetch still requires the
@@ -64,8 +70,9 @@ def session_status(service, chat_id: str) -> dict:
                       owner_confirmation_required=True,advisory_only=True,
                       remote_sent=False,continuation_authorized=False)
     return dict(supervisor_id=supervisor_id, worker_chat_id=chat_id,
-                worker_chat_url=url, reviewer_session_id=local_reviewer_id,
-                reviewer_chat_url=None, provider=provider,
+                worker_chat_url=url, reviewer_session_id=local_reviewer_id or (remote_reviewer.get("reviewer_chat_id") if remote_created else None),
+                reviewer_chat_url=remote_reviewer.get("reviewer_url") if remote_created else None,
+                reviewer_session=remote_reviewer or None, provider=provider,
                 provider_capabilities=provider_capabilities(provider),
                 objective_id=plan.task_id, plan_version=plan.version,
                 profile_snapshot=state.get("supervision_profile"),
@@ -77,7 +84,9 @@ def session_status(service, chat_id: str) -> dict:
                 review_exchange=exchange,
                 connection_requirements=dict(
                     actual_client_url_required=not bool(url),
-                    independent_chat_creation_supported=False,
+                    independent_chat_creation_supported=True,
+                    independent_chat_creation_transport="existing_browser_via_mcp",
+                    remote_owner_approval_request_supported=True,
                     owner_approval_via_mcp_supported=False,
                     manual_url_required=False if url else None),
-                remote_session_created=False, remote_sent=False)
+                remote_session_created=remote_created, remote_sent=False)
