@@ -165,6 +165,7 @@ class ExecutionSupervisionDraft(BaseModel):
 
 class ExecutionSupervisionReview(BaseModel):
     expected_revision:int=Field(ge=1)
+    expected_basis:str|None=Field(default=None,pattern=r"^[a-f0-9]{64}$")
 
 class ExecutionSupervisionSettings(BaseModel):
     expected_revision:int=Field(ge=1)
@@ -186,9 +187,19 @@ def supervision_view(chat_id):
     with store.connect() as db:
         requests=[dict(r) for r in db.execute("SELECT id,text,created FROM bridge_messages WHERE chat_id=? AND speaker='user' ORDER BY created DESC LIMIT 20",(chat_id,)).fetchall()]
     plan=service.plan(state).model_dump(mode='json') if state.get('revision') else None
-    from .agent_runtime_v2.supervisor_advisor import review_status, confirmed_external_annotation
+    from .agent_runtime_v2.supervisor_advisor import review_status, confirmed_external_annotation, basis, local_review_token
+    from .store import Conflict
     annotation=confirmed_external_annotation(service,chat_id,state["revision"],inspection=True) if state.get("revision") else None
+    review_basis=None
+    if state.get("enabled") and state.get("review_provider","local")=="local" and not state.get("pending_feedback"):
+        try:
+            snapshot,_,_,digest=basis(service,chat_id)
+            if snapshot["revision"]==state["revision"]:
+                review_basis=local_review_token(snapshot,digest)
+        except (Conflict,ValueError,KeyError):
+            pass
     return {'state':state,'plan':plan,'requests':requests,'semantic_review':review_status(service,chat_id),
+            'local_review_basis':review_basis,
             'confirmed_external_annotation':annotation,
             'connection':app.state.bridge.transcript.connection(chat_id),
             'tasks':[{'id':t['id'],'goal':t['goal'],'state':t['state']} for t in service.tasks(chat_id)][-30:]}
@@ -217,13 +228,17 @@ async def execution_supervision_review(chat_id:str,body:ExecutionSupervisionRevi
 @app.post('/api/chats/{chat_id}/supervision/review-now')
 async def execution_supervision_review_now(chat_id:str,body:ExecutionSupervisionReview):
     from .conversations import Conversations
-    from .agent_runtime_v2.supervisor_advisor import review_plan,review_status
+    from .agent_runtime_v2.supervisor_advisor import review_plan,review_status,local_review_admission
     from .agent_runtime_v2.supervisor_chatgpt import prepare_exchange
     from .store import Conflict
     Conversations(store).get(chat_id)
     service=app.state.bridge.supervisor
     state=service.read(chat_id)
-    if state.get('revision')!=body.expected_revision or not state.get('enabled'):
+    if body.expected_basis is not None:
+        # Only a current local advisory basis can reconcile display-only
+        # revision drift. External review/owner workflows retain strict CAS.
+        state,_=local_review_admission(service,chat_id,body.expected_revision,body.expected_basis)
+    elif state.get('revision')!=body.expected_revision or not state.get('enabled'):
         raise Conflict('Supervisor changed or is paused; refresh status')
     if state.get('pending_feedback'):
         raise Conflict('Reconcile uncertain feedback before review')
@@ -232,6 +247,8 @@ async def execution_supervision_review_now(chat_id:str,body:ExecutionSupervision
         if existing and existing.get('current'):
             return {**existing,'revision':state['revision'],'advisory_only':True,
                     'reused_existing_review':True}
+        if body.expected_basis is not None:
+            return await review_plan(engine,service,chat_id,state["revision"],expected_basis=body.expected_basis)
         return await review_plan(engine,service,chat_id,body.expected_revision)
     if state.get('review_provider')=='chatgpt':
         return prepare_exchange(service,chat_id,body.expected_revision)

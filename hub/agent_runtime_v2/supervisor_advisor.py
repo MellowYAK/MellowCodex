@@ -46,6 +46,32 @@ def basis(service, chat_id):
     return state,plan,tasks,digest
 
 
+def local_review_token(state, digest):
+    # Only the local, tool-free advisory route uses this token. Exclude
+    # presentation/annotation fields, not configuration or delivery state.
+    # The existing evidence basis still binds task revisions, action states,
+    # plan, profile and the last mirrored message.
+    presentation={"revision","review_context","guidance","semantic_review"}
+    stable={k:v for k,v in state.items() if k not in presentation}
+    return hashlib.sha256(json.dumps(
+        {"basis":digest,"state":stable},sort_keys=True,ensure_ascii=False).encode()).hexdigest()
+
+
+def local_review_admission(service,chat_id,expected_revision,expected_basis=None):
+    state,_,_,digest=basis(service,chat_id)
+    if not state.get("enabled") or state.get("pending_feedback"):
+        raise Conflict("Paused or uncertain supervision must be reviewed by the user; no model action")
+    if state.get("review_provider","local")!="local":
+        raise Conflict("Use the selected external review exchange; local inference is not selected")
+    if expected_basis is None:
+        if state["revision"]!=expected_revision:
+            raise Conflict("Refresh the supervision state before requesting review")
+    elif (expected_revision>state["revision"] or
+          local_review_token(state,digest)!=expected_basis):
+        raise Conflict("Objective evidence or review boundary changed; refresh first")
+    return state,digest
+
+
 def review_status(service,chat_id):
     state=service.read(chat_id)
     saved=state.get("semantic_review")
@@ -118,21 +144,20 @@ def confirmed_external_annotation(service, chat_id, revision, *, inspection=Fals
     return result
 
 
-async def review_plan(engine,service,chat_id,expected_revision):
-    initial,plan,tasks,digest=basis(service,chat_id)
-    if initial.get("review_provider","local")!="local":
-        raise Conflict("Use the selected external review exchange; local inference is not selected")
-    if initial["revision"]!=expected_revision:
-        raise Conflict("Refresh the supervision state before requesting review")
-    if not initial.get("enabled") or initial.get("pending_feedback"):
-        raise Conflict("Paused or uncertain supervision must be reviewed by the user; no model action")
+async def review_plan(engine,service,chat_id,expected_revision,expected_basis=None):
+    initial,digest=local_review_admission(service,chat_id,expected_revision,expected_basis)
+    admission=local_review_token(initial,digest)
     from ..model_settings import load_settings
     if not load_settings().inference_enabled:
         raise Conflict("Local inference is disabled; recorded review context is still available")
     async with engine.supervisor_review_lock:
         state,plan,tasks,current_digest=basis(service,chat_id)
-        if current_digest!=digest:
+        if current_digest!=digest or local_review_token(state,current_digest)!=admission:
             raise Conflict("Objective evidence changed; refresh first")
+        existing=state.get("semantic_review") or {}
+        if existing.get("basis")==digest and existing.get("advisory_only") is True:
+            return {"current":True,"review":existing,"revision":state["revision"],
+                    "advisory_only":True,"reused_existing_review":True}
         current=utc(time.time())
         evidence=service.evidence(state,plan,tasks,current)
         report=verify_plan(plan,evidence,at=current)
@@ -157,7 +182,9 @@ async def review_plan(engine,service,chat_id,expected_revision):
         provider_review = await provider.review(provider_context)
         result = provider_review.draft.model_dump(mode="json")
         latest,_,_,latest_digest=basis(service,chat_id)
-        if not current_review_context(provider_context, latest_digest) or not latest.get("enabled") or latest.get("pending_feedback"):
+        if (not current_review_context(provider_context, latest_digest)
+                or local_review_token(latest,latest_digest)!=admission
+                or not latest.get("enabled") or latest.get("pending_feedback")):
             raise Conflict("Evidence or execution boundary changed while reviewing; stale result discarded")
         ready={s["id"] for s in context.get("ready_steps",[])}
         known={a["id"] for a in context.get("recent_actions",[])}
