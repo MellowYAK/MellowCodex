@@ -1,6 +1,6 @@
 # MellowCodex — Supervisor V2: לוח עבודה מרכזי לכל הצ'אטים
 
-**גרסת לוח: 27 | תאריך פתיחה: 2026-12-06 | מטרה: השלמה בפועל של מפקח ChatGPT עצמאי.**
+**גרסת לוח: 28 | תאריך פתיחה: 2026-12-06 | מטרה: השלמה בפועל של מפקח ChatGPT עצמאי.**
 
 ## 1. נקודת האמת והיקף העבודה
 
@@ -262,3 +262,9 @@ S4 / אינטגרטור: hub/app.py, hub/mcp_gateway.py, גרסאות, README, C
 - New MCP interfaces project the persisted worker session and actual provider capabilities, reuse an unfinished objective without changing its plan, and route explicit review to existing local inference or user-initiated ChatGPT preview. No remote reviewer session is fabricated; no browser message, owner grant, task execution or automatic continuation.
 - Focused source test: 1/1 passed in 0.95s; syntax compilation passed. Source is published but NOT_DEPLOYED. Existing Stage 6 profiles deployment `a645e9334c224231a438e993de7f1e3b` remains active.
 - Stage 6 remains IN_PROGRESS. Independent remote review scheduling, identity-bound reviewer session, live feedback receipt, fuller repeat-operation classification and end-to-end acceptance are still open. Do not mark DEVELOPMENT_COMPLETE or CUSTOMER_ACCEPTED. Next: implement those parts through the existing provider/feedback lanes, then required Guard candidate test, deployment and one live acceptance.
+
+### Stage 6 - session interface deployment (2026-12-07)
+
+- Follow-up source commit `e3aecad` reuses a current local annotation rather than starting duplicate inference. Guard Candidate `cf566acca1574a9ba43c945e9f39a4a0` revision 30 passed the exact pinned test 1/1 in 1.34s; receipt SHA-256 `5cb617fc05c13b62d2f2dd6bab0320a18e7b322ecd2364720c687746ebc69014`.
+- Guard update `ab26106a5d5b4413bf84b4bce2b62b8f` prepared, approved and activated to `ACTIVE_VERIFIED`. Five installed file hashes matched the candidate; Hub `healthy=true`, `supervisor_healthy=true`, `observed_healthy=true`. No remote message, grant, independent reviewer session or task continuation occurred.
+- Stage 6 is still IN_PROGRESS. The current client tool catalog has not refreshed to show the three new MCP names; one live provision/review acceptance is outstanding. Autonomous external review while execution is active and ordinary ChatGPT chat creation remain unsupported by the existing authorized interfaces. Do not claim full product completion.
