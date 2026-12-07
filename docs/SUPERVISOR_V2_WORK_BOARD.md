@@ -1,6 +1,6 @@
 # MellowCodex — Supervisor V2: לוח עבודה מרכזי לכל הצ'אטים
 
-**גרסת לוח: 33 | תאריך פתיחה: 2026-12-06 | מטרה: השלמה בפועל של מפקח ChatGPT עצמאי.**
+**גרסת לוח: 34 | תאריך פתיחה: 2026-12-06 | מטרה: השלמה בפועל של מפקח ChatGPT עצמאי.**
 
 ## 1. נקודת האמת והיקף העבודה
 
@@ -297,3 +297,9 @@ S4 / אינטגרטור: hub/app.py, hub/mcp_gateway.py, גרסאות, README, C
 
 - Fresh supervisor 649c6fed8701512c47e8ebb8788ed82e, anchor a8e09f3b2a67435cab855d896665aa50. Step A action 4d52178b07d54ed1a33222091838db00; step B task 7a3d3faf0d2245ad8323a44c017db1a9/action 1230475be84d44b3a066bca513ed23c7. Live MCP provision applied loops+implementation profiles and exact action/command binding. Revision13 verified only step-1; while B running rev15/16 advisory 2d4bae537bc7660d5deac58a0606f9e56814edf2285af19d72d130cc974c3da2 showed working, two missing B criteria, goal_verified=false, remote_sent=false, continuation_authorized=false. Revision20 lifecycle done, both distinct reviewed actions correctly matched, no missing criteria. Live evidence repair acceptance PASSED.
 - Explicit review-now failed during active task; targeted service log confirmed LocalStateConflict: Supervisor changed or is paused; refresh status. Observed active revision changed from 15 to16. No live semantic annotation, no blind retry, no policy or model changes. Completed fixture not reopened. Current integration chat has no saved URL. Existing historical separate worker chat 5db94e8bc8d7471c8b7d970035f0c514 remains rev3, saved_url_not_open, no binding, no feedback authorization. Independent reviewer/delivery still requires fresh user-initiated worker objective, owner-approved preview and exact target confirmation. VALIDATION.md published 07c41501947bccb5cc10396116ae137307e0729a. Stage 6 IN_PROGRESS; no new runtime patch, Candidate, deployment or remote send.
+
+### Stage 6 - resumed linked worker and real local semantic review (2026-12-07)
+
+- Resumed existing task 300a07b9d5ec4c6da8c8450712ca6fca in linked worker 5db94e8bc8d7471c8b7d970035f0c514. Verified action f516b476cd5c4bb5942512f0f80b41f6, task done rev6; new supervisor 65e14127d4b7ceed4ac80812a5f018a4, loops+implementation, prior closed supervision archived via normal new-objective registration. Step1 verified; step2/final2 pending. No historical task or plan changes.
+- review-now tool returned INVALID_ARGUMENT but readback at rev7 showed actual current local qwen3.5:4b annotation, classification incomplete, correctly identifies missing second read, next_step_id empty, advisory_only=true. Pull advisory 40145fe54795839e2d69248037d25fe8e12197692b7e0117a33ba302407d7473, remote_sent=false, continuation_authorized=false. Local idle incomplete review PASSED; active-task semantic review and transport response anomaly unresolved. No retry.
+- Switched provider to chatgpt per acceptance request, preview rev9 f53a2ee9ddcd471da1b23b4202a64cbb / e8588abb4ee6b96bbfe8d3ba23da337bb55a6b7a3db94c83a293336a1dcec77c, manual_review_exchange, no remote send. Step2 remains pending for review. Actual owner-approved invitation/confirmation and exact target delivery required by supported path; no chat-only authorization route identified. No manual URL entry required for existing link; never-linked chat identity not proven. Stage6 IN_PROGRESS / blocked on supported independent review/delivery, active-task model proof. No new runtime code, candidate, deployment or protected policy changes.Validation commit: dbe4c2b8486651eae300921c5a7f0f21056a1d86
