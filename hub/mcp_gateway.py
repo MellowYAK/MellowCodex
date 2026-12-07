@@ -878,8 +878,24 @@ async def execution_supervisor_review(chat_id:str,expected_revision:int)->dict:
 
 @mcp.tool(annotations=WRITE)
 async def execution_supervisor_review_now(chat_id:str,expected_revision:int)->dict:
-    """On an explicit human request, review the selected active supervisor at its current revision. Local provider performs the existing tool-free review, subject to its inference and execution-boundary checks. ChatGPT provider returns the existing bounded preview for a separately user-initiated review exchange; it does not create a remote chat or send data. Present that preview before any sharing. No review text grants execution, approval or automatic continuation. First read session_status and current supervision status; do not retry a stale or uncertain review blindly."""
-    return await local('/api/chats/'+ident(chat_id)+'/supervision/review-now',dict(expected_revision=expected_revision))
+    """On an explicit human request, review the selected active supervisor at its current revision. Local provider performs the existing tool-free review, subject to its inference and execution-boundary checks. ChatGPT provider returns the existing bounded preview for a separately user-initiated review exchange; it does not create a remote chat or send data. Present that preview before any sharing. No review text grants execution, approval or automatic continuation. First read session_status and current supervision status; revision_conflict or review_outcome_unknown includes read-only reconciliation when available, never a retry. A returned existing annotation is readback, not proof that this invocation produced it."""
+    path='/api/chats/'+ident(chat_id)+'/supervision'
+    try:
+        return await local(path+'/review-now',dict(expected_revision=expected_revision),timeout=80)
+    except (httpx.TimeoutException,LocalStateConflict) as exc:
+        # The Hub may already have stored a review. Never replay inference on
+        # a transport failure or silently substitute a different revision.
+        outcome={"state":"review_outcome_unknown" if isinstance(exc,httpx.TimeoutException)
+                 else "revision_conflict","requested_revision":expected_revision,
+                 "advisory_only":True,"retry_performed":False,
+                 "required_action":"inspect_current_supervision"}
+        try:
+            current=await local(path)
+        except (httpx.HTTPError,LocalStateConflict,ValueError,OSError):
+            return outcome
+        outcome["current_revision"]=current.get("state",{}).get("revision")
+        outcome["semantic_review"]=current.get("semantic_review")
+        return outcome
 
 @mcp.tool(annotations=WRITE)
 async def execution_supervisor_start(chat_id:str,request_message_id:str,plan:dict,idle_seconds:int=30,max_no_progress:int=3,max_feedback:int=20,automatic_feedback:bool=False,remind_index:bool=True,remind_checkpoint:bool=True,automatic_review:bool=False)->dict:
