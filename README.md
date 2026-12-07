@@ -940,3 +940,7 @@ Independent per-chat supervision, lifecycle controls and versioned step editing 
 ### 0.32.0rc6 source candidate
 
 Local supervision UI offers an explicit feedback-only browser connection without switching MCP to PLAY. See docs/EXECUTION_SUPERVISOR.md. Installation and live binding are separate from source acceptance.
+### Protected feedback delivery (development source)
+
+Stage 4.3 source now requires an independently recorded exact OwnerBroker consent and a separate one-use owner approval before an automatic status advisory enters the existing browser send path. The owner can review pending actions in the elevated Owner Permissions control. The approval is tied to the selected chat, task, reply, URL, connector and current revisions; revocation blocks delivery. These changes are not active until the compatible Hub and protected OwnerBroker are installed and verified. The connector identity and consent-status MCP tools remain diagnostic and do not themselves authorize sending.
+

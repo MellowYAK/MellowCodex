@@ -80,6 +80,27 @@ def authenticated_connector_fingerprint(access):
         ensure_ascii=True,separators=(',',':'))
     return digest(canonical)
 
+def active_connector_fingerprints():
+    """Candidate identities for a local delivery; owner approval is still required."""
+    now=time.time()
+    fingerprints=set()
+    with db() as c:
+        for (raw,) in c.execute("SELECT data FROM records WHERE kind='access' AND expires>?",(now,)):
+            try:
+                data=json.loads(raw)
+                subject,client=data['subject'],data['client_id']
+                grant=get(c,'grant',subject)
+                if (not isinstance(grant,dict) or grant.get('client_id')!=client
+                        or data.get('resource')!=PUBLIC+'/mcp' or data.get('scopes')!=[SCOPE]
+                        or type(data.get('expires_at')) is not int or data['expires_at']<=now):
+                    continue
+                canonical=json.dumps(['mellow-feedback-connector-v1',PUBLIC+'/mcp',SCOPE,client,subject],
+                                     ensure_ascii=True,separators=(',',':'))
+                fingerprints.add(digest(canonical))
+            except (KeyError,TypeError,ValueError):
+                continue
+    return sorted(fingerprints)
+
 
 
 class Provider:

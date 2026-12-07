@@ -1241,3 +1241,7 @@ Explicit local owner feedback-only browser binding for an existing MCP chat. No 
 - Persist exact outbound browser target and instance before composer input, reject changes before submission, and record send failure stage. Legacy uncertain bootstrap with missing target is not automatically reconciled against another tab.
 
 RC16 acceptance correction: restore original acceptance tests; verify current URL via existing observation before composer fill and submission.
+## Unreleased - protected Stage 4.3 advisory delivery
+
+- Require a live exact owner consent match and a separate one-use elevated OwnerBroker approval for each supervisor browser advisory. Bind the approval to chat, task, reply, URL, connector identity, supervisor revision, policy revision and consent revision. Recheck consent at send time. A full permission tier does not bypass this approval. Source and focused fixture validation only; protected deployment and two-session acceptance pending.
+

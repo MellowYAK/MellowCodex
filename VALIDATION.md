@@ -1489,3 +1489,9 @@ Source 0c32efd62f61b066c41a0b7999d3b5a32a45ff39; task 2525eadf26034dbf843d816690
 ## RC16 revision 3 acceptance correction
 
 - Candidate 5cc0081d5f74432aaaf051e8df55e091 revision 3: 75/75 tests passed in 17.05s, verified=true. Original acceptance test bytes restored, verified hashes unchanged; sender uses fresh observed URL plus same page/target/instance checks. No live message delivery yet established.
+## 2026-12-07 - Stage 4.3 owner-approved dispatch source
+
+- Native OwnerBroker source compiled to all three Windows executables; no protected installation or service restart was performed. The installed binaries remain unchanged.
+- Focused Python test `tests/test_supervisor_service.py::test_existing_browser_lane_dispatches_once`: 1 passed. Fixture proves denial before owner approval and one send after approval, including the existing send-time callback. This is not a live browser or two-session acceptance test.
+- Existing pairing diagnostic tests: 18 passed before this additional dispatch change. They do not prove protected authorization or delivery.
+

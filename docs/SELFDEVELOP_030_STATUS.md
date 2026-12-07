@@ -172,3 +172,23 @@ Next work: prepare and atomically adopt a separate dependency environment, inclu
 - פעולה הבאה: תיקון ממוקד, אימות, פריסה מורשית, שדרוג broker עם אישור בעלים אינטראקטיבי, ואז מבחן קבלה אמיתי בשני סשנים.
 - אימות ממוקד של מקור האבחון הקיים: 18/18 בדיקות `test_stage4_connector_pairing.py` ו־`test_stage4_consent_match.py` עברו. הן אינן בודקות dispatch חי ולכן אינן ראיית קבלה לשלב 4.3.
 - חסם תכנוני מאומת: `owner_broker/OwnerBroker.cs` מחזיר `dispatch_authorized=false` גם כאשר `consent_matches=true`; `hub/bridge_controller.py` שולח משוב דרך מסלול הדפדפן המקומי ללא שיוך מהימן לסשן OAuth הנבדק. חיבור בדיקת התאמה המבוססת על fingerprint שה־Hub יכול לספק בעצמו כהרשאת שליחה יעקוף את גבול האמון המוגן, ולכן אינו פתרון תקין. יש להשלים מסלול הרשאה מוגן המקשר את הסשן המאומת למשלוח בפועל לפני שדרוג והכרזה על קבלה.
+
+## CONTINUE checkpoint — revision 21
+
+- עדכון אחרון: 2026-12-07 (Asia/Jerusalem). Stage 4.3 IN_PROGRESS. בעל המערכת אישר להשלים פריסה ושדרוג דרך מסלול הבעלים, אך אישור שיחה אינו מחליף UAC או אישור פעולה מדויק של השירות המוגן.
+- החלטת מימוש: להשתמש במסלול `authorize` ו־`approve` המוגן הקיים לאישור חד־פעמי של שליחת status advisory מדויקת. התאמת fingerprint לבדה תישאר אבחונית; רק אישור בעלים עצמאי לפעולה הקשורה ל־chat, URL, תשובה ו־revision יוכל לאפשר שליחה. לפני המשלוח יש לבדוק מחדש ביטול הסכמה וגבולות המשימה.
+- פעולה נוכחית: שינוי ממוקד ב־OwnerBroker וב־Hub הקיימים, ולאחריו בדיקה ממוקדת של מסלול האישור והשליחה. אין לשדרג את השירות המוגן עד שיש חבילת מקור מאומתת ו־Hub תואם.
+
+## CONTINUE checkpoint — revision 22
+
+- עדכון אחרון: 2026-12-07 (Asia/Jerusalem). שלב 4.3 IN_PROGRESS. קוד מקור שונה ב־`owner_broker/OwnerBroker.cs`, `hub/bridge_controller.py`, `hub/mcp_auth.py`, `hub/owner_broker.py`, ובדיקת `tests/test_supervisor_service.py`. שינוי השליחה דורש הסכמה מוגנת + אישור בעלים חד־פעמי קשור למשימה/תשובה/URL/גרסאות; ביטול הסכמה נבדק שוב רגע לפני השליחה.
+- אימות: קומפילציית שלושת קובצי Broker עברה; בדיקת שליחה ממוקדת אחת עברה עם דחייה לפני אישור ומשלוח אחד אחריו. חבילת השדרוג החדשה `E:\AI\artifacts\SupervisorV2-Stage43-Approval-20261207\MellowOwnerBroker-unsigned-native-source.zip`, SHA256 `B57C8B204F502C4CCC7CC348C4BBC29078D83CB10A6A31EA6DB3B2E22E496711`; DryRun של המתקין המוגן עבר מול baseline קיים. אין עדיין התקנה מוגנת או קבלת שני סשנים.
+- Guard candidate `290a7e170ef540caa06aaf855b5bf18e` revision 23 הוכן דרך `stage_exact_patch` עבור ארבעת קובצי Hub בלבד; source הפעיל לא שונה. גרסת Guard הפעילה עדיין משתמשת ב־unittest ואינה יכולה לתת receipt תקין לבדיקות pytest. הוכנה גרסת Guard `0.1.1-ca6bd0a3b6874b27` עם התיקון הקיים ל־pytest ויעד הבדיקה הממוקד; DryRun והכנת release הצליחו, ללא handover.
+- פעולה נוכחית: handover מורשה של Guard לגרסה המוכנה, ואז בדיקה ופריסה של Candidate 23. לאחר אימות Hub תואם יש לשדרג OwnerBroker עם אישור בעלים אינטראקטיבי ולבצע קבלת שני סשנים.
+
+## CONTINUE checkpoint — revision 23
+
+- עדכון אחרון: 2026-12-07 (Asia/Jerusalem). המשתמש שינה את גבול הביצוע: מעתה כתיבת קוד ומסירה לבדיקה שלו בתוכנה בלבד; אין להריץ בדיקות או DryRun נוספים ואין לבצע פריסה נוספת בשלב זה.
+- המצב הפעיל: Guard נשאר `0.1.1-b22cd18e761ff06f`; ה־DryRun של handover הסתיים ללא שינוי (`stale_receipts=0`). גרסת Guard `0.1.1-ca6bd0a3b6874b27` הוכנה בלבד. Hub Candidate `290a7e170ef540caa06aaf855b5bf18e` revision 23 נשאר STAGED ולא הופעל. OwnerBroker המוגן נשאר בגרסה הישנה; חבילת השדרוג החדשה לא הותקנה. לא בוצעה קבלת שני סשנים.
+- מצב שלב 4.3: IMPLEMENTED במקור לפעולת אישור מוגן חד־פעמי; PENDING לפריסה ולאימות משתמש. אין סימון DEPLOYED או DONE.
+- פעולות שנותרו לבדיקה של המשתמש: handover בעלים לגרסת Guard המוכנה; בדיקת Candidate 23 דרך Guard והפעלת Hub; שדרוג חבילת OwnerBroker לאחר Hub תואם; אישור מדויק בממשק הבעלים; בדיקת שליחת advisory אמיתית בין שני סשנים, כולל ביטול הסכמה ומניעת שליחה חוזרת. לשמור rollback בכל שלב.
