@@ -40,7 +40,8 @@ def basis(service, chat_id):
               "observed_reply_signature":state.get("reply_signature"),
               "automatic_review":bool(state.get("automatic_review")),
               "review_provider":state.get("review_provider","local"),
-              "review_role_prompt":state.get("review_role_prompt","")}
+              "review_role_prompt":state.get("review_role_prompt",""),
+              "supervision_profile":state.get("supervision_profile")}
     digest=hashlib.sha256(json.dumps(identity,sort_keys=True,ensure_ascii=False).encode()).hexdigest()
     return state,plan,tasks,digest
 
@@ -183,6 +184,7 @@ def automatic_review_key(state):
     identity={
         "task_id":state.get("task_id"),"plan_version":state.get("plan_version"),
         "request_message_id":state.get("request_message_id"),
+        "supervision_profile":state.get("supervision_profile"),
         "progress":state.get("progress_signature"),
         "actions":context.get("recent_actions",[]),
         "evidence":context.get("verified_evidence",[]),

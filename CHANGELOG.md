@@ -1258,3 +1258,7 @@ RC16 acceptance correction: restore original acceptance tests; verify current UR
 ## Stage 5 source milestone - 2026-12-07
 
 - Run existing local evidence monitoring independently of the PLAY watcher and engine jobs. Prevent premature completion/advisory suppression while work or an unresolved effect remains. Preserve all Stage 4 authorization boundaries and existing version metadata.
+
+## Unreleased - Stage 6 advisory profiles
+
+- Reusable persisted advisory templates, per-supervisor snapshots, natural-language MCP registration and management, exact saved target resolution and repeated candidate-test evidence hints. No new delivery or execution authority.
