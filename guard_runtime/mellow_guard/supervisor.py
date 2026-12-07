@@ -301,7 +301,9 @@ class OwnedServices:
         if len(self.started) != 2:
             return False
         opener = build_opener(ProxyHandler({}))
-        deadline = time.monotonic() + 45
+        # Hub can answer slowly while its startup monitors settle. Keep the
+        # exact process/socket checks and require two stable HTTP receipts.
+        deadline = time.monotonic() + 90
         stable = None
         while time.monotonic() < deadline:
             try:
@@ -309,9 +311,9 @@ class OwnedServices:
                     stable = None
                     time.sleep(.4)
                     continue
-                with opener.open("http://127.0.0.1:" + str(self.config.hub_port) + "/", timeout=2) as one:
+                with opener.open("http://127.0.0.1:" + str(self.config.hub_port) + "/", timeout=8) as one:
                     first_status = one.status
-                with opener.open("http://127.0.0.1:" + str(self.config.gateway_port) + "/health", timeout=2) as two:
+                with opener.open("http://127.0.0.1:" + str(self.config.gateway_port) + "/health", timeout=8) as two:
                     second_status = two.status
                 if first_status == 200 and second_status == 200:
                     if stable is None:

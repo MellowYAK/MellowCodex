@@ -692,8 +692,14 @@ class Supervisor:
         blocked=recent.get("state") in ("paused","waiting_user","waiting_desktop","waiting_review","failed","cancelled")
         working=any(t["state"] in ("queued","running","verifying") for t in tasks)
         if blocked:
-            advisory={"classification":"blocked","message":"Inspect the recorded blocker. No new action is authorized.",
-                      "source_task_id":recent.get("id")}
+            recent_actions=[self.action_summary(a) for a in actions[-12:]]
+            advisory={"classification":"blocked",
+                      "message":"Inspect the latest recorded action and its result, then resolve the recorded blocker on the same task. Do not infer that a queued revision executed a new action. No new action is authorized by this advisory.",
+                      "source_task_id":recent.get("id"),"recent_actions":recent_actions,
+                      "remaining_acceptance":remaining[:8]}
+            if loop:
+                advisory["message"] += " Repeated reads were recorded without new evidence; use their existing results before another read."
+                advisory["repeated_read_evidence"]={k:loop[k] for k in ("reason","consecutive_redundant_reads")}
             exact=self.store.latest_event(recent["id"],"director_exact_command") if recent.get("id") else None
             if exact and exact["data"].get("route")=="mcp_direct" and recent.get("state") in ("waiting_review","waiting_user"):
                 advisory["message"]=("Inspect the exact command action and its output. If the command needs correction, "
