@@ -165,7 +165,7 @@ class Browser:
         pages=[p for context in self.connection.contexts for p in context.pages if not p.is_closed() and not p.url.startswith(UI_ORIGINS)]
         if not pages:
             if self.target_id:
-                await self.recover_target(self.target_id,'No live renderer');return await self.connect()
+                raise ObservationError('Selected browser renderer is unavailable; no automatic reload was performed')
             raise RuntimeError('No browser tab is open')
         if not self.page or self.page.is_closed():
             self.page=pages[0]
@@ -177,8 +177,7 @@ class Browser:
                     target=await self.target_for(candidate)
                     if target==active:self.page=candidate;self.target_id=target;found=True;break
                 if not found and any(t['id']==active for t in await self.targets()):
-                    await self.recover_target(active,'Native tab exists but its renderer is unavailable to automation')
-                    return await self.connect()
+                    raise ObservationError('Selected browser renderer is unavailable; no automatic reload was performed')
                 if not found and self.target_id:raise ObservationError('Selected tab was closed; choose another tab explicitly')
             except (OSError,json.JSONDecodeError,KeyError,StopIteration):pass
         self.page.set_default_timeout(8000)
@@ -186,7 +185,7 @@ class Browser:
         try:size=await asyncio.wait_for(self.page.evaluate('({width:innerWidth,height:innerHeight})'),6)
         except Exception as exc:
             if ('crash' in str(exc).lower() or isinstance(exc,TimeoutError)) and self.target_id:
-                await self.recover_target(self.target_id,type(exc).__name__+': '+str(exc));return await self.connect()
+                raise ObservationError('Selected browser renderer did not respond; no automatic reload was performed') from exc
             raise
         if not size['width'] or not size['height']:
             prepared=await self.prepare_hidden_target(self.target_id)
@@ -219,7 +218,7 @@ class Browser:
     async def select_tab(self,tab_id):
         inventory=await self.tabs()
         if tab_id not in self.tab_refs and any(t['id']==tab_id for t in inventory['tabs']):
-            await self.recover_target(tab_id,'Selected tab renderer unavailable');await self.tabs()
+            raise ObservationError('Selected tab renderer is unavailable; no automatic reload was performed')
         if tab_id not in self.tab_refs:raise ObservationError('Tab was closed or does not belong to this browser')
         self.page=self.tab_refs[tab_id];self.target_id=tab_id;self.observation=None
         # A hidden Qt tab can have a zero-sized viewport; validate the selected
