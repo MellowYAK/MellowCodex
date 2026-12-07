@@ -204,3 +204,8 @@ Next work: prepare and atomically adopt a separate dependency environment, inclu
 - המשתמש בחר במפורש **לא** להריץ את בדיקת ה־pytest היחידה ש־Guard מחייב כדי להפיק receipt למועמד המדויק. לכן אין להפעיל את Candidate 23 דרך `prepare/approve/activate_prepared`, ואין לעקוף את שער Guard. חבילת OwnerBroker נשארת לא מותקנת משום שה־Hub הפעיל עדיין אינו מכיר את hash הלקוח החדש.
 - מסירה: מקור שלב 4.3 פורסם ב־`feature/supervisor-v2` בקומיט `20dafca`; Candidate `290a7e170ef540caa06aaf855b5bf18e` revision 23 וחבילת Broker ב־`E:\AI\artifacts\SupervisorV2-Stage43-Approval-20261207` נשמרו. המשתמש יבדוק את הקוד; אין טענה לבדיקה של הפיצ'ר בתוכנה הפעילה.
 - פעולה נדרשת להפעלה עתידית: אישור בדיקת השער המחייבת של Guard על Candidate 23; לאחר receipt תקין `prepare`, אישור והפעלת Hub, ואז שדרוג OwnerBroker עם אישור Windows ובדיקת המשתמש בשני סשנים. כל עוד הבדיקה אסורה, שלב 4.3 נשאר IMPLEMENTED במקור ו־BLOCKED לפריסה.
+
+## CONTINUE checkpoint — revision 26
+
+- עדכון אחרון: 2026-12-07 (Asia/Jerusalem). המשתמש ביקש בסיום להפעיל את התוכנה ולראות שהיא נפתחת ללא שגיאה כבדיקה היחידה. זה אינו מחליף את ראיית המועמד ש־Guard דורש **לפני** פריסה. גם מסלול `hub/guardian/control_plane.py` דורש `evidence.verified` בשלב ההכנה. לא נמצא מסלול פריסה רשמי בלי ראיית בדיקה, ולא בוצע ניסיון לעקוף את השער.
+- אין לפתוח את התוכנה הישנה ולהציג זאת כבדיקת 4.3: Hub Candidate 23 ו־OwnerBroker החדשים עדיין אינם פעילים. אם המשתמש ישנה את ההנחיה ויאפשר בדיקת שער אחת, ניתן להמשיך מיד מן המועמד והחבילות הקיימים, לפרוס במסלול המורשה, ואז לבצע רק פתיחת תוכנה כבדיקת הקבלה שביקש.
