@@ -1,6 +1,6 @@
 # MellowCodex — Supervisor V2: לוח עבודה מרכזי לכל הצ'אטים
 
-**גרסת לוח: 26 | תאריך פתיחה: 2026-12-06 | מטרה: השלמה בפועל של מפקח ChatGPT עצמאי.**
+**גרסת לוח: 27 | תאריך פתיחה: 2026-12-06 | מטרה: השלמה בפועל של מפקח ChatGPT עצמאי.**
 
 ## 1. נקודת האמת והיקף העבודה
 
@@ -255,3 +255,10 @@ S4 / אינטגרטור: hub/app.py, hub/mcp_gateway.py, גרסאות, README, C
 - Owner b543003a89ea4848bc5057135a3e29ca. Published source 3cdb34b5d3ffcf4e58be2ef568090e65d30f14de (feature/supervisor-v2), 11 changed files, clean worktree. Five built-in advisory templates, revisioned custom templates, ordered composition, applied snapshots, optional focus and free-text guidance, exact linked conversation resolution, extended proposal registration and five MCP tools. No dependencies, protected policy, Qt or Yak changes.
 - Development tests 2/2 in 1.52s, task 6d37d008bda3492ca23872383f16edd8; Guard candidate bcd3debf353d49a6b9c459cd0d95c260 rev29, test receipt 088d566a3df36ad63da95395e45965d1d55e1e259253337c94e1680511dd5ff7, 2/2 in 1.84s. Guard update a645e9334c224231a438e993de7f1e3b ACTIVE_VERIFIED; seven runtime/test paths installed; Hub/MCP operational on system_health_check. Final product version not bumped. Current external ChatGPT tool inventory still lacks five new MCP tools; normal connector refresh required to establish visibility.
 - Stage 6 remains IN_PROGRESS / partial deployment. Existing owner consent and human-controlled review exchange preserved; independent ChatGPT session creation and fully automatic cross-chat workflow are not implemented. No live remote delivery or external review verified. No historical fixture changes.
+
+### Stage 6 - session interface source milestone (2026-12-07)
+
+- User delegated continuation of Stage 6. Integration worktree `E:\AI\worktrees\execution-supervisor-030`, branch `feature/supervisor-v2`, source commit `b8d48db` published to origin. Added `hub/agent_runtime_v2/supervisor_sessions.py`, focused test, and extensions to `supervisor_service.py`, `app.py`, `mcp_gateway.py`; README, CHANGELOG and VALIDATION updated. No Guard, OwnerBroker, Qt or Yak changes.
+- New MCP interfaces project the persisted worker session and actual provider capabilities, reuse an unfinished objective without changing its plan, and route explicit review to existing local inference or user-initiated ChatGPT preview. No remote reviewer session is fabricated; no browser message, owner grant, task execution or automatic continuation.
+- Focused source test: 1/1 passed in 0.95s; syntax compilation passed. Source is published but NOT_DEPLOYED. Existing Stage 6 profiles deployment `a645e9334c224231a438e993de7f1e3b` remains active.
+- Stage 6 remains IN_PROGRESS. Independent remote review scheduling, identity-bound reviewer session, live feedback receipt, fuller repeat-operation classification and end-to-end acceptance are still open. Do not mark DEVELOPMENT_COMPLETE or CUSTOMER_ACCEPTED. Next: implement those parts through the existing provider/feedback lanes, then required Guard candidate test, deployment and one live acceptance.
