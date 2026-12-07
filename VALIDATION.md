@@ -1527,4 +1527,11 @@ Source task 3d78f5bff0f64be6b961fc1d9b5e34d9: 9/9 focused pytest regressions pas
 - Focused scope/staging check: 10 passed in 0.27 seconds. It staged a previously unknown nested Hub module in an isolated candidate without writing live source; escape paths, protected directories, unapproved extensions and arbitrary test targets were rejected.
 - Existing pinned-test runner check after the policy change: 5 passed in 2.63 seconds. These are isolated source tests, not an installed Guard release or Stage 5 deployment receipt.
 - The existing PowerShell installer policy accepted the fixed `hub/**`, `tests/**`, `test_*.py` product scope with the current independent test interpreter. No protected installation was changed by this check.
-- Owner installation and Guard handover remain required before the new `hub/**`, `tests/**`, `test_*.py` policy is active. The installed release still has exact entries until that handover.
+- Owner installation and Guard handover were completed below.
+
+## 2026-12-07 - Guard scope activation and Stage 5 deployment
+
+- Owner-installed Guard release `0.1.1-31fb6310bd9c7b92` completed the official handover with `ACTIVE_VERIFIED`. Its installed policy permits ordinary `hub/**` and `tests/**` product files and `test_*.py` targets, while retaining protected-directory and path checks. The prior release remains available for rollback.
+- Guard staged exact Candidate `45c98f04b60340108f68c2b47deffe79` revision 28 for the two Stage 5 Hub files and new monitoring test. Mandatory pinned test passed 3/3 in 13.41 seconds; verified receipt SHA-256 `96ddd0cd89d5178d71d69e3bfe579df87fc08b40264552ea3395ba5aeb4b2286`.
+- Guard update `88d4f265c8a943db9c744b94c706887c` was prepared, approved and activated; status `ACTIVE_VERIFIED`. Installed hashes of `supervisor_service.py`, `bridge_controller.py`, and `test_supervisor_stage5_monitoring.py` matched the staged candidate. Hub status: `healthy=true`, `supervisor_healthy=true`, `observed_healthy=true` with owned PIDs 18204 and 22224.
+- This verifies installed code and service health. The Stage 5 watcher behavior was verified by the focused source tests above; no new remote browser delivery or automatic continuation was claimed.
