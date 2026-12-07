@@ -1,6 +1,6 @@
 # MellowCodex — Supervisor V2: לוח עבודה מרכזי לכל הצ'אטים
 
-**גרסת לוח: 36 | תאריך פתיחה: 2026-12-06 | מטרה: השלמה בפועל של מפקח ChatGPT עצמאי.**
+**גרסת לוח: 37 | תאריך פתיחה: 2026-12-06 | מטרה: השלמה בפועל של מפקח ChatGPT עצמאי.**
 
 ## 1. נקודת האמת והיקף העבודה
 
@@ -315,3 +315,7 @@ S4 / אינטגרטור: hub/app.py, hub/mcp_gateway.py, גרסאות, README, C
 
 - Published c7091508e4e9e75d269f3d0451740375a7771c24. Local review-now supports exact local_review_basis from status, reconciles presentation-only revision drift and deduplicates existing matching annotation under review lock. Material evidence/configuration changes, pending effects, pause and uncertain feedback remain fenced; strict external CAS unchanged. New focused Guard gate 7/7 passed 14.79s, candidate e0c8f40ffb814b70b8cea82664214a32 rev35, receipt e1c5046ea325f08e2fb3914d456b177958c68a3372f036d7fdcb10e2c3d3f302, update 11c59f5653204fe8a833d4dd19f1afd8 ACTIVE_VERIFIED. Hub health all true. Actual post-activation status preserved existing external worker rev9 and review f53a2ee9ddcd471da1b23b4202a64cbb; local_review_basis=null as expected for external provider. Synthetic-model gate is not live inference acceptance. No repeat of earlier tests, no remote sends or permission changes.
 - Browser connector reports originating browser context required; no verified current client URL metadata. Existing worker linked, pending owner approval preserved. No supported independent remote owner confirmation or ChatGPT session creation capability under current permission constraints (owner_write_via_mcp=false). Stage6 IN_PROGRESS/BLOCKED: independent authenticated owner path and actual conversation identity/session capability required; live active-work model and authorized independent review/delivery still unverified. Do not bypass approvals or restart prior fixtures. Protected components unchanged.Validation commit: 55f1678d9a07518a6f2b85373f73b0432a8a43f3
+
+### Stage 6 - remote owner and independent reviewer implementation claim (2026-12-07)
+
+- User explicitly requested implementation of independently verified remote owner, exact scoped approval and independent reviewer sessions. Integration owner b543003a89ea4848bc5057135a3e29ca; code baseline 55f1678d9a07518a6f2b85373f73b0432a8a43f3. Scope: existing supervisor sessions/chatgpt adapter, Hub/MCP routes, narrowly scoped remote owner verification source in the protected OwnerBroker with separate owner-controlled installation/enrollment, existing browser bridge, new focused tests and documentation. No Guard policy or MellowYak/Qt changes, no self-approval, no grant from OAuth token alone, no real evidence disclosure or remote send without separately verified owner authorization. Existing pending review and closed evidence preserved. Any native broker upgrade requires its existing independent owner installation gate; unsigned source build is not installed or authority.
