@@ -927,6 +927,12 @@ class BridgeController:
             return
         for chat_id in monitored:
             state=self.supervisor.read(chat_id)
+            # A saved URL and automatic_feedback are not enough to turn
+            # periodic observation into autonomous delivery.  The one-command
+            # handoff route explicitly switches this lane to autonomous mode;
+            # manual/legacy supervision remains advisory-only and never sends.
+            if state.get('handoff_mode')!='autonomous':
+                continue
             url=self.transcript.remote(chat_id)
             if (not state.get('automatic_feedback') or not url or state.get('feedback_url')!=url
                     or self.transcript.local(url)!=chat_id):

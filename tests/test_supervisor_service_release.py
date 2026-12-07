@@ -157,6 +157,8 @@ def test_busy_boundary_clears_after_actual_review(tmp_path):
 def test_existing_browser_lane_dispatches_once(tmp_path):
     from hub.bridge_controller import BridgeController
     store,chats,chat,log,svc,anchor,plan,s,request=setup(tmp_path,True)
+    state=svc.enable_autonomous_handoff(chat,s["revision"])
+    assert state["handoff_mode"]=="autonomous"
     reviewed(store,anchor,"A")
     page=remote(plan)
     svc.evaluate(chat,page,now=time.time()-40)
