@@ -2,7 +2,7 @@ import asyncio
 import pytest
 from hub.store import Store, Conflict
 from hub.conversations import Conversations
-from hub.development.commands import dispatch, next_command, command_receipt
+from hub.development.commands import dispatch, next_command, command_receipt, correct
 from hub import mcp_gateway
 
 def normal_chat(tmp_path):
@@ -28,6 +28,24 @@ def test_atomic_normal_direct_command(tmp_path):
     assert not command_receipt(store,task['id'])['execution_succeeded']
     store.end_action(aid,{'exit_code':0})
     assert command_receipt(store,task['id'])['execution_succeeded']
+
+def test_exact_normal_correction_uses_same_task_and_new_action(tmp_path):
+    store,chat=normal_chat(tmp_path)
+    task=dispatch(store,chat,'direct-correct-001','Inspect','py -3 index.py',normal_direct=True)
+    old_call,_=next_command(store,task['id'])
+    aid=store.begin_action(task['id'],'run_shell',old_call['tool_calls'][0]['function']['arguments'])
+    store.end_action(aid,{'exit_code':0,'output':'No suitable Python runtime found'})
+    task=store.update(task['id'],state='waiting_review')
+    with pytest.raises(Conflict):
+        correct(store,normal_chat(tmp_path)[1],task['id'],task['revision'],
+                'correct-002','Use installed Python','python index.py',normal_direct=True)
+    fixed=correct(store,chat,task['id'],task['revision'],'correct-002',
+                  'Use installed Python','python index.py',normal_direct=True)
+    assert fixed['id']==task['id'] and fixed['state']=='queued'
+    call,done=next_command(store,task['id'])
+    assert done is False and call['tool_calls'][0]['function']['arguments']['command']=='python index.py'
+    assert correct(store,chat,task['id'],task['revision'],'correct-002',
+                   'Use installed Python','python index.py',normal_direct=True)['id']==task['id']
 
 def test_gateway_no_implicit_model(monkeypatch):
     async def audit_only(path,data=None,**kwargs):

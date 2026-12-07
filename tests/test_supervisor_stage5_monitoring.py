@@ -7,6 +7,15 @@ import pytest
 from hub.bridge_controller import BridgeController
 from test_supervisor_service import setup, reviewed
 
+def test_exact_command_blocker_names_authorized_correction(tmp_path):
+    store,chats,chat,log,svc,anchor,plan,_,_=setup(tmp_path)
+    store.event(anchor['id'],'director_exact_command',{'route':'mcp_direct','arguments':{'command':'py -3 index.py'}})
+    store.update(anchor['id'],state='waiting_review')
+    state=svc.evaluate(chat)
+    assert state['state']=='waiting_user'
+    assert 'direct_command_correct' in state['review_context']['advisory']['message']
+    assert 'direct_command_correct' in state['guidance'] or not state['guidance']
+
 
 @pytest.mark.parametrize("busy_kind", ["active_job", "stalled_play"])
 def test_local_supervision_is_independent_of_play_and_jobs(tmp_path, busy_kind):
