@@ -122,6 +122,14 @@ async def execution_supervision_connections(include_deleted:bool=False):
     return await app.state.bridge.supervisor_connections(include_deleted)
 
 
+@app.get('/api/chats/{chat_id}/supervision/session')
+async def execution_supervision_session(chat_id:str):
+    from .conversations import Conversations
+    from .agent_runtime_v2.supervisor_sessions import session_status
+    Conversations(store).get(chat_id)
+    return session_status(app.state.bridge.supervisor,chat_id)
+
+
 class ExecutionSupervisionProposal(BaseModel):
     request_message_id:str
     anchor_task_id:str
@@ -135,6 +143,21 @@ class ExecutionSupervisionProposal(BaseModel):
     verification_emphasis:Literal["minimal","standard","quality"]|None=None
     review_provider:Literal["local","chatgpt"]="local"
     expected_url:str|None=None
+
+
+class ExecutionSupervisionProvision(BaseModel):
+    request_message_id:str|None=None
+    anchor_task_id:str|None=None
+    steps:list[dict]|None=None
+    completion:list[dict]|None=None
+    constraints:list[str]|None=None
+    template_ids:list[str]|None=None
+    guidance:str=""
+    focus:dict[str,bool]|None=None
+    verification_emphasis:Literal["minimal","standard","quality"]|None=None
+    review_provider:Literal["local","chatgpt"]="local"
+    expected_url:str|None=None
+    user_confirmed:bool=False
 
 class ExecutionSupervisionDraft(BaseModel):
     request_message_id:str
@@ -190,6 +213,26 @@ async def execution_supervision_review(chat_id:str,body:ExecutionSupervisionRevi
     result=await review_plan(engine,app.state.bridge.supervisor,chat_id,body.expected_revision)
     return result
 
+
+@app.post('/api/chats/{chat_id}/supervision/review-now')
+async def execution_supervision_review_now(chat_id:str,body:ExecutionSupervisionReview):
+    from .conversations import Conversations
+    from .agent_runtime_v2.supervisor_advisor import review_plan
+    from .agent_runtime_v2.supervisor_chatgpt import prepare_exchange
+    from .store import Conflict
+    Conversations(store).get(chat_id)
+    service=app.state.bridge.supervisor
+    state=service.read(chat_id)
+    if state.get('revision')!=body.expected_revision or not state.get('enabled'):
+        raise Conflict('Supervisor changed or is paused; refresh status')
+    if state.get('pending_feedback'):
+        raise Conflict('Reconcile uncertain feedback before review')
+    if state.get('review_provider','local')=='local':
+        return await review_plan(engine,service,chat_id,body.expected_revision)
+    if state.get('review_provider')=='chatgpt':
+        return prepare_exchange(service,chat_id,body.expected_revision)
+    raise Conflict('Unsupported review provider')
+
 @app.post('/api/chats/{chat_id}/supervision/start')
 async def execution_supervision_start(chat_id:str,body:ExecutionSupervisionStart):
     # Start registers acceptance criteria; it does not dispatch a task.
@@ -203,6 +246,15 @@ async def execution_supervision_register_proposal(chat_id:str,body:ExecutionSupe
     Conversations(store).get(chat_id)
     app.state.bridge.supervisor.register_proposal(chat_id,**body.model_dump())
     return supervision_view(chat_id)
+
+
+@app.post('/api/chats/{chat_id}/supervision/provision')
+async def execution_supervision_provision(chat_id:str,body:ExecutionSupervisionProvision):
+    from .conversations import Conversations
+    from .agent_runtime_v2.supervisor_sessions import session_status
+    Conversations(store).get(chat_id)
+    app.state.bridge.supervisor.provision(chat_id,**body.model_dump())
+    return session_status(app.state.bridge.supervisor,chat_id)
 
 @app.post('/api/chats/{chat_id}/supervision/settings')
 async def execution_supervision_settings(chat_id:str,body:ExecutionSupervisionSettings):

@@ -875,6 +875,12 @@ async def execution_supervisor_review(chat_id:str,expected_revision:int)->dict:
     """On explicit human request only, use the configured local model to annotate recorded supervision evidence. First read execution_supervisor_status for the revision. No tool execution, remote messages, continuation dispatch, completion decision, or permission change. The annotation is saved only if its evidence is still current. The existing deterministic status remains available when inference is disabled."""
     return await local('/api/chats/'+ident(chat_id)+'/supervision/review',dict(expected_revision=expected_revision))
 
+
+@mcp.tool(annotations=WRITE)
+async def execution_supervisor_review_now(chat_id:str,expected_revision:int)->dict:
+    """On an explicit human request, review the selected active supervisor at its current revision. Local provider performs the existing tool-free review, subject to its inference and execution-boundary checks. ChatGPT provider returns the existing bounded preview for a separately user-initiated review exchange; it does not create a remote chat or send data. Present that preview before any sharing. No review text grants execution, approval or automatic continuation. First read session_status and current supervision status; do not retry a stale or uncertain review blindly."""
+    return await local('/api/chats/'+ident(chat_id)+'/supervision/review-now',dict(expected_revision=expected_revision))
+
 @mcp.tool(annotations=WRITE)
 async def execution_supervisor_start(chat_id:str,request_message_id:str,plan:dict,idle_seconds:int=30,max_no_progress:int=3,max_feedback:int=20,automatic_feedback:bool=False,remind_index:bool=True,remind_checkpoint:bool=True,automatic_review:bool=False)->dict:
     """Register a bounded, evidence-based objective on explicit human request. Read execution_supervisor_status first. Use the exact mirrored request text as plan.goal, an existing task ID in this chat as plan.task_id, version=1, ordered steps (id, plan_version=1, objective, dependencies, acceptance) and final completion_criteria. Each criterion: id, description, verifier_type='custom', expected={'tool': actual tool name, 'result_equals': concrete exact recorded result fields, optional 'source_task_id': existing task ID}. A generic success/exit code is insufficient. No tool execution or automatic permission grant. automatic_review is a separate opt-in for tool-free local annotations of newly recorded local work; it does not send remote messages. automatic_feedback is false by default; enable only on explicit user request with actual saved conversation URL. For an ordinary unfinished authorized goal where you voluntarily need another turn, the exact JSON reply {"supervisor_status":{"task_id": "<plan task ID>", "plan_version":1,"status":"ready_for_continuation"}} may request bounded continuation. Never use that packet for refusals, approval, policy restrictions, uncertainty or tool failures. A refusal or ordinary non-packet reply is never automatically retried. Do not claim success from an assistant declaration."""
@@ -890,6 +896,23 @@ async def execution_supervisor_connections(include_deleted:bool=False)->dict:
 async def execution_supervisor_connection_status(chat_id:str)->dict:
     """Inspect the exact saved conversation and existing browser target for this local supervisor. Read-only: never opens, selects, reloads or sends to a tab. A bound target observation does not establish authenticated turn readiness or permission to send. Use an existing authorized binding; if missing, the existing owner-controlled binding route is required."""
     return await local('/api/chats/'+ident(chat_id)+'/supervision/connection-status')
+
+
+@mcp.tool(annotations=READ)
+async def execution_supervisor_session_status(chat_id:str)->dict:
+    """Read the persisted worker supervision session, actual linked URL, provider capabilities, plan/profile revision and delivery receipt. Obtain chat_id through the normal authenticated conversation connection; never guess it from a URL. A linked URL is not a remote reviewer session, send permission or proof of identity. If connection_required, use the existing user-initiated MCP connection. This read does not create a chat, run a review, navigate or send."""
+    return await local('/api/chats/'+ident(chat_id)+'/supervision/session')
+
+
+@mcp.tool(annotations=WRITE)
+async def execution_supervisor_provision(chat_id:str,request_message_id:str|None=None,anchor_task_id:str|None=None,steps:list[dict]|None=None,completion:list[dict]|None=None,constraints:list[str]|None=None,template_ids:list[str]|None=None,guidance:str="",focus:dict[str,bool]|None=None,verification_emphasis:Literal["minimal","standard","quality"]|None=None,review_provider:Literal["local","chatgpt"]="local",expected_url:str|None=None,user_confirmed:bool=False)->dict:
+    """On an explicit user request, establish supervision for a saved local worker chat. Get chat_id from the authenticated conversation connection or resolve an exact already-linked URL; never ask the user for an internal ID or guess the current URL. Existing unfinished supervision is reused without changing its plan or settings. For a new objective, select its saved original request and task and supply concrete ordered steps/completion criteria through the existing proposal contract; do not invent evidence. Templates and guidance apply only on new registration; change an existing record with apply_profile. ChatGPT review requires a separate user-initiated exchange; this call does not create a ChatGPT conversation, grant owner consent, deliver feedback or run tasks. Read session_status for actual capabilities and connection state."""
+    return await local('/api/chats/'+ident(chat_id)+'/supervision/provision',dict(
+        request_message_id=request_message_id,anchor_task_id=anchor_task_id,
+        steps=steps,completion=completion,constraints=constraints,
+        template_ids=template_ids,guidance=guidance,focus=focus,
+        verification_emphasis=verification_emphasis,review_provider=review_provider,
+        expected_url=expected_url,user_confirmed=user_confirmed))
 
 
 @mcp.tool(annotations=WRITE)
