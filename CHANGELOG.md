@@ -1266,4 +1266,4 @@ RC16 acceptance correction: restore original acceptance tests; verify current UR
 
 - Added read-only MCP session status with the saved worker identity, objective, profile snapshot, lifecycle, connection and provider capabilities. No remote ChatGPT reviewer session is claimed.
 - Added an idempotent MCP provisioning adapter that reuses an unfinished supervisor and delegates new objectives to the existing concrete-plan admission gate. Added one MCP review entry point that reuses a current local annotation or uses the existing local review/user-initiated ChatGPT preview path.
-- Focused source check: one session/provision test passed; Python syntax check passed. This source is not yet installed. Independent remote session creation, unattended AI review, live feedback delivery and final Stage 6 acceptance remain open.
+- Focused source check: one session/provision test passed; Python syntax check passed. Guard Candidate 30 passed its exact 1/1 test and update `ab26106a5d5b4413bf84b4bce2b62b8f` reached `ACTIVE_VERIFIED`. Independent remote session creation, unattended AI review, live feedback delivery and final Stage 6 acceptance remain open.
