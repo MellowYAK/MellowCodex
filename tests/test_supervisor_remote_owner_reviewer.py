@@ -177,6 +177,40 @@ def test_empty_reviewer_reservation_recovers_without_duplicate_send(tmp_path):
     again=asyncio.run(observe_reviewer(ctrl,worker))
     assert again["reused"] and len(calls)==1
 
+def test_observed_bootstrap_after_url_transition_is_not_resent(tmp_path):
+    store,_,worker,log,svc,anchor,_,_,_=setup(tmp_path)
+    reviewed(store,anchor,"A")
+    state=svc.evaluate(worker)
+    state=configure_provider(svc,worker,state["revision"],"chatgpt")
+    ctrl,calls=fixture_controller(svc,log,worker)
+    # Reserve without sending, then model the observed prior submission whose
+    # receipt was lost before the final conversation URL was saved.
+    original_read=ctrl.bridge.read
+    async def not_ready():
+        return {**(await original_read()),"composer":False}
+    ctrl.bridge.read=not_ready
+    first=asyncio.run(create_reviewer(ctrl,worker,state["revision"],"url-transition",True))
+    reviewer=first["reviewer_session"]["reviewer_chat_id"]
+    assert not calls
+    ctrl.state.update(chat_id=reviewer,pending_outbound_text=BOOTSTRAP,
+                      outbound_stage="submission_started")
+    async def active():
+        return {"id":"existing-tab","url":REVIEWER_URL}
+    ctrl.bridge.browser=SimpleNamespace(native_active_tab=active)
+    ctrl.bridge.save_binding=lambda url:None
+    ctrl.bridge.read=lambda:asyncio.sleep(0,result={"url":REVIEWER_URL,
+        "user_messages":[{"id":"observed-user","text":BOOTSTRAP}],
+        "replies":[{"id":"observed-reply","user_id":"observed-user","text":"Ready"}],
+        "generating":False,"overlay":False,"login_required":False,"composer":True,"draft":""})
+    def delivery(result):
+        assert result["sent"] and result["pending"]["user_id"]=="observed-user"
+        ctrl.state["pending_outbound_text"]=None
+    ctrl.record_delivery=delivery
+    result=asyncio.run(observe_reviewer(ctrl,worker))
+    assert result["reviewer_session"]["phase"]=="ready"
+    assert result["reviewer_session"]["reviewer_url"]==REVIEWER_URL
+    assert not calls
+
 def test_stale_owner_request_not_consumed(tmp_path,monkeypatch):
     store,_,worker,log,svc,anchor,_,_,_=setup(tmp_path)
     reviewed(store,anchor,"A")
