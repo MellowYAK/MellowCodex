@@ -35,6 +35,34 @@ def session_status(service, chat_id: str) -> dict:
     external = state.get("semantic_review") or {}
     activity = (state.get("review_context") or {}).get("local_activity") or {}
     local_reviewer_id=("local-"+supervisor_id) if provider=="local" else None
+    # Expose the existing exchange checkpoint so another authorized MCP
+    # client can discover it without a human copying identifiers or packets.
+    # No prompt or review text is included here; fetch still requires the
+    # separately approved invitation and current evidence.
+    pending=state.get("external_review_pending") or {}
+    grant=pending.get("mcp_handoff") or {}
+    submission=pending.get("mcp_submission") or {}
+    exchange=None
+    if provider=="chatgpt" and pending:
+        from .supervisor_advisor import basis
+        from ..store import Conflict
+        import time
+        try:
+            _,_,_,digest=basis(service,chat_id)
+            current=bool(state.get("enabled") and not state.get("pending_feedback")
+                         and pending.get("basis")==digest)
+        except (Conflict,ValueError,KeyError):
+            current=False
+        approved=(current and grant.get("review_id")==pending.get("review_id")
+                  and grant.get("context_digest")==pending.get("context_digest")
+                  and grant.get("expires_at",0)>time.time())
+        phase=("stale" if not current else "awaiting_owner_confirmation" if submission
+               else "approved_for_fetch" if approved else "awaiting_owner_approval")
+        exchange=dict(review_id=pending.get("review_id"),context_digest=pending.get("context_digest"),
+                      state=phase,expires_at=grant.get("expires_at"),
+                      submission_id=submission.get("submission_id"),
+                      owner_confirmation_required=True,advisory_only=True,
+                      remote_sent=False,continuation_authorized=False)
     return dict(supervisor_id=supervisor_id, worker_chat_id=chat_id,
                 worker_chat_url=url, reviewer_session_id=local_reviewer_id,
                 reviewer_chat_url=None, provider=provider,
@@ -46,4 +74,10 @@ def session_status(service, chat_id: str) -> dict:
                 last_observation_at=activity.get("last_observed_at"),
                 last_review_at=external.get("recorded_at"),
                 last_delivery_receipt=state.get("last_feedback_receipt"),
+                review_exchange=exchange,
+                connection_requirements=dict(
+                    actual_client_url_required=not bool(url),
+                    independent_chat_creation_supported=False,
+                    owner_approval_via_mcp_supported=False,
+                    manual_url_required=False if url else None),
                 remote_session_created=False, remote_sent=False)
