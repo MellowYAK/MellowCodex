@@ -1539,3 +1539,7 @@ Source task 3d78f5bff0f64be6b961fc1d9b5e34d9: 9/9 focused pytest regressions pas
 ## 2026-12-07 - Stage 6 advisory profile extension
 
 Focused tests/test_supervisor_stage6_profiles.py: 2 passed in 1.52s, task 6d37d008bda3492ca23872383f16edd8, exit 0. Isolated real SQLite tests verify persistence, applied template revision snapshots, mandatory plan preservation, provider context, pause preservation, exact target resolution and candidate revision-bound duplicate test hints. No external review delivery, new remote chat creation or live product acceptance tested.
+## 2026-12-07 - Stage 6 session interface source check
+
+- `tests/test_supervisor_stage6_sessions.py`: 1 passed in 0.95 seconds after correcting the fixture assertion to use the anchor task ID. It checks existing-supervisor idempotency, exact linked worker URL, no invented reviewer session, provider capabilities and refusal to replace another objective.
+- Python syntax compilation succeeded for the four changed runtime modules. This is isolated source evidence; no Guard candidate, installed version, independent ChatGPT reviewer or live feedback delivery is claimed.

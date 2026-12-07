@@ -357,6 +357,34 @@ class Supervisor:
         return self.start(chat_id,plan,request_message_id,automatic_feedback=False,automatic_review=False,
                           supervision_profile=profile,review_provider=review_provider)
 
+    def provision(self,chat_id,*,request_message_id=None,anchor_task_id=None,
+                  steps=None,completion=None,constraints=None,template_ids=None,
+                  guidance="",focus=None,verification_emphasis=None,
+                  review_provider="local",expected_url=None,user_confirmed=False):
+        """Reuse an existing objective, or register one through the existing gate.
+
+        A caller may resolve the local chat using its authenticated connection;
+        this method never fabricates a remote reviewer or replaces active work.
+        """
+        if user_confirmed is not True:
+            raise ValueError("Explicit human supervision request required")
+        if expected_url is not None and resolve_target(self.store,expected_url)["chat_id"]!=chat_id:
+            raise Conflict("Selected worker conversation does not match")
+        current=self.read(chat_id)
+        if current.get("revision") and current.get("state") not in ("done","cancelled","deleted"):
+            if anchor_task_id and current["task_id"]!=anchor_task_id:
+                raise Conflict("Another objective already owns this supervisor")
+            if current.get("pending_feedback"):
+                raise Conflict("Reconcile uncertain feedback before provisioning")
+            return current
+        if not (request_message_id and anchor_task_id and steps and completion):
+            raise ValueError("A saved original request, task and concrete acceptance plan are required")
+        return self.register_proposal(chat_id,request_message_id,anchor_task_id,
+            steps,completion,constraints=constraints,user_confirmed=True,
+            template_ids=template_ids,guidance=guidance,focus=focus,
+            verification_emphasis=verification_emphasis,
+            review_provider=review_provider,expected_url=expected_url)
+
     def apply_profile(self,chat_id,revision,*,template_ids=None,guidance="",focus=None,
                       verification_emphasis=None,review_provider=None,user_confirmed=False):
         if user_confirmed is not True:

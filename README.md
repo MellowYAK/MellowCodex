@@ -1,5 +1,7 @@
 ## 0.32.0rc16 - Supervisor V2 development preview
 
+Stage 6 source now includes `execution_supervisor_session_status`, `execution_supervisor_provision` and `execution_supervisor_review_now` adapters. They report the actual saved worker connection and provider capabilities, reuse existing objectives, and select the existing bounded review path. This source has not yet been installed. ChatGPT reviewer session creation and automatic remote delivery are not available through these adapters.
+
 Guard's owner-installed product scope can authorize future ordinary source files under `hub/` and `tests/`, and future `test_*.py` targets, without adding each filename to its protected configuration. The scope is installed by the Guard owner route; MCP callers cannot widen it. Paths outside the product roots, protected Guard runtime paths, linked paths and unsafe names remain rejected. Candidate hashes, independent test execution, semantic approval, service handover and rollback remain required. An existing Guard release retains its exact-file policy until the owner activates a release with this scope.
 
 This feature-branch preview consolidates the tested local and ChatGPT advisory review changes without claiming the final 0.32.0 release. Manual separate-chat review and optional user-approved OpenAI API review are distinct from an automated connection to a second ChatGPT conversation. See docs/EXECUTION_SUPERVISOR.md for limitations. Preview source publication is not runtime activation.
