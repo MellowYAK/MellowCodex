@@ -694,13 +694,20 @@ async def owner_review_page(ticket:str):
     details=''.join('<dt>'+html.escape(k)+'</dt><dd>'+html.escape(str(b.get(k,'')))+'</dd>' for k in fields)
     return _owner_page('<h2>'+html.escape(labels.get(b['operation'],'Unknown operation'))+
         '</h2><p>Inspect the full corresponding preview in ChatGPT. This approval grants no execution, browser feedback to the worker, or continuation.</p><dl>'+details+
-        '</dl><form method="post"><label>Authenticator code <input name="code" type="password" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required></label><button type="submit">Verify and approve this exact operation</button></form>')
+        '</dl><form method="post"><input type="hidden" name="proof" value="'+sign('owner-review:'+ticket,0)+'"><label>Authenticator code <input name="code" type="password" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required></label><button type="submit">Verify and approve this exact operation</button></form>')
+
+def _owner_form_provenance(headers):
+    origin=headers.get('origin')
+    # The isolated in-app browser sends Origin: null, and public relays can
+    # remove Fetch Metadata. The signed, ticket-bound form proof below is the
+    # CSRF check; still reject any explicitly foreign browser provenance.
+    return origin in (None,'','null',PUBLIC) and headers.get('sec-fetch-site') in (None,'same-origin')
 
 @app.post('/owner-review/{ticket}')
 async def owner_review_submit(ticket:str,request:Request):
     from urllib.parse import parse_qs
     if (not re.fullmatch(r'[a-f0-9]{64}',ticket) or not PUBLIC.startswith('https://')
-            or request.headers.get('origin')!=PUBLIC
+            or not _owner_form_provenance(request.headers)
             or request.headers.get('content-type','').split(';')[0]!='application/x-www-form-urlencoded'):
         return _owner_page('<p>Invalid origin or request.</p>',403)
     body=b''
@@ -708,9 +715,13 @@ async def owner_review_submit(ticket:str,request:Request):
         body+=chunk
         if len(body)>256:return _owner_page('<p>Invalid request.</p>',400)
     try:
-        form=parse_qs(body.decode('ascii'),strict_parsing=True,max_num_fields=1)
+        form=parse_qs(body.decode('ascii'),strict_parsing=True,max_num_fields=2)
         code=form['code'][0]
-        if set(form)!={'code'} or len(form['code'])!=1 or not re.fullmatch(r'[0-9]{6}',code):
+        proof=form['proof'][0]
+        if (set(form)!={'code','proof'} or len(form['code'])!=1 or len(form['proof'])!=1
+                or not re.fullmatch(r'[0-9]{6}',code)
+                or not re.fullmatch(r'[a-f0-9]{64}',proof)
+                or not hmac.compare_digest(proof,sign('owner-review:'+ticket,0))):
             raise ValueError('Invalid code format')
     except (UnicodeError,KeyError,ValueError,IndexError):
         return _owner_page('<p>Invalid request.</p>',400)

@@ -1276,3 +1276,8 @@ RC16 acceptance correction: restore original acceptance tests; verify current UR
 ## Unreleased - Stage 6 evidence binding
 
 - Reject metadata-only criteria, match exact tool arguments and action IDs, prevent implicit cross-step action reuse, and evaluate dependent steps only after prerequisites pass. Historical records are unchanged.
+## Unreleased - local QR enrollment for remote owner review
+
+- Show a local-only QR code in the protected OwnerControl enrollment window so the owner can scan the authenticator entry. The one-time setup key is not displayed in chat or sent to a QR service. The existing owner upgrade path keeps protected configuration and rollback.
+- Accept the exact owner-upgraded client hash in Hub while retaining prior reviewed hashes for rollback. Bind the public owner approval form to a gateway-signed ticket proof because the public relay removes browser provenance headers; explicit foreign origins and cross-site Fetch Metadata remain rejected.
+
