@@ -1318,3 +1318,7 @@ Confirmed original failure: direct external public /health returned 14/14 HTTP20
 ## 2026-12-04 — 0.29.0 handoff verification
 
 Focused source tests: `tests/test_task_handoff.py`, `tests/test_yak_handoff_adapter.py`, `tests/test_api.py`, `tests/test_conversations.py`, `tests/test_selfdevelop_start_objective_type.py` and `tests/test_selfdevelop_mcp_blocker.py`, 37 passed. The adapter test copied the actual MellowYak project-index scripts to an isolated temporary source tree and checked claim, prepare, wrong-token rejection, accept, retry, old-owner update rejection, new-owner continuation and retained events. The Hub tests checked same-project scope, stale revision, active task, pending action and idempotent acceptance. These are fixture tests; live MCP and installed-service activation require separate evidence.
+## 2026-12-07 — MCP stop and Guard receipt handling
+
+`tests/test_stop_mcp_transport_ownership.py` and `tests/test_service_lifecycle_pair.py`: 15 passed. The live official `stop.ps1` returned success and ports 8876, 8897, 8898 and 8896 were free immediately afterward. The installed Guard `start.ps1` refused to start because the earlier MellowCodex stop path had left two process receipts. An elevated `handover.ps1 -DryRun` verified `stale_receipts=2`; the actual owner handover did not complete. Guard was not restarted in this validation.
+

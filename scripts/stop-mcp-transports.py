@@ -14,7 +14,7 @@ args=parser.parse_args()
 service=args.service
 import sys
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from hub.service_health import preflight,quiesce,active_tasks
+from hub.service_health import preflight,quiesce,active_tasks,hub_venv_interpreters,verified_venv_launcher
 if args.restart_pair and service!='mcp':raise ValueError('Restart-pair flag is only for MCP restart')
 pair=service in ('hub','gateway','all') or args.restart_pair
 preflight('Restart' if args.restart_pair else 'Stop',service,args.confirm_tasks)
@@ -47,35 +47,20 @@ if service in ('mcp','all','guard','guard_gateway','relay'):
     if state['state'] not in ('stopped', 'disabled'):
         raise RuntimeError('Relay ownership conflict; nothing else stopped')
 
-def stop_tree(root, argv):
+def stop_tree(root, argv, expected_source):
     children = [p for p in root.children(recursive=True) if p.name().lower() != 'conhost.exe']
-    # venv launchers have interpreter children; require identical invocation.
-    for child in children:
-        if child.cmdline()[1:] != argv[1:] or Path(child.exe()).resolve() not in (Path(cfg['trusted_base_python']).resolve(),Path(root.exe()).resolve()):
-            raise RuntimeError('Unexpected child; refusing stop')
+    # A venv launcher has one exact direct child from its own pyvenv.cfg.
+    # Refuse descendants belonging to another service or a different command.
+    if children and (len(children) != 1 or not verified_venv_launcher(
+        root, Path(expected_source).resolve(), {Path(root.exe()).resolve()},
+        hub_venv_interpreters(Path(root.exe()).resolve()), children[0].pid)):
+        raise RuntimeError('Unexpected child; refusing stop')
     for process in reversed(children):
         process.terminate()
     root.terminate()
     _, alive = psutil.wait_procs(children + [root], timeout=10)
     if alive:
         raise RuntimeError('Transport did not stop')
-
-for filename, module in [('gateway-process.json','mellow_guard.gateway'),('process.json','mellow_guard.mcp_server')]:
-    if service not in ('mcp','all','guard') and not (service=='guard_gateway' and filename=='gateway-process.json'):continue
-    path = home / 'state' / filename
-    if not path.exists():
-        continue
-    rec = json.loads(path.read_text(encoding='utf-8-sig'))
-    try:
-        proc = psutil.Process(rec['pid'])
-    except psutil.NoSuchProcess:
-        continue
-    expected_time = (int(rec['started_utc_ticks']) / 10000000) - 62135596800
-    if abs(proc.create_time() - expected_time) > .05:
-        continue  # stale PID; reconciler archives receipt on next start
-    if Path(proc.exe()).resolve() != Path(rec['executable']).resolve() or proc.cmdline()[1:] != ['-m',module]:
-        raise RuntimeError('Guard receipt mismatch')
-    stop_tree(proc, proc.cmdline())
 
 python = Path(cfg['hub_python']).resolve()
 allowed = [
@@ -85,7 +70,7 @@ allowed = [
 for proc in (psutil.process_iter(['exe','cmdline']) if service in ('mcp','all','gateway','hub') else []):
     try:
         if proc.info['exe'] and Path(proc.info['exe']).resolve() == python and proc.info['cmdline'][1:] in allowed:
-            stop_tree(proc, proc.info['cmdline'])
+            stop_tree(proc, proc.info['cmdline'], cfg['hub_source'])
     except psutil.NoSuchProcess:
         pass
 if pair or service=='ollama':
@@ -103,6 +88,26 @@ if pair or service=='ollama':
             try:
                 if proc.info['exe'] and Path(proc.info['exe']).resolve()==expected.resolve() and proc.info['cmdline'][1:] in targets[key]:
                     if key=='hub' and not any(Path(x.cwd()).resolve()==Path(cfg['hub_source']).resolve() and x.cmdline()[1:]==proc.info['cmdline'][1:] for x in [proc]+proc.children()):raise RuntimeError('Hub working directory ownership mismatch')
-                    stop_tree(proc,proc.info['cmdline'])
+                    stop_tree(proc,proc.info['cmdline'], cfg['hub_source'] if key=='hub' else cfg['hub_root'])
             except psutil.NoSuchProcess:pass
+def stop_guard_receipt(path, module, release):
+    if not path.exists():return
+    rec = json.loads(path.read_text(encoding='utf-8-sig'))
+    try:proc = psutil.Process(rec['pid'])
+    except psutil.NoSuchProcess:
+        raise RuntimeError('Stale Guard receipt; owner handover reconciliation required')
+    expected_time = (int(rec['started_utc_ticks']) / 10000000) - 62135596800
+    if abs(proc.create_time() - expected_time) > .05:
+        raise RuntimeError('Guard receipt PID changed; owner handover reconciliation required')
+    if Path(proc.exe()).resolve() != Path(rec['executable']).resolve() or proc.cmdline()[1:] != ['-m',module]:
+        raise RuntimeError('Guard receipt mismatch')
+    stop_tree(proc, proc.cmdline(), release)
+    if psutil.pid_exists(rec['pid']) or any(
+        conn.status == psutil.CONN_LISTEN and conn.laddr and conn.laddr.port == int(rec['port'])
+        for conn in psutil.net_connections(kind='tcp')):
+        raise RuntimeError('Guard transport stop unverified; ownership receipt retained')
+    path.unlink()
+for filename, module in [('gateway-process.json','mellow_guard.gateway'),('process.json','mellow_guard.mcp_server')]:
+    if service not in ('mcp','all','guard') and not (service=='guard_gateway' and filename=='gateway-process.json'):continue
+    stop_guard_receipt(home / 'state' / filename, module, release)
 print('Requested owned services stopped; protected OwnerBroker is preserved')

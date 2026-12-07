@@ -1113,3 +1113,9 @@ Fixed the real self-induced public health 503 during deterministic status chat r
 Added authenticated MCP prepare, accept and cancel tools for chat task handoff. Hub tasks move between chats in one SQLite transaction with the same task IDs, state, revisions and event history. Project-index tasks use a project-local adapter to transfer the owner and file claim together; MellowYak's adapter rejects stale revisions and unauthorized or expired capabilities. Acceptance is idempotent. Pending actions and active writers block transfer. A lost token can be cancelled by the source and prepared again. SelfDevelop status now reports an absent session clearly; attempting to start with a key already bound to another project returns a specific blocker.
 
 Validation: focused Hub, isolated MellowYak adapter, conversation/API and SelfDevelop regression tests passed (37 tests). Live MCP calls and service restart are reported separately in VALIDATION.md. Projects without a compatible task-index adapter can transfer Hub tasks but not external file claims. The project-index CLI's owner string is a local coordination field, not an OS security boundary.
+## Unreleased — MCP service stop (2026-12-07)
+
+- Verify each Windows venv launcher against the base interpreter in its own `pyvenv.cfg`; stop Hub transports before Guard so a Guard child cannot be mistaken for an unrelated process.
+- Remove a Guard transport receipt only after its exact owned process tree is gone and its configured port is free. A stale or reused PID still requires owner handover reconciliation.
+- Validation: 15 focused tests passed. The official `stop.ps1` completed and freed service ports. Restarting Guard was blocked by stale receipts left by the older stop path; owner handover dry run found two stale receipts. Guard remains stopped pending protected reconciliation.
+
