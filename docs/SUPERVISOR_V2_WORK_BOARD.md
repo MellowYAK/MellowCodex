@@ -1,6 +1,6 @@
 # MellowCodex — Supervisor V2: לוח עבודה מרכזי לכל הצ'אטים
 
-**גרסת לוח: 34 | תאריך פתיחה: 2026-12-06 | מטרה: השלמה בפועל של מפקח ChatGPT עצמאי.**
+**גרסת לוח: 35 | תאריך פתיחה: 2026-12-06 | מטרה: השלמה בפועל של מפקח ChatGPT עצמאי.**
 
 ## 1. נקודת האמת והיקף העבודה
 
@@ -303,3 +303,9 @@ S4 / אינטגרטור: hub/app.py, hub/mcp_gateway.py, גרסאות, README, C
 - Resumed existing task 300a07b9d5ec4c6da8c8450712ca6fca in linked worker 5db94e8bc8d7471c8b7d970035f0c514. Verified action f516b476cd5c4bb5942512f0f80b41f6, task done rev6; new supervisor 65e14127d4b7ceed4ac80812a5f018a4, loops+implementation, prior closed supervision archived via normal new-objective registration. Step1 verified; step2/final2 pending. No historical task or plan changes.
 - review-now tool returned INVALID_ARGUMENT but readback at rev7 showed actual current local qwen3.5:4b annotation, classification incomplete, correctly identifies missing second read, next_step_id empty, advisory_only=true. Pull advisory 40145fe54795839e2d69248037d25fe8e12197692b7e0117a33ba302407d7473, remote_sent=false, continuation_authorized=false. Local idle incomplete review PASSED; active-task semantic review and transport response anomaly unresolved. No retry.
 - Switched provider to chatgpt per acceptance request, preview rev9 f53a2ee9ddcd471da1b23b4202a64cbb / e8588abb4ee6b96bbfe8d3ba23da337bb55a6b7a3db94c83a293336a1dcec77c, manual_review_exchange, no remote send. Step2 remains pending for review. Actual owner-approved invitation/confirmation and exact target delivery required by supported path; no chat-only authorization route identified. No manual URL entry required for existing link; never-linked chat identity not proven. Stage6 IN_PROGRESS / blocked on supported independent review/delivery, active-task model proof. No new runtime code, candidate, deployment or protected policy changes.Validation commit: dbe4c2b8486651eae300921c5a7f0f21056a1d86
+
+
+### Stage 6 - review transport and exchange discovery deployed (2026-12-07)
+
+- Actual gateway ReadTimeout confirmed by task 8b6ca56323c14b8d80c8cc819d7050c8. Published 858388447a5e0c3bc61b0f45b1fba4add84ae86a: bounded review-now timeout 80s and structured conflict/uncertain readback without re-inference, existing session exchange discovery without copying IDs, no owner grants or disclosure. Existing execution and revision gates unchanged.
+- Guard candidate 2ba29f84026a4d49aaa1c1a0b02a9585 rev34; new focused test 4/4 passed 3.20s, receipt c62cc2c3d52a60905bccd560bb61c078052c7d5ffaf619f64c6b7932618eb2c3. Update 6af8e82bfab846c7acf8f319f771a0de ACTIVE_VERIFIED; Hub health all true; live gateway hash matched. Real MCP session_status on existing worker rev9 confirms review f53a2ee9ddcd471da1b23b4202a64cbb awaiting_owner_approval, no manual URL needed for linked worker, no remote send/continuation. Owner_write_via_mcp=false, independent_chat_creation_supported=false. Scoped transport/discovery correction deployed. No repeated acceptance fixtures, no changes to protected components. Stage6 IN_PROGRESS: supported independent owner-authentication and independent ChatGPT conversation identity/session mechanism absent under existing scope; active-work model result and actual independent review/delivery unverified. Do not bypass or claim completed.Validation commit: 9c5d3e3a1393677b0ac422fbc5e96d6a904ae4b5
