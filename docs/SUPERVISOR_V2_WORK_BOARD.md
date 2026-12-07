@@ -1,6 +1,6 @@
 # MellowCodex — Supervisor V2: לוח עבודה מרכזי לכל הצ'אטים
 
-**גרסת לוח: 22 | תאריך פתיחה: 2026-12-06 | מטרה: השלמה בפועל של מפקח ChatGPT עצמאי.**
+**גרסת לוח: 23 | תאריך פתיחה: 2026-12-06 | מטרה: השלמה בפועל של מפקח ChatGPT עצמאי.**
 
 ## 1. נקודת האמת והיקף העבודה
 
@@ -229,3 +229,10 @@ S4 / אינטגרטור: hub/app.py, hub/mcp_gateway.py, גרסאות, README, C
 - Claim: hub/bridge_controller.py, hub/agent_runtime_v2/supervisor_service.py if needed for local evidence consistency, new focused regression tests, release/version metadata and existing documentation. No OwnerBroker/Guard policy changes, no browser submission, no change to execution authorization, no Yak/Qt changes.
 - Measurable actions: (1) baseline and existing capabilities readback; (2) independent local monitoring while task or PLAY is busy; (3) accurate persisted evidence/blocked/completion status and existing multi-supervisor isolation; (4) focused regressions and existing acceptance preservation; (5) source publication and authorized Guard deployment if its gate passes; (6) read-only live health/status verification. Existing owner-confirmed browser delivery is separate and never triggered by periodic monitor.
 - Current: IN_PROGRESS; baseline read-only task 83ab855128d346178db02ac6804293dd completed. Coordination worktree E:\AI\worktrees\supervisor-v2-coord-stage5-b543003a, retain until final board update. No runtime changes yet.
+
+### Stage 5 - source delivered; protected deployment blocked (2026-12-07)
+
+- 5.1 baseline verified; 5.2 independent local watcher and 5.3 working/pending status implemented; 5.4 focused regressions verified: 9/9 passed in 18.92s, task 3d78f5bff0f64be6b961fc1d9b5e34d9, exit 0. 5.5 source published and remote verified at 5f996093f173ab1f6ed53a3ad126361fd43c34b5, task c66c9b8eba394b9b817a58ad6b026f37. No dependencies or version metadata changed.
+- Runtime source changes: hub/bridge_controller.py and hub/agent_runtime_v2/supervisor_service.py; new tests/test_supervisor_stage5_monitoring.py; existing tests unchanged. No automatic browser send, continuation, new execution or owner authority. Existing Stage 4.6 evidence retained.
+- Guard live hub status healthy=true, supervisor_healthy=true, observed_healthy=true. Guard inspect_source root returned a protected repair allowlist excluding hub/agent_runtime_v2/supervisor_service.py and the new regression file; exact inspection of the supervisor module was rejected. Published Guard core/workspace enforce this allowlist at stage and prepare. Do not stage a partial release, change protected policy as executor or switch routes to circumvent.
+- 5.5 protected deployment BLOCKED; 5.6 live verification NOT_RUN. Next: independent Windows owner reviews the exact two additional source/test paths and intended test target through existing guard_runtime/scripts/install.ps1 AllowedPaths/AllowedTestTargets and protected handover, preserving all existing settings, pinned interpreter and rollback. Then use existing Guard stage/test/prepare/approve/activate and verify actual installed hashes. No self-grant. No service change, new release candidate or live task executed here. Stage 5 overall WAITING_OWNER_DEPLOYMENT; not DONE.
