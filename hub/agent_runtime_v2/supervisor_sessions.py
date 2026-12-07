@@ -15,7 +15,7 @@ def provider_capabilities(provider: str) -> dict:
                     can_review=True, can_deliver_advisory=False,
                     requires_user_initiation=True, requires_owner_confirmation=True)
     if provider == "local":
-        return dict(can_create_session=False, can_attach_existing_session=False,
+        return dict(can_create_session=True, can_attach_existing_session=False,
                     can_review=True, can_deliver_advisory=False,
                     requires_user_initiation=False, requires_owner_confirmation=False)
     raise ValueError("Unknown supervisor provider")
@@ -34,8 +34,9 @@ def session_status(service, chat_id: str) -> dict:
     supervisor_id = hashlib.sha256((chat_id + ":" + plan.task_id).encode()).hexdigest()[:32]
     external = state.get("semantic_review") or {}
     activity = (state.get("review_context") or {}).get("local_activity") or {}
+    local_reviewer_id=("local-"+supervisor_id) if provider=="local" else None
     return dict(supervisor_id=supervisor_id, worker_chat_id=chat_id,
-                worker_chat_url=url, reviewer_session_id=None,
+                worker_chat_url=url, reviewer_session_id=local_reviewer_id,
                 reviewer_chat_url=None, provider=provider,
                 provider_capabilities=provider_capabilities(provider),
                 objective_id=plan.task_id, plan_version=plan.version,

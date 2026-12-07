@@ -155,7 +155,7 @@ class ExecutionSupervisionProvision(BaseModel):
     guidance:str=""
     focus:dict[str,bool]|None=None
     verification_emphasis:Literal["minimal","standard","quality"]|None=None
-    review_provider:Literal["local","chatgpt"]="local"
+    review_provider:Literal["local","chatgpt"]|None=None
     expected_url:str|None=None
     user_confirmed:bool=False
 
