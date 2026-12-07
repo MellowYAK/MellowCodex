@@ -1,6 +1,6 @@
 # MellowCodex — Supervisor V2: לוח עבודה מרכזי לכל הצ'אטים
 
-**גרסת לוח: 35 | תאריך פתיחה: 2026-12-06 | מטרה: השלמה בפועל של מפקח ChatGPT עצמאי.**
+**גרסת לוח: 36 | תאריך פתיחה: 2026-12-06 | מטרה: השלמה בפועל של מפקח ChatGPT עצמאי.**
 
 ## 1. נקודת האמת והיקף העבודה
 
@@ -309,3 +309,9 @@ S4 / אינטגרטור: hub/app.py, hub/mcp_gateway.py, גרסאות, README, C
 
 - Actual gateway ReadTimeout confirmed by task 8b6ca56323c14b8d80c8cc819d7050c8. Published 858388447a5e0c3bc61b0f45b1fba4add84ae86a: bounded review-now timeout 80s and structured conflict/uncertain readback without re-inference, existing session exchange discovery without copying IDs, no owner grants or disclosure. Existing execution and revision gates unchanged.
 - Guard candidate 2ba29f84026a4d49aaa1c1a0b02a9585 rev34; new focused test 4/4 passed 3.20s, receipt c62cc2c3d52a60905bccd560bb61c078052c7d5ffaf619f64c6b7932618eb2c3. Update 6af8e82bfab846c7acf8f319f771a0de ACTIVE_VERIFIED; Hub health all true; live gateway hash matched. Real MCP session_status on existing worker rev9 confirms review f53a2ee9ddcd471da1b23b4202a64cbb awaiting_owner_approval, no manual URL needed for linked worker, no remote send/continuation. Owner_write_via_mcp=false, independent_chat_creation_supported=false. Scoped transport/discovery correction deployed. No repeated acceptance fixtures, no changes to protected components. Stage6 IN_PROGRESS: supported independent owner-authentication and independent ChatGPT conversation identity/session mechanism absent under existing scope; active-work model result and actual independent review/delivery unverified. Do not bypass or claim completed.Validation commit: 9c5d3e3a1393677b0ac422fbc5e96d6a904ae4b5
+
+
+### Stage 6 - local advisory revision correction deployed (2026-12-07)
+
+- Published c7091508e4e9e75d269f3d0451740375a7771c24. Local review-now supports exact local_review_basis from status, reconciles presentation-only revision drift and deduplicates existing matching annotation under review lock. Material evidence/configuration changes, pending effects, pause and uncertain feedback remain fenced; strict external CAS unchanged. New focused Guard gate 7/7 passed 14.79s, candidate e0c8f40ffb814b70b8cea82664214a32 rev35, receipt e1c5046ea325f08e2fb3914d456b177958c68a3372f036d7fdcb10e2c3d3f302, update 11c59f5653204fe8a833d4dd19f1afd8 ACTIVE_VERIFIED. Hub health all true. Actual post-activation status preserved existing external worker rev9 and review f53a2ee9ddcd471da1b23b4202a64cbb; local_review_basis=null as expected for external provider. Synthetic-model gate is not live inference acceptance. No repeat of earlier tests, no remote sends or permission changes.
+- Browser connector reports originating browser context required; no verified current client URL metadata. Existing worker linked, pending owner approval preserved. No supported independent remote owner confirmation or ChatGPT session creation capability under current permission constraints (owner_write_via_mcp=false). Stage6 IN_PROGRESS/BLOCKED: independent authenticated owner path and actual conversation identity/session capability required; live active-work model and authorized independent review/delivery still unverified. Do not bypass approvals or restart prior fixtures. Protected components unchanged.Validation commit: 55f1678d9a07518a6f2b85373f73b0432a8a43f3
