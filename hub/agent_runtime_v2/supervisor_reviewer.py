@@ -109,11 +109,17 @@ async def observe_locked(controller,worker,record):
     if not record.get("bootstrap_receipt"):
         # Recover a reservation only when the selected new page is still
         # demonstrably empty. An uncertain send must never be replayed.
-        if record.get("phase")!="connection_attention" or getattr(controller.bridge,"pending",None):
+        if (record.get("phase")!="connection_attention" or record.get("error")!="Conflict"
+                or getattr(controller.bridge,"pending",None)):
             raise Conflict("No observed receipt; no resend")
         if controller.state.get("chat_id")!=record["reviewer_chat_id"]:
             idle(controller)
             await controller.select_context(record["reviewer_chat_id"])
+        elif hasattr(controller.bridge,"tab_id") and controller.bridge.tab_id is None:
+            # A Hub restart loses the unlinked blank tab ID. The recorded
+            # pre-send Conflict proves no bootstrap was sent; open one new
+            # empty page rather than guessing among existing blank tabs.
+            await controller.bridge.open_conversation(None)
         page=await controller.bridge.read()
         if (page.get("url")!="https://chatgpt.com/" or page.get("user_messages")
                 or page.get("replies") or page.get("draft","").strip()
