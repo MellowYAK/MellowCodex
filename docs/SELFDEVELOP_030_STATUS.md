@@ -162,3 +162,13 @@ Next work: prepare and atomically adopt a separate dependency environment, inclu
 - חסם רשומות ישנות טופל דרך `handover.ps1 -DeferStart` ו־`-RollbackPending` באישור בעלים, תוך חזרה לגרסת Guard הפעילה `0.1.1-b22cd18e761ff06f`; לא בוצעה עריכה ידנית של רשומות מוגנות.
 - שלב 4.3 של Execution Supervisor נשאר PENDING: מועמד 22, שדרוג OwnerBroker וקבלת הרשאה בשני סשנים לא נפרסו ולא אומתו במסגרת תיקון העצירה. אין לסמן DONE לתשתית הכוללת על סמך בדיקת MCP הכללית.
 - פעולה הבאה: לקרוא את יומן המועמד ואת ה־DryRun של שדרוג OwnerBroker, לאמת את זהות חבילת השדרוג וה־Hub התואם, ואז לבצע את הפריסה והקבלה המוגנת לפי `docs/EXECUTION_SUPERVISOR.md`. אין לפתוח מחדש את תיקון העצירה ללא כשל חדש.
+
+## CONTINUE checkpoint — revision 20
+
+- עדכון אחרון: 2026-12-07 (Asia/Jerusalem). שלב 4.3 IN_PROGRESS בענף `feature/supervisor-v2`, commit בסיס `d6732cd`. אין סימון DONE.
+- גרסת OwnerBroker המוגנת הפעילה עדיין כוללת את client הישן. חבילת השדרוג המוכנה: `E:\AI\artifacts\SupervisorV2-Stage4-Broker-2d18343\MellowOwnerBroker-unsigned-native-source.zip`, SHA256 `8293630BFC5D83A78A78349B1364D324766821F351E5958D8C98176AF2A14AB8`. DryRun רשמי של installer עבר: baseline וחבילה אומתו, ללא שינוי.
+- מקור Stage 4.3 מוסיף זיהוי connector והתאמת הסכמה מוגנת לקריאה בלבד; `dispatch_authorized` עדיין false בקוד. לכן בדיקת קבלה אמיתית בשני סשנים ויכולת dispatch אינן מאומתות.
+- פעולה נוכחית: השלמת מסלול הסכמה/dispatch מורשה במקור ובדיקת התאמת Hub לפני שדרוג broker. אין לשדרג broker לפני Hub תואם. אין לדרוס שינויים מקבילים במאגר הפעיל.
+- פעולה הבאה: תיקון ממוקד, אימות, פריסה מורשית, שדרוג broker עם אישור בעלים אינטראקטיבי, ואז מבחן קבלה אמיתי בשני סשנים.
+- אימות ממוקד של מקור האבחון הקיים: 18/18 בדיקות `test_stage4_connector_pairing.py` ו־`test_stage4_consent_match.py` עברו. הן אינן בודקות dispatch חי ולכן אינן ראיית קבלה לשלב 4.3.
+- חסם תכנוני מאומת: `owner_broker/OwnerBroker.cs` מחזיר `dispatch_authorized=false` גם כאשר `consent_matches=true`; `hub/bridge_controller.py` שולח משוב דרך מסלול הדפדפן המקומי ללא שיוך מהימן לסשן OAuth הנבדק. חיבור בדיקת התאמה המבוססת על fingerprint שה־Hub יכול לספק בעצמו כהרשאת שליחה יעקוף את גבול האמון המוגן, ולכן אינו פתרון תקין. יש להשלים מסלול הרשאה מוגן המקשר את הסשן המאומת למשלוח בפועל לפני שדרוג והכרזה על קבלה.
