@@ -39,6 +39,22 @@ def test_explicit_owner_status_and_no_periodic_send(tmp_path,monkeypatch):
     svc.evaluate(chat)
     body=module.SupervisorFeedbackBind(expected_revision=svc.read(chat)["revision"],
                                         expected_url=URL,user_confirmed=True)
+    # Neither the MCP transport nor an unconfirmed owner request may send.
+    nonowner=SimpleNamespace(headers={"x-hub-key":"fixture-not-a-real-key"},cookies={})
+    with pytest.raises(Conflict):
+        asyncio.run(module.execution_supervision_status_advisory(chat,body,nonowner))
+    with pytest.raises(Conflict):
+        asyncio.run(module.execution_supervision_status_advisory(
+            chat,body.model_copy(update={"user_confirmed":False}),owner))
+    with pytest.raises(Conflict):
+        asyncio.run(module.execution_supervision_status_advisory(
+            chat,body.model_copy(update={"expected_url":"https://chatgpt.com/c/wrong"}),owner))
+    assert not sent
+    page["draft"]="fixture human draft"
+    with pytest.raises(Conflict):
+        asyncio.run(module.execution_supervision_status_advisory(chat,body,owner))
+    page["draft"]=""
+    assert not sent
     receipt=asyncio.run(module.execution_supervision_status_advisory(chat,body,owner))
     assert receipt["receipt"]=="fixture-receipt" and not receipt["automatic_continuation"]
     with pytest.raises(Conflict):
@@ -59,10 +75,15 @@ def test_scoped_mcp_status_requires_current_pair_and_exact_binding(tmp_path,monk
     monkeypatch.setattr(gateway.auth,"authenticated_connector_fingerprint",lambda token:"a"*64)
     monkeypatch.setattr(gateway,"get_access_token",lambda:None)
     allowed=True
+    verified=True
+    calls=[]
+    paired_chat=chat
     def match(chat_id,url,fingerprint):
-        return {"broker_verified":True,"consent_matches":allowed and url==URL}
+        return {"broker_verified":verified,"consent_matches":allowed and url==URL
+                and chat_id==paired_chat and fingerprint=="a"*64}
     monkeypatch.setattr(owner_broker,"feedback_consent_match",match)
     async def local(path,**kw):
+        calls.append(path)
         return controller.scoped_status_advisory(chat,URL)
     monkeypatch.setattr(gateway,"local",local)
     result=asyncio.run(gateway.execution_supervisor_authorized_status(chat,URL))
@@ -75,3 +96,17 @@ def test_scoped_mcp_status_requires_current_pair_and_exact_binding(tmp_path,monk
     result=asyncio.run(gateway.execution_supervisor_authorized_status(chat,URL))
     assert not result["consent_matches"] and result["advisory"] is None
 
+
+    allowed=True
+    verified=False
+    result=asyncio.run(gateway.execution_supervisor_authorized_status(chat,URL))
+    assert result["advisory"] is None and not result["consent_matches"]
+    verified=True
+    result=asyncio.run(gateway.execution_supervisor_authorized_status(chat,"https://chatgpt.com/c/wrong"))
+    assert result["advisory"] is None and not result["consent_matches"]
+    result=asyncio.run(gateway.execution_supervisor_authorized_status("b"*32,URL))
+    assert result["advisory"] is None and not result["consent_matches"]
+    monkeypatch.setattr(gateway.auth,"authenticated_connector_fingerprint",lambda token:None)
+    result=asyncio.run(gateway.execution_supervisor_authorized_status(chat,URL))
+    assert not result["connector_authenticated"] and result["advisory"] is None
+    assert len(calls)==1
