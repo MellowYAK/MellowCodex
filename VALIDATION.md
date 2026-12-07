@@ -1504,3 +1504,10 @@ Source 0c32efd62f61b066c41a0b7999d3b5a32a45ff39; task 2525eadf26034dbf843d816690
 - Guard Candidate `41d1cb20358f4c1f98e0408502b352ac` revision 27: pinned `test_supervisor_service.py` gate 15 passed in 11.68 seconds, verified receipt `0af75e5b6ad48e221e7c0c0b99d37cde460b915beff6103ff822936749854667`. This is fixture evidence for code and authorization boundaries, not live browser delivery.
 - Guard update `b3e4daadb8d3471daa2bda9a3b9427a7`: `ACTIVE_VERIFIED` for four Hub files. After the user refreshed the ChatGPT plugin, a live `execution_supervisor_authorized_status` MCP call in ChatGPT returned `connector_authenticated=true`, `consent_matches=true`, `advisory_only=true`, `remote_sent=false`, `continuation_authorized=false` for the exact saved chat/URL. Its lifecycle was `paused`, hence `advisory=null`. No browser message or automatic continuation was tested.
 
+
+## 2026-12-07 - Stage 4.5 Guard deployment verification
+
+- Existing Guard update `b3e4daadb8d3471daa2bda9a3b9427a7` independently returned `ACTIVE_VERIFIED`, approved, with manifest `13167fc28a7a09e1b4ea1788fb603c96e67c3be487a9767925cc18de135d6b2c`. Candidate 27 previously passed the mandatory gate 15/15. No redundant deployment was needed.
+- Guard Hub status: healthy, supervisor_healthy and observed_healthy all true. SHA-256 comparisons of hub/app.py, hub/bridge_controller.py, hub/chatgpt_bridge.py and hub/mcp_gateway.py matched installed files against published source 934a648.
+- Focused isolated regression: 44 passed in 12.35 seconds (supervisor service, scoped status, connector pairing, consent match, OAuth identity). Evidence: task 5315f219d1b44a94976e9848b56f1fd5.
+- Stage 4.5 testing/deployment verified for the existing scoped status release. Stage 4.6 live acceptance remains separate: active non-null advisory not yet verified; no browser submission or automatic continuation was performed.
