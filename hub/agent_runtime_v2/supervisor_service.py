@@ -973,6 +973,11 @@ class Supervisor:
         # Only structured recorded status, no executable instructions, raw
         # output, conversation text or model-generated recommendation.
         advisory={"classification":context["advisory"]["classification"],
+                  "message":context["advisory"].get("message",""),
+                  "source_task_id":context["advisory"].get("source_task_id"),
+                  "recent_actions":context["recent_actions"],
+                  "remaining_acceptance":context["remaining_acceptance"],
+                  "repeated_read_evidence":context["repeated_read_evidence"],
                   "verified_steps":context["verified_steps"],
                   "missing_criteria":context["missing_criteria"],
                   "ready_step_ids":[s["id"] for s in context["ready_steps"]],
