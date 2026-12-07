@@ -217,7 +217,7 @@ async def execution_supervision_review(chat_id:str,body:ExecutionSupervisionRevi
 @app.post('/api/chats/{chat_id}/supervision/review-now')
 async def execution_supervision_review_now(chat_id:str,body:ExecutionSupervisionReview):
     from .conversations import Conversations
-    from .agent_runtime_v2.supervisor_advisor import review_plan
+    from .agent_runtime_v2.supervisor_advisor import review_plan,review_status
     from .agent_runtime_v2.supervisor_chatgpt import prepare_exchange
     from .store import Conflict
     Conversations(store).get(chat_id)
