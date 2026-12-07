@@ -834,10 +834,53 @@ async def desktop_open(request_id:str,show:bool=True)->dict:
     """Open/show MellowCodex's own UI and internal browser through running services. Use when the user requests the UI or a browser task needs it. No manual desktop launch, model call, service restart or arbitrary executable. Reuses existing instance and preserves profile/tasks. Stable request_id prevents duplicate attempts; check ready, state and desktop_status after uncertain response. Windows sign-in required; never unlocks or elevates."""
     return await local('/api/desktop/open',dict(request_id=request_id,show=show))
 
+# Compatibility for clients whose cached tool schema predates expected_basis.
+# Only reuse a basis actually returned to the same authenticated connector,
+# chat and revision. Never fetch a newer basis to make an old request pass.
+# This bounded process-local cache is not a credential or owner grant.
+_local_review_observations={}
+_LOCAL_REVIEW_OBSERVATION_TTL=120
+_LOCAL_REVIEW_OBSERVATION_LIMIT=512
+
+def _review_observation_key(chat_id,revision):
+    fingerprint=auth.authenticated_connector_fingerprint(get_access_token())
+    if not fingerprint or type(revision) is not int or revision<1:
+        return None
+    return (fingerprint,chat_id,revision)
+
+def _remember_review_observation(chat_id,view):
+    state=view.get("state") or {}
+    basis=view.get("local_review_basis")
+    if (state.get("review_provider")!="local" or state.get("enabled") is not True
+            or state.get("pending_feedback") or not isinstance(basis,str)
+            or not re.fullmatch(r"[a-f0-9]{64}",basis)):
+        return
+    key=_review_observation_key(chat_id,state.get("revision"))
+    if key is None:return
+    now=time.monotonic()
+    for k,(_,deadline) in list(_local_review_observations.items()):
+        if deadline<=now:del _local_review_observations[k]
+    prior=_local_review_observations.get(key)
+    # Two different observations at one revision are ambiguous. Do not choose.
+    if prior and prior[0]!=basis:
+        basis=None
+    if key not in _local_review_observations and len(_local_review_observations)>=_LOCAL_REVIEW_OBSERVATION_LIMIT:
+        del _local_review_observations[next(iter(_local_review_observations))]
+    _local_review_observations[key]=(basis,now+_LOCAL_REVIEW_OBSERVATION_TTL)
+
+def _observed_review_basis(chat_id,revision):
+    key=_review_observation_key(chat_id,revision)
+    if key is None:return None
+    entry=_local_review_observations.get(key)
+    return entry[0] if entry and entry[1]>time.monotonic() else None
+
 @mcp.tool(annotations=READ)
 async def execution_supervisor_status(chat_id:str)->dict:
-    """Inspect the persisted supervision goal, exact acceptance criteria, progress, feedback budget and available request/task IDs for THIS local chat. Does not send messages or run work."""
-    return await local('/api/chats/'+ident(chat_id)+'/supervision')
+    """Inspect persisted supervision and exact local_review_basis. For review_now pass the returned revision and basis. Older connector schemas can use the same previously observed revision; the gateway binds it only to that connector's observed basis. No send or execution."""
+    chat_id=ident(chat_id)
+    result=await local('/api/chats/'+chat_id+'/supervision')
+    _remember_review_observation(chat_id,result)
+    return result
 
 @mcp.tool(annotations=READ)
 async def execution_supervisor_connector_identity()->dict:
@@ -943,22 +986,34 @@ async def execution_supervisor_review(chat_id:str,expected_revision:int)->dict:
 
 @mcp.tool(annotations=WRITE)
 async def execution_supervisor_review_now(chat_id:str,expected_revision:int,expected_basis:str|None=None)->dict:
-    """On an explicit human request, review the selected active supervisor at its current revision. Local provider performs the existing tool-free review, subject to its inference and execution-boundary checks. ChatGPT provider returns the existing bounded preview for a separately user-initiated review exchange; it does not create a remote chat or send data. Present that preview before any sharing. No review text grants execution, approval or automatic continuation. First read session_status and current supervision status. For a local review pass the exact local_review_basis from that status as expected_basis, allowing only presentation-only revision drift. Do not pass it for external review; revision_conflict or review_outcome_unknown includes read-only reconciliation when available, never a retry. A returned existing annotation is readback, not proof that this invocation produced it."""
-    path='/api/chats/'+ident(chat_id)+'/supervision'
+    """On an explicit human request, review the selected active supervisor at its current revision. Local provider performs the existing tool-free review, subject to its inference and execution-boundary checks. ChatGPT provider returns the existing bounded preview for a separately user-initiated review exchange; it does not create a remote chat or send data. Present that preview before any sharing. No review text grants execution, approval or automatic continuation. First read session_status and current supervision status. For a local review pass the exact local_review_basis from that status as expected_basis, allowing only presentation-only revision drift. For a cached older schema, the gateway reuses only the exact unexpired basis returned to this authenticated connector at the requested chat/revision; otherwise strict revision admission remains. Do not pass a basis for external review; revision_conflict or review_outcome_unknown includes read-only reconciliation when available, never a retry. A returned existing annotation is readback, not proof that this invocation produced it."""
+    chat_id=ident(chat_id)
+    path='/api/chats/'+chat_id+'/supervision'
     data=dict(expected_revision=expected_revision)
+    basis_source="explicit" if expected_basis is not None else "strict_revision"
+    if expected_basis is None:
+        expected_basis=_observed_review_basis(chat_id,expected_revision)
+        if expected_basis is not None:basis_source="observed_status"
     if expected_basis is not None:
         if not re.fullmatch(r"[a-f0-9]{64}",expected_basis):
             raise ValueError("Invalid local review basis")
         data["expected_basis"]=expected_basis
+    admission={"requested_revision":expected_revision,"expected_basis":expected_basis,
+               "basis_source":basis_source}
     try:
-        return await local(path+'/review-now',data,timeout=80)
+        result=await local(path+'/review-now',data,timeout=80)
+        return {**result,"review_admission":admission}
     except (httpx.TimeoutException,LocalStateConflict) as exc:
         # The Hub may already have stored a review. Never replay inference on
         # a transport failure or silently substitute a different revision.
         outcome={"state":"review_outcome_unknown" if isinstance(exc,httpx.TimeoutException)
                  else "revision_conflict","requested_revision":expected_revision,
                  "advisory_only":True,"retry_performed":False,
-                 "required_action":"inspect_current_supervision"}
+                 "required_action":"inspect_current_supervision",
+                 "review_admission":admission}
+        if isinstance(exc,LocalStateConflict):
+            # Only the downstream conflict diagnostic; never replay a request.
+            outcome["conflict_reason"]=str(exc)[:300]
         try:
             current=await local(path)
         except (httpx.HTTPError,LocalStateConflict,ValueError,OSError):
