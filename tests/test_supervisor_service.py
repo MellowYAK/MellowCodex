@@ -87,6 +87,14 @@ def test_feedback_receipt_restart_and_duplicate_prevention(tmp_path):
     paused=reopened.configure(chat,reopened.read(chat)["revision"],enabled=False)
     assert paused["state"]=="paused" and not paused["enabled"]
 
+def test_autonomous_handoff_binds_current_mcp_chat_and_is_revocable(tmp_path):
+    store,chats,chat,log,svc,anchor,plan,s,request=setup(tmp_path)
+    enabled=svc.enable_autonomous_handoff(chat,s["revision"])
+    assert enabled["handoff_mode"]=="autonomous"
+    assert enabled["automatic_feedback"] and enabled["feedback_url"]==URL
+    paused=svc.configure(chat,enabled["revision"],enabled=False)
+    assert paused["handoff_mode"]=="manual" and not paused["automatic_feedback"]
+
 @pytest.mark.parametrize("override",[
     {"text":"I cannot proceed without authorization."},
     {"goal":"A new, unrelated user request"},

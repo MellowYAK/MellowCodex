@@ -1063,6 +1063,25 @@ async def execution_supervisor_provision(chat_id:str,request_message_id:str|None
         verification_emphasis=verification_emphasis,review_provider=review_provider,
         expected_url=expected_url,user_confirmed=user_confirmed))
 
+@mcp.tool(annotations=WRITE)
+async def execution_supervisor_enable_autonomous_handoff(chat_id:str,expected_revision:int,request_id:str,user_confirmed:bool=False)->dict:
+    """After an explicit natural-language request, enable one bounded advisory handoff.
+
+    The current authenticated MCP conversation supplies the worker URL; the
+    local agent creates/reuses one reviewer conversation through its existing
+    browser bridge and keeps the binding. No URL copy, tab selection or
+    second user turn is required. This grants advisory delivery only: it
+    cannot execute tools, change permissions, bypass a refusal or continue
+    after a user stop. Set user_confirmed=true only when the current user
+    explicitly requested autonomous supervision for this objective.
+    """
+    if user_confirmed is not True:
+        raise ValueError("Explicit user request for autonomous handoff required")
+    if not isinstance(request_id,str) or not request_id.strip():
+        raise ValueError("Stable request ID required")
+    return await _reviewer_operation('/api/chats/'+ident(chat_id)+'/supervision/autonomous-handoff',
+        dict(expected_revision=expected_revision,request_id=request_id,user_confirmed=True),150)
+
 
 @mcp.tool(annotations=WRITE)
 async def execution_supervisor_register_proposal(chat_id:str,request_message_id:str,anchor_task_id:str,steps:list[dict],completion:list[dict],constraints:list[str]|None=None,user_confirmed:bool=False,template_ids:list[str]|None=None,guidance:str="",focus:dict[str,bool]|None=None,verification_emphasis:Literal["minimal","standard","quality"]|None=None,review_provider:Literal["local","chatgpt"]="local",expected_url:str|None=None)->dict:

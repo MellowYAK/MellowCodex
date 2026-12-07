@@ -328,6 +328,7 @@ class Supervisor:
                       idle_seconds=idle_seconds,max_no_progress=max_no_progress,max_feedback=max_feedback,
                       automatic_feedback=bool(automatic_feedback),feedback_url=feedback_url,remind_index=bool(remind_index),
                       remind_checkpoint=bool(remind_checkpoint),automatic_review=automatic_review,
+                      handoff_mode="manual",
                       review_provider=review_provider,supervision_profile=supervision_profile or default_profile(),
                       semantic_review_attempt=None,semantic_review=None,total_feedback=0,feedback_since_progress=0,
                       last_feedback_at=None,last_activity_at=time.time(),reply_signature=None,
@@ -494,12 +495,35 @@ class Supervisor:
                 raise Conflict("Conversation changed; disable external feedback and explicitly opt in again")
             settings["feedback_url"]=feedback_url
         if settings.get("automatic_feedback") is False:
-            settings.update(feedback_url=None,recommend_send=False)
+            settings.update(feedback_url=None,recommend_send=False,handoff_mode="manual")
         if settings.get("enabled") is False:
-            settings.update(state="paused",reason="user_stop",recommend_send=False)
+            settings.update(state="paused",reason="user_stop",recommend_send=False,
+                            automatic_feedback=False,feedback_url=None,handoff_mode="manual")
         elif settings.get("enabled") is True and not state.get("enabled"):
             settings.update(state="monitoring",reason="user_resume",recommend_send=False)
         return self._save(state,**settings)
+
+    def enable_autonomous_handoff(self,chat_id,revision):
+        """Enable one explicit, bounded supervisor-to-chat handoff.
+
+        The saved MCP conversation URL is the target locator. The mode only
+        authorizes advisory delivery for this objective; it never grants
+        execution, permission changes, or recovery after a user stop.
+        """
+        state=self.read(chat_id)
+        if state["revision"]!=revision or revision==0:
+            raise Conflict("Read the current supervisor revision")
+        if not state.get("enabled") or state.get("state") in ("cancelled","deleted","done"):
+            raise Conflict("An active unfinished supervisor is required")
+        if state.get("pending_feedback"):
+            raise Conflict("Reconcile uncertain feedback before enabling handoff")
+        url=BridgeTranscript(self.store).remote(chat_id)
+        if not mcp_conversation_url("",url):
+            raise ValueError("The authenticated MCP conversation URL is required")
+        return self._save(state,automatic_feedback=True,feedback_url=url,
+                          handoff_mode="autonomous",review_provider="chatgpt",
+                          automatic_review=False,recommend_send=False,
+                          reason="autonomous_handoff_enabled")
 
     def stop_all(self):
         for chat_id in self.active():

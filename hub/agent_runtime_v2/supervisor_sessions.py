@@ -76,6 +76,7 @@ def session_status(service, chat_id: str) -> dict:
                 provider_capabilities=provider_capabilities(provider),
                 objective_id=plan.task_id, plan_version=plan.version,
                 profile_snapshot=state.get("supervision_profile"),
+                handoff_mode=state.get("handoff_mode","manual"),
                 connection_state="linked" if url else "connection_required",
                 lifecycle_state=state.get("state"), revision=state["revision"],
                 last_observation_at=activity.get("last_observed_at"),
@@ -89,4 +90,5 @@ def session_status(service, chat_id: str) -> dict:
                     remote_owner_approval_request_supported=True,
                     owner_approval_via_mcp_supported=False,
                     manual_url_required=False if url else None),
+                autonomous_handoff_enabled=state.get("handoff_mode","manual")=="autonomous",
                 remote_session_created=remote_created, remote_sent=False)
