@@ -11,7 +11,7 @@ $package=Join-Path $stage 'package'
 [IO.Directory]::CreateDirectory($src)|Out-Null
 [IO.Directory]::CreateDirectory((Join-Path $package 'bin'))|Out-Null
 try{
- foreach($name in @('OwnerBroker.cs','build.ps1','client.manifest','owner.manifest')){
+ foreach($name in @('OwnerBroker.cs','QRCoder.dll','QRCoder-LICENSE.txt','build.ps1','client.manifest','owner.manifest')){
   Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination (Join-Path $src $name)
  }
  & (Join-Path $src 'build.ps1') | Out-Host
