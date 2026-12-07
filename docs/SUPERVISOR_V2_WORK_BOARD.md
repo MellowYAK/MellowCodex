@@ -1,6 +1,6 @@
 # MellowCodex — Supervisor V2: לוח עבודה מרכזי לכל הצ'אטים
 
-**גרסת לוח: 21 | תאריך פתיחה: 2026-12-06 | מטרה: השלמה בפועל של מפקח ChatGPT עצמאי.**
+**גרסת לוח: 22 | תאריך פתיחה: 2026-12-06 | מטרה: השלמה בפועל של מפקח ChatGPT עצמאי.**
 
 ## 1. נקודת האמת והיקף העבודה
 
@@ -222,3 +222,10 @@ S4 / אינטגרטור: hub/app.py, hub/mcp_gateway.py, גרסאות, README, C
 - Source 07fcce8350e150b40c8dae5289395cac7e3ec51f published and remote verified. Corrected pytest invocation, actual 33 original/scoped regressions plus 5 synthetic runner tests passed. No existing acceptance test modified. Independent development test environment E:\AI\tools\guard-test-venv-stage43, 127 locked packages; retained for testing, not trusted for protected activation without owner review.
 - Installed Guard 0.1.1-9d12bd446a922fd3 has all 24 original source members matching baseline, manifest verified. Existing pinned interpreter equality and owner-only handover preserved. No actual protected release or runtime change. Candidate 97ceeb9455f948d7aae4922a1397e7e4 rev22 and failed receipt retained.
 - Next actual action: genuine owner review/provisioning of trusted independent test interpreter and protected Guard install/handover using existing scripts. After verified activation, rerun original test for same candidate with a new request id. Hub deployment, broker upgrade, genuine scoped owner grant and two-session acceptance remain open. No new roadmap steps; no MellowYak changes.
+
+### Stage 5 continuous local monitoring claim - 2026-12-07
+
+- Owner b543003a89ea4848bc5057135a3e29ca; user requested measured Stage 5 execution. Integration worktree E:\AI\worktrees\execution-supervisor-030, branch feature/supervisor-v2, baseline b41cf3c7473c26e3f06a6aa0a12845f1c6b03c48. Stage 4.6 scoped read-only advisory accepted per latest handoff; no browser delivery or continuation acceptance inferred. This is roadmap Stage 5, not a replacement of the historic S1-S4 integration table.
+- Claim: hub/bridge_controller.py, hub/agent_runtime_v2/supervisor_service.py if needed for local evidence consistency, new focused regression tests, release/version metadata and existing documentation. No OwnerBroker/Guard policy changes, no browser submission, no change to execution authorization, no Yak/Qt changes.
+- Measurable actions: (1) baseline and existing capabilities readback; (2) independent local monitoring while task or PLAY is busy; (3) accurate persisted evidence/blocked/completion status and existing multi-supervisor isolation; (4) focused regressions and existing acceptance preservation; (5) source publication and authorized Guard deployment if its gate passes; (6) read-only live health/status verification. Existing owner-confirmed browser delivery is separate and never triggered by periodic monitor.
+- Current: IN_PROGRESS; baseline read-only task 83ab855128d346178db02ac6804293dd completed. Coordination worktree E:\AI\worktrees\supervisor-v2-coord-stage5-b543003a, retain until final board update. No runtime changes yet.
