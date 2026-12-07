@@ -207,7 +207,7 @@ async def execution_supervision_draft(chat_id:str,body:ExecutionSupervisionDraft
 
 @app.post('/api/chats/{chat_id}/supervision/review')
 async def execution_supervision_review(chat_id:str,body:ExecutionSupervisionReview):
-    from .agent_runtime_v2.supervisor_advisor import review_plan
+    from .agent_runtime_v2.supervisor_advisor import review_plan,review_status
     from .conversations import Conversations
     Conversations(store).get(chat_id)
     result=await review_plan(engine,app.state.bridge.supervisor,chat_id,body.expected_revision)
@@ -228,6 +228,10 @@ async def execution_supervision_review_now(chat_id:str,body:ExecutionSupervision
     if state.get('pending_feedback'):
         raise Conflict('Reconcile uncertain feedback before review')
     if state.get('review_provider','local')=='local':
+        existing=review_status(service,chat_id)
+        if existing and existing.get('current'):
+            return {**existing,'revision':state['revision'],'advisory_only':True,
+                    'reused_existing_review':True}
         return await review_plan(engine,service,chat_id,body.expected_revision)
     if state.get('review_provider')=='chatgpt':
         return prepare_exchange(service,chat_id,body.expected_revision)

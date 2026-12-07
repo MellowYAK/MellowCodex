@@ -1542,4 +1542,4 @@ Focused tests/test_supervisor_stage6_profiles.py: 2 passed in 1.52s, task 6d37d0
 ## 2026-12-07 - Stage 6 session interface source check
 
 - `tests/test_supervisor_stage6_sessions.py`: 1 passed in 0.95 seconds after correcting the fixture assertion to use the anchor task ID. It checks existing-supervisor idempotency, exact linked worker URL, no invented reviewer session, provider capabilities and refusal to replace another objective.
-- Python syntax compilation succeeded for the four changed runtime modules. This is isolated source evidence; no Guard candidate, installed version, independent ChatGPT reviewer or live feedback delivery is claimed.
+- Python syntax compilation succeeded for the four changed runtime modules. A subsequent source-only change reuses a current annotation before local inference; it has not received a separate runtime check. No Guard candidate, installed version, independent ChatGPT reviewer or live feedback delivery is claimed.
