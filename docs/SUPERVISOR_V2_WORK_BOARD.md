@@ -1,6 +1,6 @@
 # MellowCodex — Supervisor V2: לוח עבודה מרכזי לכל הצ'אטים
 
-**גרסת לוח: 39 | תאריך פתיחה: 2026-12-06 | מטרה: השלמה בפועל של מפקח ChatGPT עצמאי.**
+**גרסת לוח: 40 | תאריך פתיחה: 2026-12-06 | מטרה: השלמה בפועל של מפקח ChatGPT עצמאי.**
 
 ## 1. נקודת האמת והיקף העבודה
 
@@ -51,6 +51,7 @@ S4 / אינטגרטור: hub/app.py, hub/mcp_gateway.py, גרסאות, README, C
 
 | זמן | Worker / משימה | פעולה | קומיט / ראיה | מצב / המשך |
 |---|---|---|---|---|
+| 2026-12-07 19:35 +02:00 | Stage 6 / reviewer delivery | אושרו שתי בקשות share_review; התאוששות מטיוטה מדויקת אומתה בפועל. שליחה חדשה נעצרה ב־ConnectTimeout לפני קבלת receipt, ו־Bridge מזהה מזהה לשונית משתנה. | feature/supervisor-v2 `41724f1`; Guard update `5be769f75df044b185aaafc893caeae2` ACTIVE_VERIFIED; VALIDATION.md | IN_PROGRESS: revision 27, send_uncertain. אין לשלוח שוב לפני `reviewer-collect` עם אימות מצב הלשונית המדויקת. לאחר מכן נדרש מחזור ביקורת ואישור נפרד. |
 | 2026-12-07 19:18 +02:00 | Stage 6 / reviewer delivery | אישור בעלים אמיתי ל־share_review התקבל; השליחה נחסמה לפני הפעלה. נוסף מסלול התאוששות מאומת ללא שליחה חוזרת. | feature/supervisor-v2 `4248ce0`; Guard update `ccb87e3a958c46f79c0bd4e83b9435ab` ACTIVE_VERIFIED; VALIDATION.md | IN_PROGRESS: דפדפן MellowCodex מציג `Loading chat…` בשיחת המפקח המדויקת, ולכן `reviewer-collect` מסרב בבטחה. יש להחזיר טעינת שיחה מלאה, לאמת not_sent, לקבל אישור בעלים חדש ולבצע מחזור חי. אין לסמן DONE. |
 | 2026-12-06 | היסטוריה / RC1 | פריסה ואימות | fe3a92d04661446990b78a5e163e7d10; 176 tests; cd157a6 | ACTIVE_VERIFIED, גרסת ביניים בלבד |
 | 2026-12-06 | היסטוריה / RC2 | פרסום handoff מאושר | 5cc98a02003afa429841525eac87c0d6c38c6716; 1 focused test passed | פורסם; לא נפרס |
