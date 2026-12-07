@@ -1272,4 +1272,4 @@ RC16 acceptance correction: restore original acceptance tests; verify current UR
 
 ## Unreleased - Stage 6 live acceptance correction
 
-- Fixed missing `review_status` import in the `review-now` route. Mandatory Guard regression passed 1/1; exact update `8cf43b035e0d4f2dae23a5506a3600ba` ACTIVE_VERIFIED. Live MCP provisioning and deterministic active-work advisory passed. Live active-work model inference and independent owner-confirmed remote review/delivery remain unverified.
+- Fixed missing `review_status` import in the `review-now` route. Mandatory Guard regression passed 1/1; exact update `8cf43b035e0d4f2dae23a5506a3600ba` ACTIVE_VERIFIED. Live MCP provisioning and deterministic active-work advisory passed. Live active-work model inference and independent owner-confirmed remote review/delivery remain unverified.\n## Unreleased - Stage 6 evidence binding\n\n- Reject metadata-only criteria, match exact tool arguments and action IDs, prevent implicit cross-step action reuse, and evaluate dependent steps only after prerequisites pass. Historical records are unchanged.\n

@@ -47,6 +47,47 @@ def packet(text, task_id, version):
         return False
 
 
+# Operational metadata describes a call, not the requested deliverable.
+_RESULT_METADATA=frozenset(("exit_code","verified","status","success","ok","truncated",
+    "shell","artifact","error","elapsed_ms","duration_ms","duration","timeout","timed_out",
+    "return_code","returncode","code","message","reason","request_id","action_id","task_id",
+    "timestamp","created","updated","count","size","length"))
+_ARG_METADATA=frozenset(("timeout","timeout_seconds","shell","request_id","limit","offset",
+    "max_lines","max_bytes","encoding","dry_run","force","confirm","user_confirmed"))
+_EXPECTED_FIELDS=frozenset(("tool","result_equals","args_equals","source_task_id",
+    "source_action_id","continuity_kind","reuse_from_step","reuse_reason"))
+
+def _meaningful(value):
+    if isinstance(value,str):
+        return bool(value.strip()) and value.strip().casefold() not in ("ok","success","done","true","false")
+    if isinstance(value,(list,dict)):
+        return any(_meaningful(v) for v in (value.values() if isinstance(value,dict) else value))
+    return False
+
+def _criterion_concrete(exp):
+    if set(exp)-_EXPECTED_FIELDS or not isinstance(exp.get("tool"),str) or not exp["tool"].strip():
+        return False
+    result=exp.get("result_equals")
+    args=exp.get("args_equals",{})
+    if not isinstance(result,dict) or not result or not isinstance(args,dict):
+        return False
+    for key in ("source_task_id","source_action_id","reuse_from_step","reuse_reason"):
+        if key in exp and (not isinstance(exp[key],str) or not exp[key].strip()):
+            return False
+    if bool(exp.get("reuse_from_step"))!=bool(exp.get("reuse_reason")):
+        return False
+    if exp.get("reuse_from_step") and not exp.get("source_action_id"):
+        return False
+    return bool(exp.get("source_action_id") or
+        any(k not in _ARG_METADATA and _meaningful(v) for k,v in args.items()) or
+        any(k not in _RESULT_METADATA and _meaningful(v) for k,v in result.items()))
+
+def _exact_fields(actual,expected):
+    # JSON serialization preserves bool/int and nested value type distinctions.
+    return isinstance(actual,dict) and all(k in actual and
+        json.dumps(actual[k],sort_keys=True,ensure_ascii=False)==
+        json.dumps(v,sort_keys=True,ensure_ascii=False) for k,v in expected.items())
+
 class Supervisor:
     def __init__(self, store):
         self.store=store
@@ -128,12 +169,15 @@ class Supervisor:
         # Only explicit deterministic, recorded-action criteria in this pilot.
         # Arbitrary semantic claims and bare successful exit codes do not qualify.
         for criterion in [c for s in plan.steps for c in s.acceptance]+list(plan.completion_criteria):
-            expected=criterion.expected
-            equals=expected.get("result_equals")
-            if (criterion.verifier_type!="custom" or not expected.get("tool")
-                or not isinstance(equals,dict) or not equals
-                or not any(k not in ("exit_code","verified","status","success","ok") for k in equals)):
-                raise ValueError("Each criterion needs a concrete recorded tool result, not a generic success flag")
+            if criterion.verifier_type!="custom" or not _criterion_concrete(criterion.expected):
+                raise ValueError("Each criterion needs a concrete recorded result, exact tool arguments or an exact action ID; generic success metadata is insufficient")
+        for step in plan.steps:
+            for criterion in step.acceptance:
+                reuse=criterion.expected.get("reuse_from_step")
+                if reuse and reuse not in step.dependencies:
+                    raise ValueError("Explicit evidence reuse must name a direct prerequisite and exact action ID")
+        if any(c.expected.get("reuse_from_step") for c in plan.completion_criteria):
+            raise ValueError("Final criteria already support matching verified step evidence")
         for criterion in [c for step in plan.steps for c in step.acceptance]+list(plan.completion_criteria):
             kind=criterion.expected.get("continuity_kind")
             if kind is not None and kind not in ("index","checkpoint"):
@@ -330,7 +374,7 @@ class Supervisor:
                 raise ValueError("Each step and completion require concrete criteria")
             result=[]
             for i,item in enumerate(items,1):
-                allowed={"description","tool","result_equals","source_task_id","continuity_kind"}
+                allowed={"description"}|_EXPECTED_FIELDS
                 if not isinstance(item,dict) or set(item)-allowed:
                     raise ValueError("Unknown or invalid criterion fields")
                 if not isinstance(item.get("description"),str) or not item["description"].strip():
@@ -480,9 +524,7 @@ class Supervisor:
         A review and exact tool result are required; shell exit alone is not
         enough. Never issue tools, read arbitrary files or synthesize effects.
         """
-        criteria=[(s.id,c) for s in plan.steps for c in s.acceptance]
-        criteria.extend((plan.steps[-1].id,c) for c in plan.completion_criteria)
-        result=[]
+        records=[]
         for task in tasks:
             if task["state"]!="done":continue
             review=self.store.latest_event(task["id"],"review_decision")
@@ -497,24 +539,72 @@ class Supervisor:
                 if attempt is not None and action["id"] not in attempt:continue
                 payload=action.get("result")
                 if action["state"]!="complete" or not isinstance(payload,dict) or payload.get("error") or payload.get("exit_code",0)!=0:continue
-                for sid,c in criteria:
-                    exp=c.expected
-                    if exp.get("source_task_id") and exp["source_task_id"]!=task["id"]:continue
-                    if not exp.get("source_task_id"):
-                        try:created=datetime.fromisoformat(action["created"]).timestamp()
-                        except (ValueError,TypeError):continue
-                        if created<state["request_created"]:continue
-                    if exp.get("tool")!=action["tool"]:continue
-                    if not all(k in payload and type(payload[k]) is type(v) and payload[k]==v for k,v in exp["result_equals"].items()):continue
-                    # Current observation of the durable record, rather than
-                    # pretending a historic live filesystem check is fresh.
-                    ident=hashlib.sha256((plan.task_id+str(plan.version)+sid+c.id+action["id"]).encode()).hexdigest()
-                    digest=hashlib.sha256(json.dumps(payload,sort_keys=True,default=str).encode()).hexdigest()
-                    result.append(Evidence(evidence_id=ident,task_id=plan.task_id,step_id=sid,
-                        source="tool",observed_at=now,tool_call_id=action["id"],content_hash=digest,
-                        sanitized_payload={"criterion_id":c.id,"verified":True},
-                        provenance={"plan_version":plan.version,"status":"SUCCESS","verified_by":"deterministic",
-                                    "source_task_id":task["id"],"source_review_seq":review["seq"]}))
+                records.append((task,action,review))
+
+        def matches(record,criterion):
+            task,action,_=record
+            exp=criterion.expected
+            # Apply the same admission rule to already persisted active plans;
+            # old weak predicates cannot acquire new positive evidence.
+            if criterion.verifier_type!="custom" or not _criterion_concrete(exp):return False
+            if exp.get("source_task_id") and exp["source_task_id"]!=task["id"]:return False
+            if exp.get("source_action_id") and exp["source_action_id"]!=action["id"]:return False
+            if not exp.get("source_task_id"):
+                try:created=datetime.fromisoformat(action["created"]).timestamp()
+                except (ValueError,TypeError,KeyError):return False
+                if created<state["request_created"]:return False
+            return (exp["tool"]==action["tool"] and
+                _exact_fields(action.get("args",{}),exp.get("args_equals",{})) and
+                _exact_fields(action["result"],exp["result_equals"]))
+
+        result=[]
+        owners={}
+        passed=set()
+        def attest(sid,c,record):
+            task,action,review=record
+            ident=hashlib.sha256((plan.task_id+str(plan.version)+sid+c.id+action["id"]).encode()).hexdigest()
+            digest=hashlib.sha256(json.dumps(action["result"],sort_keys=True,default=str).encode()).hexdigest()
+            result.append(Evidence(evidence_id=ident,task_id=plan.task_id,step_id=sid,
+                source="tool",observed_at=now,tool_call_id=action["id"],content_hash=digest,
+                sanitized_payload={"criterion_id":c.id,"verified":True},
+                provenance={"plan_version":plan.version,"status":"SUCCESS","verified_by":"deterministic",
+                            "source_task_id":task["id"],"source_review_seq":review["seq"]}))
+
+        # Allocate each action to at most one step by default. Explicit reuse
+        # is permitted only for a named verified prerequisite and exact ID.
+        for step in plan.steps:
+            if not set(step.dependencies)<=passed:continue
+            checks=[]
+            for criterion in step.acceptance:
+                reuse=criterion.expected.get("reuse_from_step")
+                chosen=None
+                for record in records:
+                    aid=record[1]["id"]
+                    owner=owners.get(aid)
+                    if reuse:
+                        if reuse not in step.dependencies or reuse not in passed or owner!=reuse:continue
+                    elif owner not in (None,step.id):
+                        continue
+                    if matches(record,criterion):
+                        chosen=record
+                        break
+                if chosen is not None:
+                    owners.setdefault(chosen[1]["id"],step.id)
+                    attest(step.id,criterion,chosen)
+                if criterion.required:checks.append(chosen is not None)
+            if checks and all(checks):passed.add(step.id)
+
+        # Final predicates may reuse actual verified step actions. A separate
+        # final-only action is eligible only after every step has passed.
+        all_passed=len(passed)==len(plan.steps)
+        for criterion in plan.completion_criteria:
+            if criterion.expected.get("reuse_from_step"):continue
+            for record in records:
+                owner=owners.get(record[1]["id"])
+                if owner not in passed and not (all_passed and owner is None):continue
+                if matches(record,criterion):
+                    attest(plan.steps[-1].id,criterion,record)
+                    break
         return result
 
     def recent_objective_actions(self,state,tasks):
