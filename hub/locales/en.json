@@ -453,5 +453,6 @@
   "supervision.workspace.auto_status_disable": "Disable automatic status requests",
   "supervision.workspace.auto_status_confirm": "Allow bounded status-only requests for this objective when a report is missing and the exact worker is idle? This does not authorize continuation.",
   "supervision.workspace.auto_status_disable_confirm": "Disable automatic status requests for this objective?",
-  "supervision.workspace.auto_status_note": "Uses the existing bound worker and request limit. Stops on pause, changed objective, uncertain delivery or active work."
+  "supervision.workspace.auto_status_note": "Uses the existing bound worker and request limit. Stops on pause, changed objective, uncertain delivery or active work.",
+  "supervision.workspace.workflow_review_delivery_ready": "Approved review packet ready for exact idle reviewer"
 }

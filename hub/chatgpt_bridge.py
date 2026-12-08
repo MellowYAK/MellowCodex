@@ -303,12 +303,14 @@ class ChatGPTBridge:
         await page.reload(wait_until='domcontentloaded',timeout=15000)
         return True
 
-    async def open_conversation(self,url=None):
+    async def open_conversation(self,url=None,*,existing_only=False):
         if self.pending:
             raise ObservationError('Reconcile the pending message before opening another conversation')
         self.opening_stage='initial_inventory'
         inventory=await self.browser.tabs()
         matching=[t for t in inventory['tabs'] if url and t['url']==url]
+        if existing_only and len(matching)!=1:
+            raise ObservationError('Exact existing conversation unavailable or ambiguous; no tab opened')
         if len(matching)>1:
             known=[t for t in matching if t['id']==self.tab_id and self.bound_url==url]
             if len(known)!=1:

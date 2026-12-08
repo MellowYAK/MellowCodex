@@ -210,7 +210,7 @@ class BridgeController:
                         and self.transcript.remote(chat_id)==url and getattr(self.bridge,"bound_url",None)==url)
         return {"url":url,"packet":review,"authorize":current}
 
-    async def select_context(self,chat_id=None,project_id=None,*,feedback_only=False):
+    async def select_context(self,chat_id=None,project_id=None,*,feedback_only=False,existing_only=False):
         conversations=Conversations(self.engine.store)
         explicit=bool(chat_id)
         if not chat_id:
@@ -239,7 +239,10 @@ class BridgeController:
             raise ValueError('Reconcile the saved target conversation before feedback')
         self.save()
         was_enabled=self.state.get('enabled',False)
-        await self.bridge.open_conversation(remote)
+        if existing_only:
+            await self.bridge.open_conversation(remote,existing_only=True)
+        else:
+            await self.bridge.open_conversation(remote)
         previous=self.transcript.session(chat_id) if remote else None
         maximum=self.state.get('max_steps',8);presentation=self.state.get('presentation','split')
         self.state=previous or dict(chat_id=chat_id,objective='',seen=[],seen_user_ids=[],own_user_ids=[],own_texts=[],authorized_user_id=None,latest_user_id=None,latest_user_order=-1,pending_outbound_text=None,steps=0,action_ids=[],run_id=uuid.uuid4().hex,phase='idle',max_steps=maximum,presentation=presentation)
@@ -944,6 +947,7 @@ class BridgeController:
         # Independent observation uses the existing connected browser only.
         # Keep its status separate from receipt/report and send authorization.
         observer=getattr(self.bridge,'observe_linked_activity',None)
+        samples={}
         if observer and active_chats:
             snapshots=[self.supervisor.read(c) for c in active_chats]
             urls={u for s in snapshots for _,u in self.supervisor.activity_targets(s).values() if u}
@@ -1103,6 +1107,15 @@ class BridgeController:
                     except (OSError,RuntimeError,ValueError,KeyError,Conflict) as exc:
                         self._supervisor_error=type(exc).__name__+': '+str(exc)[:300]
                     return
+        # A protected, exact-packet owner share receipt is the only grant for
+        # this lane. It is distinct from status-only or continuation consent.
+        from .agent_runtime_v2.supervisor_reviewer_delivery import maybe_send_approved_review
+        for chat_id in monitored:
+            try:
+                result=await maybe_send_approved_review(self,chat_id,samples)
+                if result is not None:return
+            except (OSError,RuntimeError,ValueError,KeyError,Conflict) as exc:
+                self._supervisor_error=type(exc).__name__+': '+str(exc)[:300]
         dispatchable=[chat_id for chat_id in monitored
                       if self.supervisor.read(chat_id).get('handoff_mode')=='autonomous']
         if not dispatchable:

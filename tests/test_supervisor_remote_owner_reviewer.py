@@ -225,3 +225,54 @@ def test_stale_owner_request_not_consumed(tmp_path,monkeypatch):
     with pytest.raises(Conflict):
         owner.complete(svc,request["ticket"],"123456")
     assert tickets[request["ticket"]]["state"]=="pending"
+
+
+
+def test_approved_review_scheduler_exact_idle_and_once(tmp_path,monkeypatch):
+    from hub.agent_runtime_v2.supervisor_reviewer_delivery import maybe_send_approved_review
+    from test_supervisor_service import remote
+    store,_,worker,log,svc,anchor,plan,_,_=setup(tmp_path)
+    reviewed(store,anchor,'A');s=svc.evaluate(worker)
+    s=configure_provider(svc,worker,s['revision'],'chatgpt')
+    s=svc.observe_worker(worker,remote(plan,text='A verified; B open.'),s['revision'])
+    ctrl,calls=fixture_controller(svc,log,worker)
+    created=asyncio.run(create_reviewer(ctrl,worker,s['revision'],'scheduled-fixture',True))
+    preview=prepare_exchange(svc,worker,created['revision']);record=created['reviewer_session']
+    reviewer=record['reviewer_chat_id'];worker_url=log.remote(worker)
+    worker_report=svc.worker_observation(svc.read(worker))
+    def sample(u,r):return dict(generating=False,composer=True,user_id=u,reply_id=r,reply_user_id=u)
+    samples={worker_url:sample(worker_report['request_id'],worker_report['reply_id']),REVIEWER_URL:sample('boot-user','boot-reply')}
+    original_read=ctrl.bridge.read
+    async def read():return {**(await original_read()),'generating':False}
+    ctrl.bridge.read=read
+    async def observe(urls):
+        assert urls=={worker_url,REVIEWER_URL}
+        return samples
+    ctrl.bridge.observe_linked_activity=observe
+    original_select=ctrl.select_context
+    async def select(chat,*,existing_only=False):
+        assert existing_only and chat==reviewer
+        await original_select(chat)
+        ctrl.bridge.bound_url=REVIEWER_URL
+    ctrl.select_context=select
+    async def exercise():
+        assert await maybe_send_approved_review(ctrl,worker,samples) is None
+        fake_broker(monkeypatch)
+        req=owner.request(svc,worker,svc.read(worker)['revision'],'share_review',FP)
+        owner.complete(svc,req['ticket'],'123456')
+        assert svc.reporting_stage(svc.read(worker))=='review_delivery_ready'
+        samples[worker_url]['generating']=True
+        assert await maybe_send_approved_review(ctrl,worker,samples) is None
+        samples[worker_url]['generating']=False
+        samples[REVIEWER_URL]['draft_present']=True
+        assert await maybe_send_approved_review(ctrl,worker,samples) is None
+        samples[REVIEWER_URL]['draft_present']=False
+        ctrl.state['chat_id']='unrelated'
+        assert await maybe_send_approved_review(ctrl,worker,samples) is None
+        ctrl.state['chat_id']=worker;ctrl.bridge.bound_url=worker_url
+        sent=await maybe_send_approved_review(ctrl,worker,samples)
+        assert sent['reviewer_packet_sent'] and not sent['execution_authorized']
+        assert len(calls)==2 and ctrl.state['chat_id']==reviewer
+        assert await maybe_send_approved_review(ctrl,worker,samples) is None
+        assert len(calls)==2
+    asyncio.run(exercise())

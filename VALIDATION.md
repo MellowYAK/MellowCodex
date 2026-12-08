@@ -1698,3 +1698,7 @@ The authenticated local owner may explicitly enable or revoke a dedicated status
 - Source a81ef2106b715522d1c2442756f057c6a5aa631c; Guard f551dfb657414a2396689d3cf1c3895a ACTIVE_VERIFIED; candidate baadff7337284b0a853397e0731240d1 revision 66.
 - Source 23/23 focused tests; Guard gate 11/11 exit 0; installed 0.32.0rc20 verified; Hub and supervisor healthy.
 - Stage 2 development/deployment: bounded status-only requests after dedicated local owner opt-in, existing exact bound worker send lane, no continuation authority. No live grant activated. Full two-chat live acceptance deferred to final integration. No automatic tab navigation.
+
+### RC21 ? Stage 3 approved evidence delivery
+
+The existing supervisor monitor schedules delivery of the exact independently protected-owner-approved evidence packet. Fresh exact idle worker and reviewer observations and current report/packet identity are required; the existing sender rechecks the approval, reserves the delivery and observes the receipt. Only an already-open uniquely matched reviewer tab can be selected automatically, never a new tab or unrelated context. Unapproved, stale, expired, busy, blocked or uncertain deliveries remain unsent. Separate protected exact-packet share approval remains required; no new grant or execution authority. EN/HE/RU workflow distinguishes a prepared preview from an approved packet waiting for delivery. Focused source tests 18/18; final live two-chat acceptance deferred.

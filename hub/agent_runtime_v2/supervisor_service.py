@@ -903,6 +903,10 @@ class Supervisor:
             from .supervisor_advisor import basis
             _,_,_,digest=basis(self,state["chat_id"])
             if pending.get("basis")==digest:
+                grant=pending.get('mcp_handoff') or {}
+                if ((grant.get('remote_owner_binding') or {}).get('operation')=='share_review'
+                        and grant.get('owner_approval_ticket') and grant.get('expires_at',0)>time.time()):
+                    return "review_delivery_ready"
                 return "review_preview"
             if review.get("provider")=="chatgpt" and review.get("basis")==digest:
                 return "blocked" if review.get("classification") in ("blocked","uncertain") else "review_recorded"
