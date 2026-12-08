@@ -1712,3 +1712,9 @@ The existing supervisor monitor schedules delivery of the exact independently pr
 ### RC22 ? Stage 4 task lifecycle
 
 Current worker reports must match the independently observed exact idle turn. Busy, blocked, newer or inconsistent observations prevent premature completion; pending review/effects prevent new feedback. Verified completion uses the existing deterministic verifier and required independent review gate, records exact terminal identity in the supervisor document and exposes it via the existing advisory readback. Stop, owner approval and existing continuation authority remain unchanged. Initial focused run 38/39 passed; inconsistent synthetic same-turn ID fixture corrected to assert rejection and matched acceptance; affected monitoring suite 14/14 passed. No live acceptance or new remote grants.
+
+
+### RC22 deployment checkpoint (2026-12-08)
+- Source 31ff9788b6fa5e40af221d7cb5600081f2925e55; Guard e98011f5bc304fdbbd7a865b2b2de754 ACTIVE_VERIFIED; candidate f420c4c12fd14db689c47026eb475b64 revision 68.
+- Initial focused run 38/39; inconsistent synthetic report identity corrected with explicit negative assertion; affected monitoring 14/14 passed. Mandatory Guard gate 14/14 exit 0; installed 0.32.0rc22 exact hash verified; Hub and supervisor healthy.
+- Stage 4 development/deployment: existing lifecycle fences independent activity and newer/mismatched reports, persists verified completion identity, retains existing evidence, review, authorization and stop gates. No new dispatch authority or live grants. Full two-chat live acceptance remains deferred.
