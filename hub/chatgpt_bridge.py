@@ -248,9 +248,25 @@ class ChatGPTBridge:
             page=await self.browser.select_tab(self.tab_id)
         if urlsplit(page.url).hostname!='chatgpt.com':raise ObservationError('Connected tab is no longer on ChatGPT')
         if self.bound_url and page.url!=self.bound_url and not await self.adopt_final_url(page,self.tab_id):raise ObservationError('The connected ChatGPT conversation changed. Reconnect explicitly; no other conversation will be used.')
+        observed=await asyncio.wait_for(page.evaluate(STATE_JS),8)
         if not self.bound_url and self.pending and is_conversation_url(page.url):
-            self.bound_url=page.url;self.save_binding(page.url)
-        return await asyncio.wait_for(page.evaluate(STATE_JS),8)
+            # Persist the final identity only after the exact submitted message
+            # is observed on the original browser target and instance.
+            pending=self.pending
+            expected=pending.get('submitted_text') or pending.get('text','')
+            matches=[m for m in observed.get('user_messages',[])
+                     if m.get('id') and m['id'] not in pending.get('user_ids',[])
+                     and expected and submitted_text_matches(expected,m.get('text',''))]
+            if (pending.get('submission_started') is True
+                    and pending.get('target_id') and pending['target_id']==self.tab_id
+                    and pending.get('browser_instance')
+                    and pending['browser_instance']==getattr(self.browser,'instance',None)
+                    and self.browser.page is page and observed.get('url')==page.url
+                    and len(matches)==1
+                    and pending.get('user_id') in (None,matches[0]['id'])):
+                if getattr(self,'on_binding_changed',None):self.on_binding_changed(page.url)
+                self.bound_url=page.url;self.save_binding(page.url)
+        return observed
 
     async def changed_conversation(self):
         active=await self.browser.native_active_tab()
@@ -455,6 +471,7 @@ class ChatGPTBridge:
         if expected_turn is not None:check_turn(current,owned_draft=text)
         self.opening_stage='send_activation'
         if getattr(self,'on_submission',None):self.on_submission()
+        self.pending.update(submission_started=True,target_id=target,browser_instance=instance,submitted_text=text)
         await send.press('Enter',timeout=8000)
         self.opening_stage='send_receipt_wait'
         for _ in range(120):

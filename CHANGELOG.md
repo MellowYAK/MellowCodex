@@ -1334,3 +1334,8 @@ Automatic reviewer creation before worker linking, saved reviewer selection and 
 ### RC26 - Stage 7 reviewer receipt binding repair
 
 - Live RC25 acceptance reported a sent bootstrap and received acknowledgment with no saved reviewer URL. Preserve the actual receipt before resolving the final URL and reconcile only the original recorded browser target and exact bootstrap receipt. Do not create a second chat or resend a delivered bootstrap. Owner approval and worker identity requirements remain unchanged.
+
+### RC27 - Stage 8 durable reviewer linking
+
+- Persist the final conversation URL at the exact submitted-message transition using the original browser target and instance, not only at initial delivery.
+- An explicitly selected existing reviewer URL can recover the same delivered bootstrap after browser restart, requiring its original receipt and message. No duplicate reviewer or send; existing identity and owner gates remain unchanged.
