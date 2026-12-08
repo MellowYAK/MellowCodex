@@ -1752,3 +1752,9 @@ Automatic reviewer creation before worker linking, saved reviewer selection and 
 - Both scoped updates are from the same published source. Guard limits required two activations. Runtime RC25 version included in the second update.
 - Prior source and mandatory Guard tests passed before the final activation; no additional tests requested or run. Live two-chat customer acceptance remains outstanding.
 - Explicit reviewer creation, saved reviewer selection, URL/ID attachment and persistent identity linkage implemented. Automatic identity recognition requires actual client-supplied conversation URL or URL-bearing key. Owner approval gates retained.
+
+### Stage 8 — RC26 reviewer binding repair (2026-12-08)
+
+- Source commit `3a3728e895c62e2fb7a216bc11bed654bd077c7b`: save the bootstrap receipt before resolving the final URL and reconcile only the original recorded browser instance/target and exact bootstrap receipt. Existing reciprocal identity and owner approval requirements remain in place.
+- Guard candidate `46f262b865564c5b81f40f87ba76a6e7`, revision 73; mandatory deployment gate 8/8 passed. Update `48c5db5f7b54461f95777e70bd2c88e1` returned `ACTIVE_VERIFIED` on activation. No additional optional test suite was run.
+- The existing live reviewer observation subsequently returned `INVALID_ARGUMENT`; the saved reviewer remained `connection_attention`, with no URL, and the worker URL remained missing. No duplicate reviewer or new message was created. Subsequent Hub round trips and shared health probe could not be verified; the existing repair route also returned `INVALID_ARGUMENT`. This is not evidence of successful live recovery. Live acceptance remains open.
