@@ -1310,3 +1310,7 @@ Read-only report intake from exact linked unselected MCP workers, existing task/
 ### RC20 ? Stage 2 bounded automatic status requests
 
 The authenticated local owner may explicitly enable or revoke a dedicated status-only grant for the current exact MCP objective. The existing monitor connects status_due to the existing bound-worker send lane, rechecking exact idle turn, local activity, task identity, budget and duplicate receipt/attempt fences. No automatic continuation authority, automatic tab navigation or live grant activation. EN/HE/RU UI controls use the existing locale catalog. 23 focused monitoring/status tests passed. Full live two-chat acceptance remains deferred.
+
+### RC21 ? Stage 3 approved evidence delivery
+
+The existing supervisor monitor schedules delivery of the exact independently protected-owner-approved evidence packet. Fresh exact idle worker and reviewer observations and current report/packet identity are required; the existing sender rechecks the approval, reserves the delivery and observes the receipt. Only an already-open uniquely matched reviewer tab can be selected automatically, never a new tab or unrelated context. Unapproved, stale, expired, busy, blocked or uncertain deliveries remain unsent. Separate protected exact-packet share approval remains required; no new grant or execution authority. EN/HE/RU workflow distinguishes a prepared preview from an approved packet waiting for delivery. Focused source tests 18/18; final live two-chat acceptance deferred.

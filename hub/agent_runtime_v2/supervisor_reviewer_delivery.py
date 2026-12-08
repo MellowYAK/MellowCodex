@@ -35,7 +35,43 @@ def approved(service,worker,state,packet,record,fingerprint):
         raise Conflict("Exact current protected owner approval required")
     return pending,grant
 
-async def send_review(controller,worker,revision,fingerprint):
+def exact_idle_sample(sample,user_id,reply_id):
+    return bool(sample and user_id and reply_id and sample.get('generating') is False
+        and sample.get('composer') and sample.get('user_id')==user_id
+        and sample.get('reply_id')==reply_id and sample.get('reply_user_id')==user_id
+        and not any(sample.get(k) for k in ('draft_present','overlay','login_required',
+            'rate_limited','approval_required','policy_blocked','user_paused','conversation_load_error')))
+
+
+def approved_schedule(service,worker,state,samples):
+    # Cheap read-only filter. The actual protected receipt is reverified by
+    # approved() in the existing sender under the shared lock.
+    if not state.get('enabled') or service.reporting_stage(state)!='review_delivery_ready':return None
+    pending=state.get('external_review_pending') or {}
+    grant=pending.get('mcp_handoff') or {};binding=grant.get('remote_owner_binding') or {}
+    if not (binding.get('operation')=='share_review' and binding.get('connector_fingerprint')
+            and grant.get('owner_approval_ticket') and grant.get('expires_at',0)>time.time()):return None
+    record,worker_url=reviewer_binding(service,worker,state)
+    delivery=record.get('review_delivery') or {}
+    if delivery and (delivery.get('state')!='reply_recorded' or delivery.get('review_id')==pending.get('review_id')):return None
+    report=service.worker_observation(state) or {}
+    if not service.worker_report_current(state,report):return None
+    if not exact_idle_sample(samples.get(worker_url),report.get('request_id'),report.get('reply_id')):return None
+    if not exact_idle_sample(samples.get(record['reviewer_url']),record.get('last_user_id'),record.get('last_reply_id')):return None
+    return binding['connector_fingerprint']
+
+
+async def maybe_send_approved_review(controller,worker,samples):
+    service=controller.supervisor;state=service.read(worker)
+    if not (fingerprint:=approved_schedule(service,worker,state,samples)):return None
+    if controller.engine.lock.locked():return None
+    record=state['reviewer_session'];reviewer=record['reviewer_chat_id']
+    if controller.state.get('chat_id') not in (worker,reviewer):return None
+    idle(controller)
+    return await send_review(controller,worker,state['revision'],fingerprint,scheduled=True)
+
+
+async def send_review(controller,worker,revision,fingerprint,*,scheduled=False):
     service=controller.supervisor
     if controller.engine.lock.locked():
         raise Conflict("Browser busy")
@@ -51,18 +87,36 @@ async def send_review(controller,worker,revision,fingerprint):
         pending,grant=approved(service,worker,state,packet,record,fingerprint)
         idle(controller)
         reviewer,url=record["reviewer_chat_id"],record["reviewer_url"]
+        if scheduled:
+            # Recheck both exact pages under the same lock immediately before
+            # selecting an already-open reviewer. No tab creation or guessing.
+            worker_url=controller.transcript.remote(worker)
+            fresh=await controller.bridge.observe_linked_activity({worker_url,url})
+            if approved_schedule(service,worker,state,fresh)!=fingerprint:
+                raise Conflict('Worker report or reviewer idle observation changed')
+            if controller.state.get('chat_id') not in (worker,reviewer):raise Conflict('Unrelated browser context')
         if controller.state.get("chat_id")!=reviewer:
-            await controller.select_context(reviewer)
+            if scheduled:
+                await controller.select_context(reviewer,existing_only=True)
+            else:
+                await controller.select_context(reviewer)
         page=await controller.bridge.read()
         exact_target(controller,worker,record,page.get("url"))
         user_id,reply_id=record.get("last_user_id"),record.get("last_reply_id")
         observed=reply_for(page,user_id)
         if (not observed or observed.get("id")!=reply_id or page.get("draft","").strip()
+                or (scheduled and (page.get("generating") is not False or not page.get("composer") or page.get("conversation_load_error")))
                 or any(page.get(k) for k in ("rate_limited","approval_required","policy_blocked","user_paused"))):
             raise Conflict("Reviewer turn changed; no review sent")
         # Recheck after opening the exact target, then reserve before send.
         current,current_packet,_=_snapshot(service,worker,revision)
         approved(service,worker,current,current_packet,record,fingerprint)
+        if scheduled:
+            fresh=await controller.bridge.observe_linked_activity({worker_url,url})
+            if approved_schedule(service,worker,current,fresh)!=fingerprint:
+                raise Conflict('Exact approved review no longer ready')
+            current,current_packet,_=_snapshot(service,worker,revision)
+            approved(service,worker,current,current_packet,record,fingerprint)
         delivery=dict(review_id=pending["review_id"],context_digest=packet["context_digest"],
                       state="sending",owner_ticket=grant["owner_approval_ticket"])
         record={**record,"review_delivery":delivery}
