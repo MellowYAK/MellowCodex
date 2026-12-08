@@ -1708,3 +1708,7 @@ The existing supervisor monitor schedules delivery of the exact independently pr
 - Source a1d7af30436cd0e90b304f0cbf53fb3881c57da4; Guard f00635eac1144fe4be531ef013fe24b1 ACTIVE_VERIFIED; candidate 09743a326a1b413badca6e2d5065ba3f revision 67.
 - Source 18 focused tests; Guard gate 6/6 exit 0; installed 0.32.0rc21 exact hash verified; Hub and supervisor healthy.
 - Stage 3: scheduled delivery of exact independently protected-owner-approved reviewer evidence, fresh idle observations, exact existing recipient tab, existing receipt and duplicate prevention. Separate exact-packet share approval remains mandatory. No live grant or message; final live two-chat acceptance deferred.
+
+### RC22 ? Stage 4 task lifecycle
+
+Current worker reports must match the independently observed exact idle turn. Busy, blocked, newer or inconsistent observations prevent premature completion; pending review/effects prevent new feedback. Verified completion uses the existing deterministic verifier and required independent review gate, records exact terminal identity in the supervisor document and exposes it via the existing advisory readback. Stop, owner approval and existing continuation authority remain unchanged. Initial focused run 38/39 passed; inconsistent synthetic same-turn ID fixture corrected to assert rejection and matched acceptance; affected monitoring suite 14/14 passed. No live acceptance or new remote grants.
