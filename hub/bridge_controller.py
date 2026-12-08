@@ -378,6 +378,12 @@ class BridgeController:
             # Existing browser path; the MCP transport is not changed.
             await self.select_context(chat_id,feedback_only=True)
             observed=await self.bridge.read()
+            for _ in range(8):
+                if (observed.get("composer") or observed.get("url")!=expected_url
+                        or any(observed.get(k) for k in ("login_required","conversation_load_error","overlay"))):
+                    break
+                await asyncio.sleep(.5)
+                observed=await self.bridge.read()
             validate()
             if (self.state.get("chat_id")!=chat_id
                     or getattr(self.bridge,"bound_url",None)!=expected_url
