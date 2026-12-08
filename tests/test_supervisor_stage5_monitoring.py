@@ -357,3 +357,32 @@ def test_final_review_requires_exact_independent_confirmed_receipt(tmp_path):
     state=svc._save(state,semantic_review=review,external_review_history=[review])
     assert svc.final_review_current(state)
     assert svc.evaluate(chat)["state"]=="done"
+
+
+def test_independent_activity_projection_without_selected_tab(tmp_path):
+    from test_supervisor_service import URL
+    store,chats,chat,log,svc,anchor,plan,_,_=setup(tmp_path)
+    controller=BridgeController.__new__(BridgeController)
+    controller.supervisor=svc
+    controller.engine=SimpleNamespace(jobs={},lock=asyncio.Lock(),store=store)
+    controller.state={'chat_id':'unrelated','enabled':False}
+    controller.transcript=log
+    sample={'generating':True,'composer':True}
+    async def observe(urls):
+        assert urls=={URL}
+        return {URL:dict(sample)}
+    controller.bridge=SimpleNamespace(observe_linked_activity=observe)
+    async def exercise():
+        controller._supervisor_poll_at=-100
+        await controller.supervisor_tick()
+        assert svc.activity_summary(svc.read(chat))['worker']['remote_state']=='generating'
+        sample.update(generating=False,user_id='u',reply_id='r',reply_user_id='u')
+        controller._supervisor_poll_at=-100
+        await controller.supervisor_tick()
+        assert svc.activity_summary(svc.read(chat))['worker']['remote_state']=='idle'
+        sample.update(rate_limited=True)
+        controller._supervisor_poll_at=-100
+        await controller.supervisor_tick()
+        assert svc.activity_summary(svc.read(chat))['worker']['remote_state']=='blocked'
+        assert controller.state=={'chat_id':'unrelated','enabled':False}
+    asyncio.run(exercise())

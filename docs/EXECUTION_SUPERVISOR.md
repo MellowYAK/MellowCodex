@@ -241,3 +241,7 @@ The protected native broker must be installed through an independently owner-app
 The existing monitor observes exact bound worker turns, correlates report identity with local task/action evidence, prepares a local review preview and collects an already-approved exact reviewer receipt. Explicit autonomous ChatGPT mode cannot close an objective without current deterministic criteria, a current observed report and an independently observed no-findings review confirmed by the owner on the exact submission. The model annotation alone is never completion or execution authority. Unknown generation is not idle. The current owner-requested status-only and protected share/confirm routes remain mandatory; a generic handoff does not authorize unattended new disclosure or status sends.
 
 RC17 reporting lifecycle deployed on 2026-12-08 through Guard update 4babac05cf814a45be4e053227fbf1ed (ACTIVE_VERIFIED). Exact staged gate 10/10; installed version and health read back. New live two-chat acceptance is not asserted.
+
+### RC18 ? Stage 1 linked-chat activity
+
+Observation-only worker/reviewer activity for exact linked open pages on the existing connected browser; separate local task status and remote generation status. No selection, navigation or send authority. Missing or ambiguous pages are unknown. Focused monitor suite: 11 passed; deployment and live two-chat observation not yet verified.

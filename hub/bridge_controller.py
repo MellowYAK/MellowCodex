@@ -912,6 +912,22 @@ class BridgeController:
         # must not hide another chat's progress; a stale CAS in one chat must
         # not starve the others. Remote delivery remains a separate lane.
         active_chats=self.supervisor.active()
+        # Independent observation uses the existing connected browser only.
+        # Keep its status separate from receipt/report and send authorization.
+        observer=getattr(self.bridge,'observe_linked_activity',None)
+        if observer and active_chats:
+            snapshots=[self.supervisor.read(c) for c in active_chats]
+            urls={u for s in snapshots for _,u in self.supervisor.activity_targets(s).values() if u}
+            try:
+                async with asyncio.timeout(3):
+                    samples=await observer(urls)
+            except Exception:
+                samples={}
+            for snapshot in snapshots:
+                try:
+                    self.supervisor.observe_chat_activity(snapshot,samples)
+                except (OSError,RuntimeError,ValueError,KeyError,Conflict) as exc:
+                    self._supervisor_error=type(exc).__name__+': '+str(exc)[:300]
         observed_chat=None
         attempted_chat=None
         worker=self.state.get("chat_id")

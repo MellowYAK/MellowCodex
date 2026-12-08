@@ -208,6 +208,7 @@ class Supervisor:
                 "automatic_feedback":bool(data.get("automatic_feedback"))})
             state=self.read(row["chat_id"])
             result[-1]["reporting_stage"]=self.reporting_stage(state)
+            result[-1]["chat_activity"]=self.activity_summary(state)
             worker=self.worker_summary(state)
             if worker:
                 result[-1]["worker_observation"]=worker
@@ -748,6 +749,61 @@ class Supervisor:
         annotation=confirmed_external_annotation(self,state["chat_id"],state["revision"],inspection=True)
         return bool(annotation and annotation.get("current") and annotation.get("classification")=="no_findings")
 
+    def activity_targets(self,state):
+        """Only exact existing transcript bindings in this objective."""
+        transcript=BridgeTranscript(self.store)
+        worker=state['chat_id'];url=transcript.remote(worker)
+        targets={'worker':(worker,url if url and transcript.local(url)==worker else None)}
+        record=state.get('reviewer_session') or {}
+        reviewer=record.get('reviewer_chat_id');remote=record.get('reviewer_url')
+        if (reviewer and reviewer!=worker and record.get('objective_id')==state['task_id']
+                and record.get('plan_version')==state['plan_version']):
+            targets['reviewer']=(reviewer,remote if remote and transcript.remote(reviewer)==remote
+                                  and transcript.local(remote)==reviewer else None)
+        return targets
+
+    def activity_summary(self,state):
+        """Observation-only projection; not used by any dispatch/completion gate."""
+        saved=state.get('chat_activity') or {}
+        current={}
+        for role,(chat,url) in self.activity_targets(state).items():
+            item=saved.get(role) or {}
+            valid=(item.get('chat_id')==chat and item.get('target_url')==url
+                   and item.get('task_id')==state['task_id'] and item.get('plan_version')==state['plan_version'])
+            remote=item.get('remote_state','unknown') if valid and state.get('enabled') else 'unknown'
+            tasks=self.tasks(chat)
+            active=[t for t in tasks if t['state'] in ('queued','running','verifying')]
+            pending=any(a['state']=='pending' for t in active for a in self.store.actions(t['id']))
+            last=tasks[-1]['state'] if tasks else None
+            local=('waiting_tool' if pending else 'mcp_running' if active else
+                   {'waiting_user':'waiting_user','waiting_desktop':'waiting_desktop','waiting_review':'waiting_review',
+                    'paused':'paused','cancelled':'stopped','failed':'failed'}.get(last,'no_active_task'))
+            current[role]={'chat_id':chat,'remote_state':remote,'local_state':local,
+                           'changed_at':item.get('changed_at') if valid else None,
+                           'observation_only':True}
+        return current
+
+    def observe_chat_activity(self,state,samples):
+        previous=state.get('chat_activity') or {};updated={}
+        for role,(chat,url) in self.activity_targets(state).items():
+            sample=samples.get(url) if url else None
+            remote='unknown'
+            if sample:
+                if any(sample.get(k) for k in ('overlay','login_required','rate_limited','approval_required',
+                       'policy_blocked','user_paused','conversation_load_error','draft_present')):remote='blocked'
+                elif sample.get('generating') is True:remote='generating'
+                elif sample.get('generating') is False and sample.get('composer'):
+                    if sample.get('user_id') and sample.get('reply_id') and sample.get('reply_user_id')==sample['user_id']:
+                        remote='idle'
+                    elif sample.get('user_id'):remote='waiting_response'
+            item={'chat_id':chat,'target_url':url,'task_id':state['task_id'],'plan_version':state['plan_version'],
+                  'remote_state':remote}
+            old=previous.get(role) or {}
+            item['changed_at']=old.get('changed_at') if {k:v for k,v in old.items() if k!='changed_at'}==item else time.time()
+            updated[role]=item
+        if previous==updated:return state
+        return self._save(state,chat_activity=updated)
+
     def worker_summary(self,state):
         observation=self.worker_observation(state)
         if not observation:
@@ -1226,6 +1282,7 @@ class Supervisor:
                 "lifecycle":state["state"],"remote_sent":False,
                 "continuation_authorized":False,"advisory":None}
         result["reporting_stage"]=self.reporting_stage(state)
+        result["chat_activity"]=self.activity_summary(state)
         worker=self.worker_summary(state)
         if worker:
             result["worker_observation"]=worker
