@@ -1339,3 +1339,8 @@ Automatic reviewer creation before worker linking, saved reviewer selection and 
 
 - Persist the final conversation URL at the exact submitted-message transition using the original browser target and instance, not only at initial delivery.
 - An explicitly selected existing reviewer URL can recover the same delivered bootstrap after browser restart, requiring its original receipt and message. No duplicate reviewer or send; existing identity and owner gates remain unchanged.
+
+### RC28 - Stage 8 persisted reviewer association and reconnect
+
+- Save the verified reciprocal reviewer locator to its supervisor record before opening the saved conversation. Live readiness still requires observation of the original receipt and reply.
+- Reconnect the exact saved URL when the local chat is already selected. Preserve the association and connection status on observation failure. Owner approval and worker identity requirements remain unchanged.
