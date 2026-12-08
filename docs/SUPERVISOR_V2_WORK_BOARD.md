@@ -370,3 +370,11 @@ S4 / אינטגרטור: hub/app.py, hub/mcp_gateway.py, גרסאות, README, C
 - Independent ordinary report intake and missing-report readiness deployed. Status-only request remains explicit owner-confirmed; unattended status dispatch not implemented or verified. Existing selected-tab status receipt collection remains. Full live two-chat acceptance deferred to final integration.
 
 S4 remains IN_PROGRESS. No change of ownership or permission.
+
+
+### RC20 deployment checkpoint (2026-12-08)
+- Source a81ef2106b715522d1c2442756f057c6a5aa631c; Guard f551dfb657414a2396689d3cf1c3895a ACTIVE_VERIFIED; candidate baadff7337284b0a853397e0731240d1 revision 66.
+- Source 23/23 focused tests; Guard gate 11/11 exit 0; installed 0.32.0rc20 verified; Hub and supervisor healthy.
+- Stage 2 development/deployment: bounded status-only requests after dedicated local owner opt-in, existing exact bound worker send lane, no continuation authority. No live grant activated. Full two-chat live acceptance deferred to final integration. No automatic tab navigation.
+
+S4 remains IN_PROGRESS pending remaining work and final live acceptance. No ownership change.
