@@ -1331,7 +1331,7 @@ Explicit remote-feedback supervision requires the first exact worker report befo
 
 Automatic reviewer creation before worker linking, saved reviewer selection and exact URL/local-ID attachment reuse the existing reviewer session, browser bridge, and MCP/API routes. Existing reciprocal worker identity and protected owner approval remain required for evidence delivery. Localized workspace supports English, Hebrew, and Russian. Focused source verification: 27 passed (37.25s), including isolated browser fixtures; no live remote reviewer exchange or customer acceptance claimed.
 
-### RC26 - Stage 7 reviewer receipt binding repair
+### RC26 - Stage 8 reviewer receipt binding repair (post-Stage 7 acceptance)
 
 - Live RC25 acceptance reported a sent bootstrap and received acknowledgment with no saved reviewer URL. Preserve the actual receipt before resolving the final URL and reconcile only the original recorded browser target and exact bootstrap receipt. Do not create a second chat or resend a delivered bootstrap. Owner approval and worker identity requirements remain unchanged.
 
@@ -1350,3 +1350,9 @@ Automatic reviewer creation before worker linking, saved reviewer selection and 
 - Existing MCP correspondence accepts the bounded identity-only JSON reply and exposes its candidate locator; actual supplied client metadata or a reciprocal browser binding remains necessary to establish identity. No model assertion grants permission or authorizes execution.
 - Reviewer bootstrap asks for identity JSON; old delivered bootstraps remain recoverable. Compare the reported identity with the exact observed reviewer URL and receipt before readiness.
 - Browser-owned CDP inventory returns locators and instance independently of renderer readiness; isolate unavailable renderers instead of losing every tab. Both identities are exposed through the existing supervisor session contract, independent of UI.
+
+Deployment: 2026-12-09, Guard `ACTIVE_VERIFIED`, update `99c50c991ecb444ab8a8b61d5a5e6dcb`. Source `711ac87e51094b9cd3e975a051c3e87431acf34c`; see [VALIDATION.md](VALIDATION.md) for deployment history, recovery and outstanding live two-chat acceptance.
+
+## Release documentation convention
+
+For every release or repair, append the version, date, added features, changed behavior, fixed defects, and known limitations to this changelog. Record actual build/deployment status, source commit, and evidence in VALIDATION.md. Preserve earlier entries; distinguish implemented code, active deployment, and customer acceptance. Do not claim unverified features as accepted.
