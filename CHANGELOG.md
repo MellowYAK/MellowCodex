@@ -1356,3 +1356,10 @@ Deployment: 2026-12-09, Guard `ACTIVE_VERIFIED`, update `99c50c991ecb444ab8a8b61
 ## Release documentation convention
 
 For every release or repair, append the version, date, added features, changed behavior, fixed defects, and known limitations to this changelog. Record actual build/deployment status, source commit, and evidence in VALIDATION.md. Preserve earlier entries; distinguish implemented code, active deployment, and customer acceptance. Do not claim unverified features as accepted.
+
+### RC30 - Stage 9 internal browser lifecycle and independent observation
+
+- Added exact embedded-browser target observation independent of the selected Qt tab and shared Playwright renderer. Reuses the fixed DOM state reader, bounds observations to linked URLs and rechecks browser instance and target after reading.
+- Added background native tab opening with exact target receipt through the existing browser navigation operation; existing desktop launch can run without showing the window. Added explicit native tab display and guarded reload to existing MCP browser actions.
+- Tab close verification uses browser-owned inventory, independent of renderer responsiveness. Existing owner policy, task scope, unsaved-work handling and protected reviewer delivery permissions remain unchanged.
+- Background tab opening requires the updated desktop runtime. Navigation acknowledgments are not proof of completed loading; live acceptance remains separate.

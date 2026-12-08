@@ -209,18 +209,23 @@ class ChatGPTBridge:
         """
         wanted={u for u in urls if is_conversation_url(u) and urlsplit(u).hostname=='chatgpt.com'}
         if not wanted:return {}
-        connection=self.browser.connection
-        if not connection or not connection.is_connected():
-            return {u:None for u in wanted}
-        pages=[p for c in connection.contexts for p in c.pages if not p.is_closed() and p.url in wanted]
+        observer=getattr(self.browser,'observe_linked_conversations',None)
+        independent=await observer(wanted) if observer else None
+        connection=getattr(self.browser,'connection',None)
+        pages=[] if independent is not None or not connection or not connection.is_connected() else [
+            p for c in connection.contexts for p in c.pages if not p.is_closed() and p.url in wanted]
         async def sample(url):
-            matches=[p for p in pages if p.url==url]
-            if len(matches)!=1:return url,None
-            page=matches[0]
             try:
-                # Reuse the existing DOM contract, retaining metadata only.
-                observed=await asyncio.wait_for(page.evaluate(STATE_JS),2)
-                if page.is_closed() or page.url!=url or observed.get('url')!=url:return url,None
+                if independent is not None:
+                    observed=independent.get(url)
+                    if not observed:return url,None
+                else:
+                    matches=[p for p in pages if p.url==url]
+                    if len(matches)!=1:return url,None
+                    page=matches[0]
+                    observed=await asyncio.wait_for(page.evaluate(STATE_JS),2)
+                    if page.is_closed() or page.url!=url:return url,None
+                if observed.get('url')!=url:return url,None
                 users=observed.get('user_messages') or [];replies=observed.get('replies') or []
                 u=users[-1] if users else {};r=replies[-1] if replies else {}
                 result={**{k:observed.get(k) for k in ('generating','composer','overlay','login_required','rate_limited','approval_required','policy_blocked','user_paused','conversation_load_error')},
