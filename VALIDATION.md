@@ -1692,3 +1692,9 @@ Read-only report intake from exact linked unselected MCP workers, existing task/
 ### RC20 ? Stage 2 bounded automatic status requests
 
 The authenticated local owner may explicitly enable or revoke a dedicated status-only grant for the current exact MCP objective. The existing monitor connects status_due to the existing bound-worker send lane, rechecking exact idle turn, local activity, task identity, budget and duplicate receipt/attempt fences. No automatic continuation authority, automatic tab navigation or live grant activation. EN/HE/RU UI controls use the existing locale catalog. 23 focused monitoring/status tests passed. Full live two-chat acceptance remains deferred.
+
+
+### RC20 deployment checkpoint (2026-12-08)
+- Source a81ef2106b715522d1c2442756f057c6a5aa631c; Guard f551dfb657414a2396689d3cf1c3895a ACTIVE_VERIFIED; candidate baadff7337284b0a853397e0731240d1 revision 66.
+- Source 23/23 focused tests; Guard gate 11/11 exit 0; installed 0.32.0rc20 verified; Hub and supervisor healthy.
+- Stage 2 development/deployment: bounded status-only requests after dedicated local owner opt-in, existing exact bound worker send lane, no continuation authority. No live grant activated. Full two-chat live acceptance deferred to final integration. No automatic tab navigation.
