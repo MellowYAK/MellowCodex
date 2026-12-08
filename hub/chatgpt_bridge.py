@@ -201,7 +201,7 @@ class ChatGPTBridge:
         self.bound_url=page.url;self.save_binding(page.url)
         return True
 
-    async def observe_linked_activity(self, urls):
+    async def observe_linked_activity(self, urls, *, report_urls=()):
         """Read activity metadata only from unique, already linked open pages.
 
         No selection, navigation, viewport changes, draft edits or submission.
@@ -223,9 +223,17 @@ class ChatGPTBridge:
                 if page.is_closed() or page.url!=url or observed.get('url')!=url:return url,None
                 users=observed.get('user_messages') or [];replies=observed.get('replies') or []
                 u=users[-1] if users else {};r=replies[-1] if replies else {}
-                return url,{**{k:observed.get(k) for k in ('generating','composer','overlay','login_required','rate_limited','approval_required','policy_blocked','user_paused','conversation_load_error')},
+                result={**{k:observed.get(k) for k in ('generating','composer','overlay','login_required','rate_limited','approval_required','policy_blocked','user_paused','conversation_load_error')},
                     'draft_present':bool(observed.get('draft','').strip()),'user_id':u.get('id'),
                     'reply_id':r.get('id'),'reply_user_id':r.get('user_id')}
+                # Report text is available only for explicitly scoped linked workers,
+                # never for arbitrary tabs or the reviewer. Keep it transient.
+                if url in report_urls and result['generating'] is False and result['composer'] and not any(result.get(k) for k in ('overlay','login_required','rate_limited','approval_required','policy_blocked','user_paused','conversation_load_error','draft_present')):
+                    if u.get('id') and r.get('id') and r.get('user_id')==u['id']:
+                        result['worker_report']={'url':url,'bound_verified':True,'generating':False,'composer':True,
+                            'user_messages':[{'id':u['id'],'text':str(u.get('text',''))}],
+                            'replies':[{'id':r['id'],'user_id':u['id'],'text':str(r.get('text',''))}]}
+                return url,result
             except (Exception):
                 return url,None
         return dict(await asyncio.gather(*(sample(u) for u in wanted)))

@@ -245,3 +245,7 @@ RC17 reporting lifecycle deployed on 2026-12-08 through Guard update 4babac05cf8
 ### RC18 ? Stage 1 linked-chat activity
 
 Observation-only worker/reviewer activity for exact linked open pages on the existing connected browser; separate local task status and remote generation status. No selection, navigation or send authority. Missing or ambiguous pages are unknown. Focused monitor suite: 11 passed; deployment and live two-chat observation not yet verified.
+
+### RC19 ? Stage 2 reporting integration
+
+Read-only report intake from exact linked unselected MCP workers, existing task/plan/reply identity and persisted duplicate advisory prevention. Missing-report readiness uses independent idle-turn observations and local idle threshold. Status-only sending retains the existing explicit owner-confirmed route; no unattended send or continuation authority added. Pending status receipt collection retains existing selected-tab path. Focused monitoring/status tests: 21 passed; full live two-chat acceptance deferred to final integration.

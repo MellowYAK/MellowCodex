@@ -443,7 +443,9 @@ class BridgeController:
                             "approval_required","policy_blocked","user_paused","conversation_load_error"))):
                 raise Conflict("Conversation is not at a clear idle boundary; no advisory sent")
             reply_id=replies[-1]["id"]
-            if self.state.get("last_status_advisory_reply")==reply_id:
+            saved_session=self.transcript.session(chat_id) or {}
+            if (self.state.get("last_status_advisory_reply")==reply_id
+                    or saved_session.get("last_status_advisory_reply")==reply_id):
                 raise Conflict("An advisory was already attempted for this reply; no retry")
             current=self.supervisor.read(chat_id)
             if users[-1]["id"]==self.supervisor.status_request_receipt(current):
@@ -920,12 +922,25 @@ class BridgeController:
             urls={u for s in snapshots for _,u in self.supervisor.activity_targets(s).values() if u}
             try:
                 async with asyncio.timeout(3):
-                    samples=await observer(urls)
+                    # Only unselected, exact MCP workers with no local pending
+                    # effects may provide a read-only ordinary report. Existing
+                    # selected status receipt and delivery paths remain unchanged.
+                    report_urls={u for s in snapshots if s['chat_id']!=self.state.get('chat_id')
+                                 for u in [self.supervisor.background_report_target(s)] if u}
+                    if report_urls:
+                        samples=await observer(urls,report_urls=report_urls)
+                    else:
+                        samples=await observer(urls)
             except Exception:
                 samples={}
             for snapshot in snapshots:
                 try:
-                    self.supervisor.observe_chat_activity(snapshot,samples)
+                    saved=self.supervisor.observe_chat_activity(snapshot,samples)
+                    if saved['chat_id']!=self.state.get('chat_id'):
+                        target=self.supervisor.background_report_target(saved)
+                        report=(samples.get(target) or {}).get('worker_report') if target else None
+                        if report:
+                            self.supervisor.observe_worker(saved['chat_id'],report,saved['revision'])
                 except (OSError,RuntimeError,ValueError,KeyError,Conflict) as exc:
                     self._supervisor_error=type(exc).__name__+': '+str(exc)[:300]
         observed_chat=None

@@ -386,3 +386,37 @@ def test_independent_activity_projection_without_selected_tab(tmp_path):
         assert svc.activity_summary(svc.read(chat))['worker']['remote_state']=='blocked'
         assert controller.state=={'chat_id':'unrelated','enabled':False}
     asyncio.run(exercise())
+
+
+def test_background_worker_report_and_missing_status_hint(tmp_path):
+    from test_supervisor_service import URL, remote, reviewed
+    store,chats,chat,log,svc,anchor,plan,_,_=setup(tmp_path,True)
+    reviewed(store,anchor,'A')
+    state=svc.evaluate(chat)
+    assert svc.background_report_target(state)==URL
+    c=BridgeController.__new__(BridgeController)
+    c.supervisor=svc;c.engine=SimpleNamespace(jobs={},lock=asyncio.Lock(),store=store)
+    c.state={'chat_id':'unrelated','enabled':False};c.transcript=log
+    sample={'generating':False,'composer':True,'user_id':'u','reply_id':'r','reply_user_id':'u'}
+    async def observe(urls,*,report_urls=()):
+        assert urls=={URL} and report_urls=={URL}
+        return {URL:dict(sample)}
+    c.bridge=SimpleNamespace(observe_linked_activity=observe)
+    async def tick():
+        c._supervisor_poll_at=-100
+        await c.supervisor_tick()
+    async def exercise():
+        await tick()
+        state=svc.read(chat)
+        assert svc.reporting_stage(state)=='observe'
+        # A final aligned, anchored ordinary report is advisory evidence only.
+        sample['worker_report']={**remote(plan,reply_id='r',text='A verified; B remains open.'),'bound_verified':True}
+        await tick()
+        state=svc.read(chat)
+        assert svc.worker_report_current(state,svc.worker_observation(state))
+        assert svc.worker_observation(state)['reply_review']['automatic_send_eligible'] is False
+        assert c.state=={'chat_id':'unrelated','enabled':False}
+        sample.pop('worker_report');sample.update(generating=True)
+        await tick()
+        assert svc.reporting_stage(svc.read(chat))=='working'
+    asyncio.run(exercise())

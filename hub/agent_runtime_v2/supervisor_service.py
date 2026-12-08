@@ -797,7 +797,9 @@ class Supervisor:
                         remote='idle'
                     elif sample.get('user_id'):remote='waiting_response'
             item={'chat_id':chat,'target_url':url,'task_id':state['task_id'],'plan_version':state['plan_version'],
-                  'remote_state':remote}
+                  'remote_state':remote,
+                  'user_id':sample.get('user_id') if sample else None,
+                  'reply_id':sample.get('reply_id') if sample else None}
             old=previous.get(role) or {}
             item['changed_at']=old.get('changed_at') if {k:v for k,v in old.items() if k!='changed_at'}==item else time.time()
             updated[role]=item
@@ -813,6 +815,26 @@ class Supervisor:
         summary["report_current"]=self.worker_report_current(state,observation)
         return summary
 
+    def background_report_target(self,state):
+        """Read-only report intake for an existing exact MCP worker; not a send grant."""
+        if not state.get('enabled') or state.get('pending_feedback'):
+            return None
+        chat,url=self.activity_targets(state)['worker']
+        if not url:return None
+        transcript=BridgeTranscript(self.store)
+        if transcript.connection(chat)['transport']!='mcp':return None
+        session=transcript.session(chat) or {}
+        if session.get('enabled') or session.get('pending_outbound_text') or session.get('supervisor_feedback'):
+            return None
+        receipt=self.status_request_receipt(state)
+        if receipt and not session.get('last_status_advisory_response'):
+            return None
+        tasks=self.tasks(chat)
+        if any(t['state'] in ('queued','running','verifying') for t in tasks):return None
+        if any(a['state']=='pending' for t in tasks for a in self.store.actions(t['id'])):return None
+        if tasks and tasks[-1]['state'] in ('paused','waiting_user','waiting_desktop','waiting_review','failed','cancelled'):return None
+        return url
+
     def reporting_stage(self,state):
         """Read-only workflow hint, not authorization or live idle proof."""
         if not state.get("enabled"):
@@ -825,6 +847,10 @@ class Supervisor:
         if tasks and tasks[-1]["state"] in ("paused","waiting_user","waiting_desktop","waiting_review","failed","cancelled"):
             return "blocked"
         worker=self.worker_observation(state)
+        activity=self.activity_summary(state).get('worker') or {}
+        if activity.get('remote_state') in ('generating','waiting_response'):
+            return "working"
+        if activity.get('remote_state')=='blocked':return "blocked"
         if worker and worker["phase"]=="generating":
             return "working"
         if worker and worker["phase"]=="blocked":
@@ -847,13 +873,25 @@ class Supervisor:
             if not session.get("last_status_advisory_response"):
                 return "awaiting_status"
         if not current:
-            if not worker or worker.get("remote_state")!="idle":
+            # This hint is never permission to send. RC18's independent
+            # observation supersedes stale selected-tab idle hints.
+            observed=(state.get('chat_activity') or {}).get('worker')
+            if observed:
+                if activity.get('remote_state')!='idle':return "observe"
+                if not observed.get('reply_id') or not observed.get('user_id'):return "observe"
+                if time.time()-float(observed.get('changed_at') or time.time())<state.get('idle_seconds',30):return "observe"
+            elif not worker or worker.get("remote_state")!="idle":
                 return "observe"
-            if receipt and worker.get("request_id")==receipt:
+            if receipt and worker and worker.get("request_id")==receipt:
                 return "observe"
+            session=BridgeTranscript(self.store).session(state['chat_id']) or {}
+            url=BridgeTranscript(self.store).remote(state['chat_id'])
+            if observed and session.get('last_status_advisory_objective')==self.status_request_identity(state,url):
+                if session.get('last_status_advisory_reply')==observed.get('reply_id') or session.get('last_status_advisory_receipt')==observed.get('user_id'):
+                    return "observe"
             actions=self.recent_objective_actions(state,tasks)
-            activity=self.local_activity(state,tasks,actions) or {}
-            return "status_due" if activity.get("idle_threshold_reached") else "observe"
+            local=self.local_activity(state,tasks,actions) or {}
+            return "status_due" if local.get("idle_threshold_reached") else "observe"
         if state.get("review_provider")!="chatgpt":
             return "local_review"
         review=state.get("semantic_review") or {}
