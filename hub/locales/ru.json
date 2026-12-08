@@ -440,5 +440,18 @@
   "supervision.workspace.progress_evidence": "Доказательства задачи",
   "supervision.workspace.progress_verified": "Проверенные шаги",
   "supervision.workspace.progress_missing": "Недостающие критерии",
-  "supervision.workspace.progress_completed_at": "Время подтверждённого завершения"
+  "supervision.workspace.progress_completed_at": "Время подтверждённого завершения",
+  "supervision.workspace.reviewer_selection": "Выбор проверяющего",
+  "supervision.workspace.reviewer_auto": "Автоматически создать проверяющего",
+  "supervision.workspace.reviewer_saved": "Выбрать сохранённого проверяющего",
+  "supervision.workspace.reviewer_manual": "Связать по ссылке или локальному ID",
+  "supervision.workspace.reviewer_target": "Ссылка или ID проверяющего",
+  "supervision.workspace.reviewer_apply": "Сохранить выбор",
+  "supervision.workspace.reviewer_confirm": "Настроить выбранного проверяющего? Передача доказательств требует отдельного разрешения.",
+  "supervision.workspace.reviewer_pending_worker": "Настройка проверяющего независима от привязки исполнителя. Передача требует точной привязки исполнителя.",
+  "supervision.workspace.reviewer_observe": "Проверить проверяющего",
+  "supervision.workspace.reviewer_ready": "Проверяющий наблюдался",
+  "supervision.workspace.reviewer_attention": "Проверяющий требует наблюдения",
+  "supervision.workspace.reviewer_provider_note": "Сначала выберите проверку ChatGPT в дополнительных настройках.",
+  "supervision.workspace.reviewer_none": "Нет доступного сохранённого проверяющего"
 }

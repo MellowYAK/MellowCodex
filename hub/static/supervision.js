@@ -493,7 +493,36 @@
    }
    p.append(g);return p
  }
- function reviewPanel(r){
+ function reviewerSelection(r){
+ const p=panel(),session=r.session||{},record=session.reviewer_session||{};p.classList.add('sv-reviewer-selection');
+ p.append(node('h2','reviewer_selection'));
+ if(record.reviewer_chat_id)p.append(field('chat_id',record.reviewer_chat_id),field('reviewer_target',record.reviewer_url||'-'),chip(session.reviewer_session_observed?'reviewer_ready':'reviewer_attention',session.reviewer_session_observed?'good':'warn'));
+ if(!r.connection?.url)p.append(node('p','reviewer_pending_worker','sv-muted'));
+ if(session.provider!=='chatgpt'){p.append(node('p','reviewer_provider_note','sv-muted'));return p}
+ const mode=el('select'),saved=el('select'),manual=el('input');manual.type='text';manual.placeholder=t('reviewer_target');manual.setAttribute('aria-label',t('reviewer_target'));mode.setAttribute('aria-label',t('reviewer_selection'));saved.setAttribute('aria-label',t('reviewer_saved'));
+ for(const [value,key] of [['auto','reviewer_auto'],['saved','reviewer_saved'],['manual','reviewer_manual']]){const option=node('option',key);option.value=value;mode.append(option)}
+ for(const candidate of r.reviewerCandidates||[]){const option=el('option');option.value=candidate.chat_id;option.textContent=candidate.title+' | '+candidate.url;saved.append(option)}
+ if(!saved.options.length){const option=node('option','reviewer_none');option.value='';saved.append(option)}
+ const run=async observe=>{
+   if(busy||!r.enabled)return;
+   if(!observe&&!confirm(t('reviewer_confirm')))return;
+   const selection=mode.value,target=selection==='saved'?saved.value:selection==='manual'?manual.value.trim():null;
+   const seq=++generation;busy=true;error='';render();
+   try{
+     const fresh=await api(route(r.chat_id)+'/session');if(seq!==generation)return;
+     if(fresh.revision!==session.revision)throw Error(t('changed_during_observation'));
+     const requestId='reviewer-'+Date.now()+'-'+Math.random().toString(36).slice(2);
+     const result=await api(route(r.chat_id)+(observe?'/reviewer-observe':'/reviewer-create'),observe?{}:{expected_revision:fresh.revision,request_id:requestId,user_confirmed:true,mode:selection,target});
+     if(seq!==generation)return;
+     if(result.execution_authorized!==false)throw Error(t('pending'));
+     await load();
+   }catch(e){if(seq===generation){error=String(e.message||e);busy=false;render()}}
+ };
+ const apply=btn('reviewer_apply',()=>run(false));const sync=()=>{saved.hidden=mode.value!=='saved';manual.hidden=mode.value!=='manual';apply.disabled=busy||!r.enabled||(mode.value==='saved'&&!saved.value)||(mode.value==='manual'&&!manual.value.trim())};
+ mode.addEventListener('change',sync);saved.addEventListener('change',sync);manual.addEventListener('input',sync);
+ p.append(mode,saved,manual,apply);if(record.reviewer_chat_id&&!session.reviewer_session_observed)p.append(btn('reviewer_observe',()=>run(true)));sync();return p
+}
+function reviewPanel(r){
    const p=panel(),d=r.reviewer_delivery||{};p.classList.add('sv-review-delivery');p.append(node('h2','review_delivery'),field('review_delivery_state',enumText('delivery_',d.state)));
    if(d.user_id)p.append(field('review_receipt',d.user_id));
    if(d.reply_id)p.append(field('review_reply',d.reply_id));
@@ -526,7 +555,7 @@
    try{
      const [list,connections]=await Promise.all([api('/execution-supervisors'),api('/execution-supervisors/connections')]);if(seq!==generation)return;
      observation=connections;const by=new Map((connections.connections||[]).map(r=>[r.chat_id,r]));
-     const next=await Promise.all((list.supervisors||[]).map(async r=>{let session=null;try{session=await api(route(r.chat_id)+'/session')}catch{}return {...r,connection:by.get(r.chat_id)||null,session,name:inventory?.chats?.find(c=>c.id===r.chat_id)?.title||''}}));
+     const next=await Promise.all((list.supervisors||[]).map(async r=>{let session=null,reviewerCandidates=[];try{session=await api(route(r.chat_id)+'/session');if(r.enabled&&session?.provider==='chatgpt'){const result=await api(route(r.chat_id)+'/reviewer-candidates');reviewerCandidates=result.reviewers||[]}}catch{}return {...r,connection:by.get(r.chat_id)||null,session,reviewerCandidates,name:inventory?.chats?.find(c=>c.id===r.chat_id)?.title||''}}));
      if(seq!==generation)return;items=next;
      if(!items.some(r=>r.chat_id===chosen))chosen=items.find(r=>r.chat_id===selected)?.chat_id||items[0]?.chat_id||null;
    }catch(e){if(seq===generation)error=String(e.message||e)}
@@ -615,7 +644,7 @@
  function detailView(r){
    host.append(title('details_title','details_subtitle',actions(btn('back',()=>{view='list';render()},'',busy),btn('back_chat',close))));
    if(!r){host.append(node('p','empty'));return}
-   const identifiers=panel();identifiers.classList.add('sv-grid');identifiers.append(field(r.session?.supervisor_id?'id':'chat_id',r.session?.supervisor_id||r.chat_id),field('target',r.connection?.url));host.append(identifiers,workerPanel(r),activityPanel(r),reviewPanel(r),progressPanel(r));
+   const identifiers=panel();identifiers.classList.add('sv-grid');identifiers.append(field(r.session?.supervisor_id?'id':'chat_id',r.session?.supervisor_id||r.chat_id),field('target',r.connection?.url));host.append(identifiers,reviewerSelection(r),workerPanel(r),activityPanel(r),reviewPanel(r),progressPanel(r));
    const con=r.connection||{},p=panel();p.append(node('h2','flow'));
    const steps=el('div',undefined,'sv-steps'),states=[['saved',!!con.url],['authorized',!!con.feedback_authorized],['bound',!!con.binding_matches],['ready',allowed(r)]];
    states.forEach(([k,ok],i)=>{const x=el('div',undefined,'sv-step '+(ok?'good':i===2?'warn':'neutral'));x.append(el('strong',String(i+1)),node('div',k),node('small',ok?'yes':'no'));steps.append(x)});p.append(steps);

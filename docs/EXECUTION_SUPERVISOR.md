@@ -269,3 +269,7 @@ Existing workspace presents independent worker/reviewer browser and MCP activity
 ### RC24 - final integration report fence
 
 Explicit remote-feedback supervision requires the first exact worker report before terminal verification; stale reverse binding cannot qualify. Local-only evidence verification remains supported. Focused source tests: 41/41 passed, task 87961969824e4c958364baa93c2c7774, action db81e70a58fc45739eab0280812295c6, exit 0. Current integration chat has no saved conversation URL, session not_configured, and independent owner verifier reports owner_verified=false. Live two-chat acceptance of the December 8 extension has NOT_RUN status; no status grant, protected share approval, real receipt or reviewer reply fabricated. Existing selected exact bound send lane and owner gates remain unchanged. This is a release candidate, not final 0.32.0 acceptance.
+
+### Stage 7 - Reviewer selection (0.32.0rc25)
+
+Automatic reviewer creation before worker linking, saved reviewer selection and exact URL/local-ID attachment reuse the existing reviewer session, browser bridge, and MCP/API routes. Existing reciprocal worker identity and protected owner approval remain required for evidence delivery. Localized workspace supports English, Hebrew, and Russian. Focused source verification: 27 passed (37.25s), including isolated browser fixtures; no live remote reviewer exchange or customer acceptance claimed.

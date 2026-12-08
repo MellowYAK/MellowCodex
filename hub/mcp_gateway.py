@@ -1067,10 +1067,10 @@ async def execution_supervisor_provision(chat_id:str,request_message_id:str|None
 async def execution_supervisor_enable_autonomous_handoff(chat_id:str,expected_revision:int,request_id:str,user_confirmed:bool=False)->dict:
     """After an explicit natural-language request, enable one bounded advisory handoff.
 
-    The current authenticated MCP conversation supplies the worker URL; the
-    local agent creates/reuses one reviewer conversation through its existing
-    browser bridge and keeps the binding. No URL copy, tab selection or
-    second user turn is required. This grants advisory delivery only: it
+    The local agent creates/reuses a reviewer through its existing browser.
+    An actual client URL or URL-bearing key is linked by sync_conversation_message.
+    When absent, reviewer setup works but feedback remains disabled until an
+    exact worker link and explicit authorization exist. This is advisory only: it
     cannot execute tools, change permissions, bypass a refusal or continue
     after a user stop. Set user_confirmed=true only when the current user
     explicitly requested autonomous supervision for this objective.
@@ -1187,11 +1187,17 @@ async def execution_supervisor_remote_owner_status()->dict:
     """Check independent protected owner authenticator capability and enrollment. No credential, identity proof, approval or write."""
     return await local('/api/supervisor/remote-owner/status')
 
+@mcp.tool(annotations=READ)
+async def execution_supervisor_reviewer_candidates(chat_id:str)->dict:
+    """List available saved advisory reviewers in the worker's project. Read only; no sends or grants."""
+    return await local('/api/chats/'+ident(chat_id)+'/supervision/reviewer-candidates')
+
+
 @mcp.tool(annotations=WRITE)
-async def execution_supervisor_reviewer_create(chat_id:str,expected_revision:int,request_id:str,user_confirmed:bool=False)->dict:
-    """On explicit human request only, create a distinct advisory-only ChatGPT conversation through the existing signed-in browser. Fixed non-sensitive bootstrap only, no PLAY execution listener. Stable request_id; inspect status on timeout, never resend. Requires actual browser receipt and URL; no evidence sharing or execution grant."""
+async def execution_supervisor_reviewer_create(chat_id:str,expected_revision:int,request_id:str,user_confirmed:bool=False,mode:Literal["auto","saved","manual"]="auto",target:str|None=None)->dict:
+    """On explicit human request select an advisory-only reviewer. Auto creates a distinct conversation with fixed non-sensitive bootstrap before worker linking; saved takes an available candidate chat_id; manual takes an exact URL or existing local chat ID. Attachment observes the exact idle conversation without sending. Exact worker identity and protected owner approval still required for sharing. Stable request_id; observe uncertain creation, never resend."""
     return await _reviewer_operation('/api/chats/'+ident(chat_id)+'/supervision/reviewer-create',
-        dict(expected_revision=expected_revision,request_id=request_id,user_confirmed=user_confirmed),140)
+        dict(expected_revision=expected_revision,request_id=request_id,user_confirmed=user_confirmed,mode=mode,target=target),140)
 
 @mcp.tool(annotations=WRITE)
 async def execution_supervisor_reviewer_observe(chat_id:str)->dict:
