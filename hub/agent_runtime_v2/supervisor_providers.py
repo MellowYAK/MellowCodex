@@ -14,7 +14,7 @@ from .feedback import sanitize
 
 class ReviewDraft(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    classification: Literal["incomplete","repeated_reads","scope_review","documentation_pending","blocked","uncertain"]
+    classification: Literal["incomplete","repeated_reads","scope_review","documentation_pending","blocked","uncertain","no_findings"]
     explanation: str = Field(min_length=1,max_length=1600)
     next_step_id: str = Field(default="",max_length=96)
     evidence_action_ids: list[str] = Field(default_factory=list,max_length=12)
@@ -89,7 +89,7 @@ _CONTEXT_FIELDS = (
     "verified_evidence", "ready_steps", "remaining_acceptance", "recent_actions",
     "recent_task_goals", "advisory", "continuity_due", "continuity_reminders", "local_activity",
     "scope_review_candidates", "repeated_read_evidence", "review_instruction",
-    "supervision_profile", "repeated_test_evidence",
+    "supervision_profile", "repeated_test_evidence", "worker_observation",
 )
 
 

@@ -99,7 +99,7 @@ async def send_review(controller,worker,revision,fingerprint):
         return dict(revision=service.read(worker)["revision"],reviewer_session=record,
                     reviewer_packet_sent=True,execution_authorized=False,continuation_authorized=False)
 
-async def observe_review(controller,worker):
+async def observe_review(controller,worker,*,bound_only=False):
     service=controller.supervisor
     if controller.engine.lock.locked():
         raise Conflict("Browser busy")
@@ -109,6 +109,11 @@ async def observe_review(controller,worker):
         if not same_objective(state,record):
             raise Conflict("No current reviewer")
         delivery=record.get("review_delivery") or {}
+        if bound_only and (delivery.get("state")!="awaiting_reply" or not delivery.get("user_id")
+                or controller.state.get("chat_id")!=record.get("reviewer_chat_id")
+                or getattr(controller.bridge,"bound_url",None)!=record.get("reviewer_url")
+                or not getattr(controller.bridge,"tab_id",None)):
+            raise Conflict("No exact bound pending reviewer delivery; no automatic collection")
         if delivery.get("state")=="reply_recorded":
             return dict(revision=state["revision"],reviewer_session=record,reused=True,execution_authorized=False)
         if not delivery.get("user_id"):
@@ -180,10 +185,18 @@ async def observe_review(controller,worker):
                 or any(not j.done() for j in controller.engine.jobs.values())):
             raise Conflict("Existing work is active")
         if controller.state.get("chat_id")!=reviewer:
+            if bound_only:
+                raise Conflict("Reviewer binding changed; no navigation")
             idle(controller)
             await controller.select_context(reviewer)
         page=await controller.bridge.read()
         url=exact_target(controller,worker,record,page.get("url"))
+        if bound_only and (page.get("generating") is not False or not page.get("composer")
+                or page.get("draft","").strip() or any(page.get(k) for k in
+                ("rate_limited","approval_required","policy_blocked","user_paused",
+                 "conversation_load_error"))):
+            return dict(revision=state["revision"],reviewer_session=record,
+                        requires_observation=True,execution_authorized=False)
         reply=reply_for(page,delivery["user_id"])
         if not reply:
             return dict(revision=state["revision"],reviewer_session=record,

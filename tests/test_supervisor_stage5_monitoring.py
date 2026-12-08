@@ -104,3 +104,256 @@ def test_complete_criteria_do_not_hide_running_or_pending_effects(tmp_path):
     done=svc.evaluate(chat)
     assert done["state"]=="done" and not done["enabled"]
     assert svc.pull_advisory(chat)["advisory"] is None
+
+def test_bound_worker_report_uses_existing_monitor_and_completion_gate(tmp_path):
+    from test_supervisor_service import URL, remote
+    from hub.agent_runtime_v2.supervisor_advisor import basis
+    from hub.agent_runtime_v2.supervisor_providers import prepare_review_context
+
+    store,chats,chat,log,svc,anchor,plan,_,_=setup(tmp_path)
+    reviewed(store,anchor,"A")
+    page=remote(plan,text="Worker report: first effect completed.",generating=True)
+    reads=[]
+    sends=[]
+    class Bridge:
+        tab_id="existing-exact-tab"
+        bound_url=URL
+        async def read(self):
+            reads.append(True)
+            return dict(page)
+        async def send(self,*args,**kwargs):
+            sends.append(True)
+            raise AssertionError("Observation never dispatches")
+    controller=BridgeController.__new__(BridgeController)
+    controller.supervisor=svc
+    controller.engine=SimpleNamespace(jobs={},lock=asyncio.Lock(),store=store)
+    controller.state={"chat_id":chat,"enabled":False}
+    controller.transcript=log
+    controller.bridge=Bridge()
+    async def tick():
+        controller._supervisor_poll_at=-100
+        await controller.supervisor_tick()
+
+    async def exercise():
+        await tick()
+        state=svc.read(chat)
+        assert state["worker_observation"]["phase"]=="generating"
+        assert svc.pull_advisory(chat)["advisory"]["classification"]=="working"
+        assert not state["recommend_send"]
+        _,_,_,old_basis=basis(svc,chat)
+        await tick()
+        assert svc.read(chat)["revision"]==state["revision"]
+        page["generating"]=False
+        await tick()
+        state=svc.read(chat)
+        assert state["worker_observation"]["phase"]=="report_observed"
+        context=svc.feedback_review_packet(chat)["review_context"]
+        assert context["reply_review"]["excerpt"]=="Worker report: first effect completed."
+        assert not context["reply_review"]["automatic_send_eligible"]
+        _,_,_,digest=basis(svc,chat)
+        assert digest!=old_basis
+        preview=prepare_review_context(context,digest,include_reply_excerpt=True)
+        assert preview["worker_observation"]["phase"]=="report_observed"
+        assert preview["reply_review"]["excerpt"]==context["reply_review"]["excerpt"]
+        advisory=svc.pull_advisory(chat)
+        assert not advisory["continuation_authorized"]
+        assert not advisory["remote_sent"]
+        assert "reply_review" not in advisory["advisory"]["worker_observation"]
+        # A different tab must not contribute current report evidence.
+        page["url"]="https://chatgpt.com/c/other-fixture"
+        await tick()
+        assert svc.read(chat)["worker_observation"]["phase"]=="unknown"
+        page["url"]=URL
+        page["generating"]=True
+        await tick()
+        second=chats.submit(chat,"Second effect","inspect","worker-report-second")
+        reviewed(store,second,"B")
+        await tick()
+        assert svc.read(chat)["enabled"]
+        assert not svc.pull_advisory(chat)["advisory"]["goal_verified"]
+        page["generating"]=False
+        page["rate_limited"]=True
+        await tick()
+        assert svc.read(chat)["worker_observation"]["phase"]=="blocked"
+        assert svc.read(chat)["enabled"]
+        page["rate_limited"]=False
+        page["replies"]=[{"id":"final-report","user_id":"human-1","text":"Both effects completed."}]
+        await tick()
+        assert svc.read(chat)["state"]=="done"
+        assert not svc.read(chat)["enabled"]
+        assert not sends
+        assert len(reads)==8
+    asyncio.run(exercise())
+
+def test_observed_report_remains_bound_to_original_evidence(tmp_path):
+    from test_supervisor_service import URL, remote
+    store,chats,chat,log,svc,anchor,plan,_,_=setup(tmp_path)
+    reviewed(store,anchor,"A")
+    state=svc.evaluate(chat)
+    report=remote(plan,text="First effect completed.")
+    state=svc.observe_worker(chat,report,state["revision"])
+    assert svc.worker_summary(state)["report_current"]
+    # Looking at another chat must not overwrite the observed worker report.
+    controller=BridgeController.__new__(BridgeController)
+    controller.supervisor=svc
+    controller.engine=SimpleNamespace(jobs={},lock=asyncio.Lock(),store=store)
+    controller.state={"chat_id":"reviewer-tab","enabled":False}
+    controller.transcript=log
+    controller.bridge=SimpleNamespace(tab_id="reviewer",bound_url="https://chatgpt.com/c/reviewer")
+    controller._supervisor_poll_at=-100
+    asyncio.run(controller.supervisor_tick())
+    assert svc.worker_summary(svc.read(chat))["report_current"]
+    second=chats.submit(chat,"Second effect","inspect","worker-report-stale")
+    reviewed(store,second,"B")
+    state=svc.evaluate(chat)
+    assert state["enabled"] and not svc.worker_summary(state)["report_current"]
+    assert not svc.pull_advisory(chat)["advisory"]["goal_verified"]
+    state=svc.observe_worker(chat,report,state["revision"])
+    assert not svc.worker_summary(state)["report_current"]
+    assert svc.evaluate(chat)["enabled"]
+    # A new actually observed response can accompany verified local evidence.
+    state=svc.read(chat)
+    svc.observe_worker(chat,remote(plan,reply_id="new-report",text="Both effects completed."),
+                       state["revision"])
+    assert svc.evaluate(chat)["state"]=="done"
+    final=svc.pull_advisory(chat)
+    assert final["completion_report"]["reply_id"]=="new-report"
+    assert not final["continuation_authorized"]
+
+def test_monitor_only_collects_existing_bound_reviewer_receipt(tmp_path,monkeypatch):
+    from hub.agent_runtime_v2 import supervisor_reviewer_delivery as delivery
+    store,chats,chat,log,svc,anchor,plan,_,_=setup(tmp_path)
+    reviewed(store,anchor,"A")
+    state=svc.evaluate(chat)
+    reviewer_url="https://chatgpt.com/c/reviewer-fixture"
+    record={"objective_id":state["task_id"],"plan_version":state["plan_version"],
+            "reviewer_chat_id":"reviewer-fixture","reviewer_url":reviewer_url,
+            "review_delivery":{"state":"awaiting_reply","user_id":"owner-approved-fixture-receipt"}}
+    svc._save(state,reviewer_session=record)
+    calls=[]
+    async def collect(controller,worker,*,bound_only=False):
+        assert bound_only is True
+        calls.append(worker)
+    monkeypatch.setattr(delivery,"observe_review",collect)
+    controller=BridgeController.__new__(BridgeController)
+    controller.supervisor=svc
+    controller.engine=SimpleNamespace(jobs={},lock=asyncio.Lock(),store=store)
+    controller.state={"chat_id":"reviewer-fixture","enabled":False}
+    controller.transcript=log
+    controller.bridge=SimpleNamespace(tab_id="existing-reviewer-tab",bound_url=reviewer_url)
+    async def tick():
+        controller._supervisor_poll_at=-100
+        await controller.supervisor_tick()
+    async def exercise():
+        await tick()
+        assert calls==[chat]
+        controller.bridge.bound_url="https://chatgpt.com/c/unrelated"
+        await tick()
+        assert calls==[chat]
+        controller.bridge.bound_url=reviewer_url
+        state=svc.read(chat)
+        svc._save(state,reviewer_session={**record,"review_delivery":{"state":"send_uncertain","user_id":"fixture"}})
+        await tick()
+        assert calls==[chat]
+    asyncio.run(exercise())
+
+def test_local_preview_scheduler_preserves_existing_exchange(tmp_path,monkeypatch):
+    from test_supervisor_service import remote
+    from hub.agent_runtime_v2 import supervisor_chatgpt as ext
+    from hub.agent_runtime_v2 import supervisor_remote_owner as owner
+    from hub.store import Conflict
+    store,chats,chat,log,svc,anchor,plan,_,_=setup(tmp_path)
+    reviewed(store,anchor,"A")
+    state=svc.evaluate(chat)
+    state=ext.configure_provider(svc,chat,state["revision"],"chatgpt")
+    state=svc.observe_worker(chat,remote(plan,text="First effect complete."),
+                             state["revision"])
+    state=svc._save(state,reviewer_session={"phase":"ready",
+        "objective_id":state["task_id"],"plan_version":state["plan_version"]})
+    monkeypatch.setattr(owner,"reviewer_binding",lambda *a: ({},None))
+    assert svc.reporting_stage(state)=="review_prepare"
+    preview=ext.maybe_prepare_exchange(svc,chat)
+    assert preview["remote_sent"] is False and preview["advisory_only"]
+    state=svc.read(chat)
+    assert svc.reporting_stage(state)=="review_preview"
+    assert ext.maybe_prepare_exchange(svc,chat) is None
+    assert svc.read(chat)["revision"]==state["revision"]
+    assert not state["external_review_pending"].get("mcp_handoff")
+    log.append(chat,"user","user_to_chatgpt","A new human turn",key="new-turn")
+    assert not svc.worker_summary(svc.read(chat))["report_current"]
+    with pytest.raises(Conflict,match="Current worker report"):
+        ext.prepare_exchange(svc,chat,state["revision"])
+    assert svc.read(chat)["external_review_pending"]["review_id"]==preview["review_id"]
+    state=svc.read(chat)
+    state=svc.observe_worker(chat,remote(plan,reply_id="fresh-report",text="Updated evidence report."),
+                             state["revision"])
+    assert svc.reporting_stage(state)=="review_prepare"
+    fresh=ext.maybe_prepare_exchange(svc,chat)
+    assert fresh["review_id"]!=preview["review_id"]
+    state=svc.read(chat)
+    assert svc.list_supervisors()[0]["reporting_stage"]=="review_preview"
+    # Simulate an already confirmed advisory record in isolated test storage.
+    digest=state["external_review_pending"]["basis"]
+    state=svc._save(state,external_review_pending=None,semantic_review={
+        "basis":digest,"provider":"chatgpt","classification":"incomplete",
+        "advisory_only":True})
+    assert svc.reporting_stage(state)=="review_recorded"
+    assert ext.maybe_prepare_exchange(svc,chat) is None
+    assert svc.read(chat)["revision"]==state["revision"]
+
+
+def test_autonomous_completion_waits_for_report_and_confirmed_review(tmp_path):
+    from test_supervisor_service import remote
+    from hub.agent_runtime_v2 import supervisor_chatgpt as ext
+    store,chats,chat,log,svc,anchor,plan,_,_=setup(tmp_path)
+    reviewed(store,anchor,"A")
+    state=svc.evaluate(chat)
+    state=svc._save(state,handoff_mode="autonomous",review_provider="chatgpt")
+    second=chats.submit(chat,"Second effect","inspect","final-review-second")
+    reviewed(store,second,"B")
+    state=svc.evaluate(chat)
+    assert state["enabled"] and state["reason"]=="worker_report_unconfirmed"
+    state=svc.observe_worker(chat,remote(plan,reply_id="final-report",text="Both effects completed."),state["revision"])
+    state=svc.evaluate(chat)
+    assert state["enabled"] and state["reason"]=="final_review_pending"
+    assert not svc.feedback_review_packet(chat)["goal_verified"]
+    preview=ext.prepare_exchange(svc,chat,state["revision"])
+    assert not preview["remote_sent"]
+    assert svc.evaluate(chat)["enabled"]
+
+
+def test_final_review_requires_exact_independent_confirmed_receipt(tmp_path):
+    from test_supervisor_service import remote
+    from hub.agent_runtime_v2 import supervisor_chatgpt as ext
+    from hub.agent_runtime_v2.supervisor_advisor import basis
+    store,chats,chat,log,svc,anchor,plan,_,_=setup(tmp_path)
+    reviewed(store,anchor,"A")
+    state=svc.evaluate(chat)
+    state=svc._save(state,handoff_mode="autonomous",review_provider="chatgpt")
+    second=chats.submit(chat,"Second effect","inspect","final-confirmed-second")
+    reviewed(store,second,"B")
+    state=svc.evaluate(chat)
+    state=svc.observe_worker(chat,remote(plan,reply_id="final-report",text="Both effects completed."),state["revision"])
+    state=svc.evaluate(chat)
+    # Synthetic records in isolated test storage only; no browser or owner calls.
+    record={"objective_id":state["task_id"],"plan_version":state["plan_version"],
+        "reviewer_chat_id":"fixture-reviewer","reviewer_url":"https://chatgpt.com/c/fixture-reviewer",
+        "review_delivery":{"state":"reply_recorded","submission_id":"fixture-submission",
+            "user_id":"fixture-user","reply_id":"fixture-reply"}}
+    state=svc._save(state,reviewer_session=record)
+    _,packet,digest=ext._snapshot(svc,chat,state["revision"])
+    review={"classification":"no_findings","source":"approved_mcp_handoff","advisory_only":True,
+        "reviewer_conversation_observed":True,"owner_confirmation_ticket":"fixture-confirmation",
+        "share_owner_approval_ticket":"fixture-share","submission_id":"fixture-submission",
+        "reviewer_reply_id":"fixture-reply","reviewer_user_id":"fixture-user",
+        "reviewer_chat_id":"fixture-reviewer","reviewer_url":record["reviewer_url"],
+        "basis":digest,"context_digest":packet["context_digest"],"evidence_action_ids":[],
+        "explanation":"No unresolved issue in fixture evidence.","next_step_id":""}
+    wrong={**review,"reviewer_reply_id":"unrelated"}
+    state=svc._save(state,semantic_review=wrong,external_review_history=[wrong])
+    assert not svc.final_review_current(state)
+    assert svc.evaluate(chat)["enabled"]
+    state=svc.read(chat)
+    state=svc._save(state,semantic_review=review,external_review_history=[review])
+    assert svc.final_review_current(state)
+    assert svc.evaluate(chat)["state"]=="done"

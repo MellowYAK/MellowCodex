@@ -38,6 +38,7 @@ def basis(service, chat_id):
               "actions":action_stamps,
               "progress_signature":state.get("progress_signature"),
               "observed_reply_signature":state.get("reply_signature"),
+              "worker_observation":service.worker_observation(state),
               "automatic_review":bool(state.get("automatic_review")),
               "review_provider":state.get("review_provider","local"),
               "review_role_prompt":state.get("review_role_prompt",""),
@@ -116,7 +117,7 @@ def confirmed_external_annotation(service, chat_id, revision, *, inspection=Fals
         return None
     classification = review.get("classification")
     if classification not in ("incomplete", "repeated_reads", "scope_review",
-                              "documentation_pending", "blocked", "uncertain"):
+                              "documentation_pending", "blocked", "uncertain", "no_findings"):
         return None
     known = {a["id"] for a in packet.get("recent_actions", [])}
     known.update(e["action_id"] for e in packet.get("verified_evidence", [])
