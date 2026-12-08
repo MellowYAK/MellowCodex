@@ -717,9 +717,49 @@ class Supervisor:
         return hashlib.sha256(json.dumps([stamps,last[0] if last else None],sort_keys=True).encode()).hexdigest()
 
     def worker_report_current(self,state,worker,tasks=None):
-        return bool(worker and worker["phase"]=="report_observed"
-                    and (worker.get("report_identity") or {}).get("basis")
-                    ==self.worker_report_basis(state,tasks))
+        if not (worker and worker["phase"]=="report_observed"
+                and (worker.get("report_identity") or {}).get("basis")
+                ==self.worker_report_basis(state,tasks)):
+            return False
+        # A newer independent turn, generation or unavailable browser cannot
+        # turn an older report into current completion evidence.
+        sample=self.current_worker_activity(state)
+        return not sample or (sample.get('remote_state')=='idle'
+            and sample.get('user_id')==worker.get('request_id')
+            and sample.get('reply_id')==worker.get('reply_id'))
+
+    def current_worker_activity(self,state):
+        sample=(state.get('chat_activity') or {}).get('worker') or {}
+        chat,url=self.activity_targets(state)['worker']
+        if (url and sample.get('target_url')==url and sample.get('chat_id')==chat
+                and sample.get('task_id')==state['task_id']
+                and sample.get('plan_version')==state['plan_version']):
+            return sample
+        return None
+
+    def worker_execution_boundary(self,state,remote=None):
+        """Activity is a fence, not permission to execute."""
+        sample=self.current_worker_activity(state) or {}
+        worker=self.worker_observation(state) or {}
+        if remote is not None:
+            if (remote.get('draft','').strip() or any(remote.get(k) for k in
+                    ('overlay','login_required','rate_limited','approval_required',
+                     'policy_blocked','user_paused','conversation_load_error'))):
+                return 'blocked'
+            if remote.get('generating') is True:return 'working'
+        if sample.get('remote_state')=='blocked' or worker.get('phase')=='blocked':return 'blocked'
+        if sample.get('remote_state') in ('generating','waiting_response') or worker.get('phase')=='generating':return 'working'
+        return None
+
+    def completion_snapshot(self,state,worker,verified):
+        """Record the exact terminal evidence identity in the existing document."""
+        review=state.get('semantic_review') or {}
+        return {'task_id':state['task_id'],'plan_version':state['plan_version'],
+                'verified_steps':list(verified),'missing_criteria':[],
+                'worker_reply_id':worker.get('reply_id') if worker else None,
+                'worker_report_sha256':worker.get('report_sha256') if worker else None,
+                'review_submission_id':review.get('submission_id') if self.final_review_required(state) else None,
+                'verified_at':time.time()}
 
     def final_review_required(self,state):
         # Explicitly enabled browser handoff is distinct from local-only review.
@@ -852,13 +892,8 @@ class Supervisor:
             return "blocked"
         worker=self.worker_observation(state)
         activity=self.activity_summary(state).get('worker') or {}
-        if activity.get('remote_state') in ('generating','waiting_response'):
-            return "working"
-        if activity.get('remote_state')=='blocked':return "blocked"
-        if worker and worker["phase"]=="generating":
-            return "working"
-        if worker and worker["phase"]=="blocked":
-            return "blocked"
+        boundary=self.worker_execution_boundary(state)
+        if boundary:return boundary
         record=state.get("reviewer_session") or {}
         if record.get("objective_id")!=state["task_id"] or record.get("plan_version")!=state["plan_version"]:
             record={}
@@ -1083,13 +1118,14 @@ class Supervisor:
                 advisory["message"]=("Inspect the exact command action and its output. If the command needs correction, "
                                       "use direct_command_correct on this task with its current revision and a new exact command; "
                                       "task_request_changes cannot correct an exact command. If the result is valid, review the task.")
-        elif working or (worker and worker["phase"]=="generating"):
+        elif working or self.worker_execution_boundary(state)=='working':
             advisory={"classification":"working","message":"Wait for the current execution boundary."}
         elif state.get("pending_feedback") or any(a["state"]=="pending" for t in tasks for a in self.store.actions(t["id"])):
             advisory={"classification":"blocked","message":"An existing effect or feedback receipt requires reconciliation. No new action is authorized."}
-        elif worker and worker["phase"]=="blocked":
+        elif self.worker_execution_boundary(state)=='blocked':
             advisory={"classification":"blocked","message":"The observed worker boundary requires attention. No continuation is authorized."}
-        elif worker and not report_current:
+        elif (worker or self.final_review_required(state) or
+              (self.current_worker_activity(state) or {}).get('remote_state')=='idle') and not report_current:
             advisory={"classification":"incomplete","message":"The worker report or idle boundary is unconfirmed. Inspect recorded status; no continuation is authorized."}
         elif report.completed:
             advisory={"classification":"criteria_verified","message":"All registered acceptance criteria have recorded evidence."}
@@ -1199,12 +1235,23 @@ class Supervisor:
         pending=any(a["state"]=="pending" for t in tasks for a in self.store.actions(t["id"]))
         worker=self.worker_observation(state)
         final_required=self.final_review_required(state)
-        worker_clear=(not worker and not final_required) or self.worker_report_current(state,worker,tasks)
-        if report.completed and not active and not pending and not blocked and not state.get("pending_feedback"):
+        boundary=self.worker_execution_boundary(state,remote)
+        worker_required=bool(worker or final_required or
+            (self.current_worker_activity(state) or {}).get('remote_state')=='idle')
+        worker_clear=not boundary and (not worker_required or self.worker_report_current(state,worker,tasks))
+        if remote is not None and worker:
+            users=remote.get('user_messages') or [];replies=remote.get('replies') or []
+            worker_clear=bool(worker_clear and remote.get('bound_verified')
+                and remote.get('url')==worker.get('target_url') and remote.get('generating') is False
+                and remote.get('composer') and users and replies
+                and users[-1].get('id')==worker.get('request_id')
+                and replies[-1].get('id')==worker.get('reply_id')
+                and replies[-1].get('user_id')==worker.get('request_id'))
+        if report.completed and not active and not pending and not blocked and not boundary and not state.get("pending_feedback"):
             context=self.review_context(state,plan,tasks,report,evidence)
             if worker_clear and self.final_review_current(state):
                 return self._save(state,enabled=False,state="done",reason="original_goal_verified",guidance="",recommend_send=False,
-                                  review_context=context)
+                                  review_context=context,completion_record=self.completion_snapshot(state,worker,verified))
             if final_required:
                 reason="final_review_pending" if worker_clear else "worker_report_unconfirmed"
                 guidance="Await independently confirmed review of current evidence." if worker_clear else "Wait for an observed worker report."
@@ -1237,16 +1284,16 @@ class Supervisor:
                     changes.update(guidance="")
                 if any(state.get(k)!=v for k,v in changes.items()):
                     state=self._save(state,**changes)
-            if active or local_pending or blocked:
-                phase='working' if active else 'waiting_user' if blocked else 'waiting'
-                reason='active_execution' if active else 'task_requires_attention' if blocked else 'unreconciled_action'
+            if active or local_pending or blocked or boundary:
+                phase='waiting_user' if blocked or boundary=='blocked' else 'working' if active or boundary=='working' else 'waiting'
+                reason='task_requires_attention' if blocked else 'worker_boundary_blocked' if boundary=='blocked' else 'active_execution' if active or boundary=='working' else 'unreconciled_action'
                 changes=dict(state=phase,reason=reason,recommend_send=False)
-                if active or local_pending or blocked:
+                if active or local_pending or blocked or boundary:
                     context=self.review_context(state,plan,tasks,report,evidence)
                     changes.update(review_context=context,guidance=context["advisory"]["message"])
                 if any(state.get(k)!=v for k,v in changes.items()):
                     state=self._save(state,**changes)
-            elif state.get("reason") in ("active_execution","task_requires_attention","unreconciled_action"):
+            elif state.get("reason") in ("active_execution","task_requires_attention","unreconciled_action","worker_boundary_blocked"):
                 state=self._save(state,state="monitoring",reason="work_boundary_clear",recommend_send=False)
             return state
         remote=remote or {}
@@ -1310,9 +1357,15 @@ class Supervisor:
         updates=dict(state=d.state,reason=reason,guidance=guidance,verified_steps=verified,
                      missing_criteria=list(d.missing_criteria),recommend_send=d.recommend_send,
                      review_context=context)
-        if d.state=="done" and not worker_clear:
+        if boundary:
+            updates.update(state='working' if boundary=='working' else 'waiting_user',
+                reason='active_execution' if boundary=='working' else 'worker_boundary_blocked',recommend_send=False)
+        elif d.state=="done":
+            # Only the verified branch above may close an objective.
             updates.update(state="waiting",reason="worker_report_unconfirmed",
-                           guidance="Wait for an observed worker report.",recommend_send=False)
+                           guidance="Wait for an observed worker report and any required independent review.",recommend_send=False)
+        elif state.get('external_review_pending'):
+            updates['recommend_send']=False
         if any(state.get(k)!=v for k,v in updates.items()):
             state=self._save(state,**updates)
         return state
@@ -1374,6 +1427,8 @@ class Supervisor:
                     "missing_criteria":state.get("missing_criteria",[]),
                     "advisory_only":True,"continuation_authorized":False}
         if not state.get("enabled"):
+            if state.get('state')=='done' and state.get('completion_record'):
+                result['completion_record']=state['completion_record']
             return result
         packet=self.feedback_review_packet(chat_id)
         if not packet or packet["supervisor_revision"]!=state["revision"]:
@@ -1442,6 +1497,8 @@ class Supervisor:
         latest=self.read(state["chat_id"])
         if latest["revision"]!=state["revision"] or not latest.get("enabled") or not latest.get("recommend_send"):
             raise Conflict("Feedback recommendation no longer current")
+        if self.worker_execution_boundary(latest) or latest.get('external_review_pending'):
+            raise Conflict("Worker or review boundary requires reconciliation")
         if latest.get("pending_feedback") or latest.get("last_feedback_reply")==reply_id:
             raise Conflict("Feedback already pending or sent for this reply")
         plan=self.plan(latest)

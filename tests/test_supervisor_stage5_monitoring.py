@@ -413,6 +413,10 @@ def test_background_worker_report_and_missing_status_hint(tmp_path):
         sample['worker_report']={**remote(plan,reply_id='r',text='A verified; B remains open.'),'bound_verified':True}
         await tick()
         state=svc.read(chat)
+        assert not svc.worker_report_current(state,svc.worker_observation(state))  # mismatched independent user ID
+        sample.update(user_id='human-1',reply_user_id='human-1')
+        await tick()
+        state=svc.read(chat)
         assert svc.worker_report_current(state,svc.worker_observation(state))
         assert svc.worker_observation(state)['reply_review']['automatic_send_eligible'] is False
         assert c.state=={'chat_id':'unrelated','enabled':False}
@@ -420,3 +424,50 @@ def test_background_worker_report_and_missing_status_hint(tmp_path):
         await tick()
         assert svc.reporting_stage(svc.read(chat))=='working'
     asyncio.run(exercise())
+
+def test_stage4_new_independent_turn_blocks_old_report_completion(tmp_path):
+    from test_supervisor_service import URL,remote
+    from hub.agent_runtime_v2.supervisor_service import Supervisor
+    from hub.store import Store
+    store,chats,chat,log,svc,anchor,plan,_,_=setup(tmp_path)
+    reviewed(store,anchor,'A')
+    second=chats.submit(chat,'Second effect','inspect','stage4-second')
+    reviewed(store,second,'B')
+    state=svc.read(chat)
+    state=svc.observe_worker(chat,remote(plan,reply_id='old-report',text='Both effects recorded'),state['revision'])
+    def sample(state,**kw):
+        data=dict(generating=False,composer=True,user_id='human-1',reply_id='old-report',reply_user_id='human-1')
+        data.update(kw)
+        return svc.observe_chat_activity(state,{URL:data})
+    state=sample(state,generating=True,user_id='new-turn')
+    state=svc.evaluate(chat)
+    assert state['enabled'] and state['state']=='working' and not state['recommend_send']
+    assert not svc.pull_advisory(chat)['advisory']['goal_verified']
+    state=sample(state,approval_required=True)
+    state=svc.evaluate(chat)
+    assert state['enabled'] and state['state']=='waiting_user'
+    state=sample(state,user_id='new-turn',reply_id='new-reply',reply_user_id='new-turn')
+    state=svc.evaluate(chat)
+    assert state['enabled'] and not svc.worker_summary(state)['report_current']
+    assert not svc.pull_advisory(chat)['advisory']['goal_verified']
+    state=svc.observe_worker(chat,remote(plan,user_id='new-turn',reply_id='new-reply',text='Final report'),state['revision'])
+    state=svc.evaluate(chat)
+    assert state['state']=='done' and not state['enabled']
+    assert state['completion_record']['worker_reply_id']=='new-reply'
+    reopened=Supervisor(Store(store.path))
+    assert reopened.pull_advisory(chat)['completion_record']==state['completion_record']
+    assert reopened.evaluate(chat)['revision']==state['revision']
+
+
+def test_stage4_direct_busy_boundary_does_not_close_verified_local_work(tmp_path):
+    from test_supervisor_service import remote
+    store,chats,chat,log,svc,anchor,plan,_,_=setup(tmp_path)
+    reviewed(store,anchor,'A')
+    second=chats.submit(chat,'Second effect','inspect','stage4-busy-second')
+    reviewed(store,second,'B')
+    state=svc.evaluate(chat,remote(plan,generating=True))
+    assert state['enabled'] and state['state']=='working' and not state.get('completion_record')
+    state=svc.evaluate(chat,remote(plan,approval_required=True))
+    assert state['enabled'] and state['state']=='waiting_user'
+    state=svc.evaluate(chat,remote(plan))
+    assert state['state']=='done' and state['completion_record']['verified_steps']==['step1','step2']
