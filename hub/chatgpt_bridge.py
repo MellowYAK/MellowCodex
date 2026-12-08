@@ -20,7 +20,8 @@ STATE_JS=r'''() => {
    if(e.getAttribute('data-message-author-role')==='user'||e.hasAttribute('data-user-message-bubble')){const root=e.closest('[data-chatgpt-search-message-ids]')||e.closest('[data-testid^="conversation-turn-"]')||e;const images=[...root.querySelectorAll('img')].filter(i=>i.alt==='User attachment'||i.src.startsWith('blob:')).map(i=>({loaded:i.complete&&i.naturalWidth>0,width:i.naturalWidth,height:i.naturalHeight}));const files=[...root.querySelectorAll('button[class*="resource-card"][aria-label]')].map(n=>n.getAttribute('aria-label'));users.push(e.innerText);user_messages.push({id:idOf(e),text:e.innerText,order:orderOf(e),attachment_images:images,attachment_files:files})}
    else replies.push({id:idOf(e),text:e.innerText,user_index:users.length-1,user_id:user_messages.at(-1)?.id||e.closest('[data-turn-key]')?.getAttribute('data-turn-key')||'',order:orderOf(e),code_blocks:[...e.querySelectorAll('pre')].map(c=>c.innerText)});
  }
- const editors=[...document.querySelectorAll('#prompt-textarea,[data-composer-markdown][contenteditable="true"],div[role="textbox"]')].filter(visible);
+ const primary=[...document.querySelectorAll('#prompt-textarea,[data-composer-markdown][contenteditable="true"],div[role="textbox"]')].filter(visible);
+ const editors=primary.length?primary:[...document.querySelectorAll('form [contenteditable="true"],[data-testid="composer-root"] [contenteditable="true"]')].filter(visible);
  const composer=editors.length===1?editors[0]:null;
  const generating=[...document.querySelectorAll('[data-testid="stop-button"],button[aria-label="Stop generating"],button[aria-label="Stop response"]')].some(visible);
  const overlay=[...document.querySelectorAll('[role="dialog"],[role="menu"],[aria-modal="true"]')].some(visible);
@@ -30,7 +31,7 @@ STATE_JS=r'''() => {
  return {url:location.href,title:document.title,replies,users,user_messages,composer:!!composer,login_required,conversation_load_error,rate_limited,draft:composer?.innerText||composer?.value||'',generating,overlay,send:!!document.querySelector('[data-testid="send-button"]')};
 }'''
 
-COMPOSER='#prompt-textarea:visible,[data-composer-markdown][contenteditable="true"]:visible,div[role="textbox"]:visible'
+COMPOSER='#prompt-textarea:visible,[data-composer-markdown][contenteditable="true"]:visible,div[role="textbox"]:visible,form [contenteditable="true"]:visible,[data-testid="composer-root"] [contenteditable="true"]:visible'
 SEND='[data-testid="send-button"]:visible,button[aria-label="Send message"]:visible,button[aria-label="Send prompt"]:visible,button[aria-label="Send"]:visible,button[type="submit"]:visible'
 
 def submitted_text_matches(expected, observed):
