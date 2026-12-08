@@ -1702,3 +1702,9 @@ The authenticated local owner may explicitly enable or revoke a dedicated status
 ### RC21 ? Stage 3 approved evidence delivery
 
 The existing supervisor monitor schedules delivery of the exact independently protected-owner-approved evidence packet. Fresh exact idle worker and reviewer observations and current report/packet identity are required; the existing sender rechecks the approval, reserves the delivery and observes the receipt. Only an already-open uniquely matched reviewer tab can be selected automatically, never a new tab or unrelated context. Unapproved, stale, expired, busy, blocked or uncertain deliveries remain unsent. Separate protected exact-packet share approval remains required; no new grant or execution authority. EN/HE/RU workflow distinguishes a prepared preview from an approved packet waiting for delivery. Focused source tests 18/18; final live two-chat acceptance deferred.
+
+
+### RC21 deployment checkpoint (2026-12-08)
+- Source a1d7af30436cd0e90b304f0cbf53fb3881c57da4; Guard f00635eac1144fe4be531ef013fe24b1 ACTIVE_VERIFIED; candidate 09743a326a1b413badca6e2d5065ba3f revision 67.
+- Source 18 focused tests; Guard gate 6/6 exit 0; installed 0.32.0rc21 exact hash verified; Hub and supervisor healthy.
+- Stage 3: scheduled delivery of exact independently protected-owner-approved reviewer evidence, fresh idle observations, exact existing recipient tab, existing receipt and duplicate prevention. Separate exact-packet share approval remains mandatory. No live grant or message; final live two-chat acceptance deferred.
