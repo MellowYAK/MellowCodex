@@ -1,6 +1,6 @@
 # MellowCodex — Supervisor V2: לוח עבודה מרכזי לכל הצ'אטים
 
-**גרסת לוח: 49 | תאריך פתיחה: 2026-12-06 | מטרה: השלמה בפועל של מפקח ChatGPT עצמאי.**
+**גרסת לוח: 50 | תאריך פתיחה: 2026-12-06 | מטרה: השלמה בפועל של מפקח ChatGPT עצמאי.**
 
 ## 1. נקודת האמת והיקף העבודה
 
@@ -21,7 +21,7 @@
 | S1 | חיבור דו-כיווני למפקח ChatGPT: קבלת ראיות והחזרת ביקורת | INTEGRATED — live acceptance pending | b9037c5b291c4bab961359ef19f2d9f3 | feature/supervisor-v2-s1-b9037c5b / db71668aebd95783ab08e24eb1c9a5d020dab69f | קבלת ביקורת אמיתית ומיוחסת מהצ'אט המפקח במסלול נתמך, שיוך ראיות, תוקף, הרשאה, מניעת כפילות; לא להציג קלט מדומה כחיבור |
 | S2 | שילוב ביקורת ומשוב | INTEGRATED — live acceptance pending | b9037c5b291c4bab961359ef19f2d9f3 | feature/supervisor-v2-s2-b9037c5b / 4e63c8d4fd967aec03b11fd20a568d98e52a13ef | ביקורת עדכנית מוצגת לצ'אט המבצע במסלול מורשה; מצב לא גמור ניכר; מסירה נבדקת; אין הרשאת ביצוע מתוך טקסט ביקורת, אין עקיפת מגבלות |
 | S3 | מחזור פיקוח וממשק | INTEGRATED — live acceptance pending | b9037c5b291c4bab961359ef19f2d9f3 | feature/supervisor-v2-s3-b9037c5b / f9355885ce2634a0cb8ca869ac417ebae71477e6 | מצב ספק וחיבור, ראיות, ביקורת אחרונה, סטטוס מסירה, היסטוריה, השהיה/סיום מוצגים באופן אמין; הגדרות משותפות ל־UI ול־MCP |
-| S4 | אינטגרציה, קבלה אחת כוללת, פרסום ופריסה | IN_PROGRESS — RC24 ACTIVE_VERIFIED; final live acceptance blocked (unlinked worker / owner approval) | d249ac0320ea4be9a006717ef7e24c2c | feature/supervisor-v2 / 513f73a | מיזוג שינויים ללא דריסה; בדיקות מקוריות וממוקדות נשמרות; קבלת קצה־לקצה ממשית; גרסה סופית 0.32.0 רק אם התקבלה; Guard ACTIVE_VERIFIED; תיעוד |
+| S4 | אינטגרציה, קבלה אחת כוללת, פרסום ופריסה | IN_PROGRESS — RC24 ACTIVE_VERIFIED; final live acceptance blocked (unlinked worker / owner approval) | 5caf39da8bf243abaabf9c2870a81d20 | feature/supervisor-v2 / 513f73a | מיזוג שינויים ללא דריסה; בדיקות מקוריות וממוקדות נשמרות; קבלת קצה־לקצה ממשית; גרסה סופית 0.32.0 רק אם התקבלה; Guard ACTIVE_VERIFIED; תיעוד |
 
 סטטוסים: OPEN = פנוי, CLAIMED = שויך לבעלים אחד, IN_PROGRESS = עבודה בפועל, IMPLEMENTED = הקוד הושלם בענף (לא בהכרח משולב), VERIFIED = הראיות נבדקו ותנאי השלב התקיימו, DONE = השלב מוזג ואומת מול תנאי הסיום, BLOCKED = חסם אמיתי מתועד, WAITING = תלות שטרם הושלמה. אין לסמן DONE על סמך הודעה, קומיט בלבד, בדיקה מדומה או exit code בלבד. S4 לא יכול להיות DONE לפני S1–S3.
 
@@ -411,3 +411,9 @@ S4 remains IN_PROGRESS pending final integration acceptance. No ownership change
 - Mandatory live two-chat acceptance NOT_RUN: current integration chat d249ac0320ea4be9a006717ef7e24c2c connection status no_saved_url, session not_configured, protected owner verifier owner_verified=false. Browser connector reports originating browser context required. No valid live target, status grant, protected share approval or real reviewer receipt for the new objective. No historical supervisor reopened; no substitute synthetic acceptance. Next: owner links a fresh bounded read-only worker through normal browser/MCP connection, authorizes status-only scope and exact evidence sharing/confirmation through existing UI, then one real end-to-end acceptance. Final 0.32.0 version and overall DONE remain gated on that evidence; RC24 remains candidate.
 
 S4 remains IN_PROGRESS / WAITING_VERIFICATION; no claim release or historical Stage 6 reopening.
+
+### 2026-12-08 — RC24 final acceptance continuation
+- 2026-12-08T19:32:48Z: User explicitly assigned continuation of existing S4 to chat 5caf39da8bf243abaabf9c2870a81d20. Previous S4 integration chat d249ac0320ea4be9a006717ef7e24c2c has 63 completed tasks and zero open tasks; no unfinished Hub task to transfer. Existing feature and coordination worktrees retained, clean at verified matching remote heads. No new worktree, no source change.
+- Guard journal f8dfe1a94e3a4176bac4e86d75645f90 freshly read: ACTIVE_VERIFIED. Installed source version 0.32.0rc24. Feature remote bc80ace7c2a65ebb243bcc9e7d35b478b6fc81cf. Previous 41/41 source and 16/16 Guard results are historical, not rerun.
+- New chat synchronization recorded; conversation_url=null, feedback_connection=url_required; connection status no_saved_url, send_ready=false, target_present=false; supervision session not_configured. Originating browser context unavailable to connector. Protected owner verifier supported/enrolled/ready, owner_verified=false, execution_authorized=false. No valid exact worker URL or approved share packet. No historical supervisor resumed, no synthetic or remote acceptance attempted, no approval or delivery fabricated.
+- S4 remains IN_PROGRESS / WAITING_VERIFICATION. Next action: user supplies the exact current ChatGPT conversation link or links a fresh bounded read-only worker in the existing local owner UI; then configure supervision before work, use protected status/share/confirmation gates and record one live exchange. Final 0.32.0 version, publication and deployment gated on mandatory live acceptance. Historical Dec 7 Stage 6 DONE unchanged.
