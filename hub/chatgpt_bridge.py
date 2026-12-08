@@ -201,6 +201,35 @@ class ChatGPTBridge:
         self.bound_url=page.url;self.save_binding(page.url)
         return True
 
+    async def observe_linked_activity(self, urls):
+        """Read activity metadata only from unique, already linked open pages.
+
+        No selection, navigation, viewport changes, draft edits or submission.
+        Observations are not evidence of authorization or readiness to send.
+        """
+        wanted={u for u in urls if is_conversation_url(u) and urlsplit(u).hostname=='chatgpt.com'}
+        if not wanted:return {}
+        connection=self.browser.connection
+        if not connection or not connection.is_connected():
+            return {u:None for u in wanted}
+        pages=[p for c in connection.contexts for p in c.pages if not p.is_closed() and p.url in wanted]
+        async def sample(url):
+            matches=[p for p in pages if p.url==url]
+            if len(matches)!=1:return url,None
+            page=matches[0]
+            try:
+                # Reuse the existing DOM contract, retaining metadata only.
+                observed=await asyncio.wait_for(page.evaluate(STATE_JS),2)
+                if page.is_closed() or page.url!=url or observed.get('url')!=url:return url,None
+                users=observed.get('user_messages') or [];replies=observed.get('replies') or []
+                u=users[-1] if users else {};r=replies[-1] if replies else {}
+                return url,{**{k:observed.get(k) for k in ('generating','composer','overlay','login_required','rate_limited','approval_required','policy_blocked','user_paused','conversation_load_error')},
+                    'draft_present':bool(observed.get('draft','').strip()),'user_id':u.get('id'),
+                    'reply_id':r.get('id'),'reply_user_id':r.get('user_id')}
+            except (Exception):
+                return url,None
+        return dict(await asyncio.gather(*(sample(u) for u in wanted)))
+
     async def read(self):
         if not self.tab_id:
             if not self.preferred_url:raise ObservationError('Connect a ChatGPT tab first')
