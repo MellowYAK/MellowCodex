@@ -1816,7 +1816,7 @@ class MCPConversationMessage(BaseModel):
 @app.post('/api/mcp/conversation-message')
 async def mcp_conversation_message(body:MCPConversationMessage):
     if not body.message_id.strip() or not body.text.strip():raise ValueError('Message ID and text are required')
-    from .bridge_transcript import mcp_conversation_url
+    from .bridge_transcript import mcp_conversation_url, IDENTITY_PROMPT
     url=mcp_conversation_url(body.conversation_key,body.conversation_url)
     transcript=app.state.bridge.transcript
     # Reject a conflicting saved URL before creating a local conversation.
@@ -1835,8 +1835,11 @@ async def mcp_conversation_message(body:MCPConversationMessage):
     if url:transcript.bind_mcp_url(chat['id'],url)
     else:transcript.configure(chat['id'],transport='mcp')
     transcript.append(chat['id'],body.speaker,'user_to_chatgpt' if body.speaker=='user' else 'chatgpt_to_agent',body.text,key='mcp-message:'+body.message_id)
+    identity=transcript.identity_status(chat['id'])
     return {'chat_id':chat['id'],'recorded':True,'continue_in_this_chat':True,
             'conversation_url':transcript.remote(chat['id']),
+            'conversation_identity':identity,
+            'identity_prompt':IDENTITY_PROMPT if not identity['verified'] else None,
             'feedback_connection':'url_saved_not_connected' if transcript.remote(chat['id']) else 'url_required'}
 
 @app.post('/api/chats/{chat_id}/mcp-observation')

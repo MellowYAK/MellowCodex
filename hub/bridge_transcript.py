@@ -23,6 +23,63 @@ def is_conversation_url(url):
     return True
 
 
+IDENTITY_PROMPT = (
+    "Identify your current conversation using actual conversation metadata or browser "
+    "context available to you. Return only a JSON object with this shape: "
+    '{"conversation_identity":{"provider":"chatgpt","conversation_id":null,'
+    '"project_id":null,"conversation_url":null,"local_chat_id":null,'
+    '"source":null,"available":false}}. Populate only actual observed information; '
+    "leave unavailable fields null. Do not invent identifiers or URLs or create another "
+    "conversation. This is an identity request only, not authorization to execute actions."
+)
+
+
+def parse_identity_report(text):
+    """Parse only the explicit identity envelope; model output is an untrusted locator."""
+    import re
+    if not isinstance(text,str) or len(text)>4096:return None
+    text=text.strip()
+    if text.startswith('```json') and text.endswith('```'):
+        text=text[7:-3].strip()
+    try: envelope=json.loads(text)
+    except (ValueError,TypeError):return None
+    if not isinstance(envelope,dict) or set(envelope)!={'conversation_identity'}:return None
+    data=envelope['conversation_identity']
+    keys={'provider','conversation_id','project_id','conversation_url','local_chat_id','source','available'}
+    if not isinstance(data,dict) or set(data)!=keys or data.get('provider')!='chatgpt' or type(data.get('available')) is not bool:return None
+    for k in keys-{'available','provider'}:
+        if data[k] is not None and (not isinstance(data[k],str) or not data[k].strip() or len(data[k])>512):return None
+    if not data['available']:
+        return {**{k:None for k in keys-{'available','provider'}},'provider':'chatgpt','available':False}
+    url=data['conversation_url'];ident=data['conversation_id']
+    if ident is not None and not re.fullmatch(r'[A-Za-z0-9_-]{1,128}',ident):return None
+    if url is not None:
+        try: actual=conversation_identity(url)
+        except ValueError:return None
+        if ident is not None and ident!=actual:return None
+        ident=actual
+        project=re.match(r'https://chatgpt\.com/g/([^/]+)/c/',url)
+        if project and data['project_id'] and not (project.group(1)==data['project_id'] or project.group(1).startswith(data['project_id']+'-')):return None
+    if ident is None:return None
+    # Source and local ID are self-reported; neither is proof of ownership.
+    return {**data,'conversation_id':ident}
+
+
+def identity_projection(chat_id,verified_url,report=None,*,browser=None):
+    """Compare independent evidence without granting access or inventing a URL."""
+    ident=conversation_identity(verified_url) if verified_url else None
+    status='unavailable'
+    if report and report.get('available'):
+        status=('conflict' if ident and report['conversation_id']!=ident
+                else 'matched' if ident else 'reported_only')
+        if report.get('local_chat_id') not in (None,chat_id):status='conflict'
+    return dict(local_chat_id=chat_id,provider='chatgpt',conversation_id=ident,
+                conversation_url=verified_url,verified=bool(verified_url),
+                report=report,report_status=status,browser=browser,
+                candidate_url=report.get('conversation_url') if status=='reported_only' else None,
+                authorization_granted=False)
+
+
 def existing_conversation_tabs(inventory):
     """List existing conversation locators, never infer current chat identity."""
     return [{"id":t["id"],"url":t["url"],"title":str(t.get("title",""))[:200]}
@@ -133,6 +190,16 @@ class BridgeTranscript:
             db.execute('INSERT OR IGNORE INTO bridge_chat_links VALUES(?,?)', (chat_id, url))
             db.execute("INSERT INTO bridge_connection_preferences(chat_id,transport,favorite) VALUES(?,'mcp',0) ON CONFLICT(chat_id) DO UPDATE SET transport='mcp'", (chat_id,))
         return self.connection(chat_id)
+
+    def identity_status(self,chat_id):
+        # Reuse the correspondence log, not a second identity database.
+        # Only assistant replies with the exact JSON envelope are considered.
+        with self.store.connect() as db:
+            rows=db.execute("SELECT text FROM bridge_messages WHERE chat_id=? AND speaker='chatgpt' AND direction='chatgpt_to_agent' AND status='received' AND text LIKE '%conversation_identity%' ORDER BY created DESC LIMIT 20",(chat_id,)).fetchall()
+        report=next((parsed for row in rows if (parsed:=parse_identity_report(row[0])) is not None),None)
+        url=self.remote(chat_id)
+        if url and self.local(url)!=chat_id:raise ValueError('Ambiguous conversation binding')
+        return identity_projection(chat_id,url,report)
 
     def favorites(self):
         with self.store.connect() as db:
