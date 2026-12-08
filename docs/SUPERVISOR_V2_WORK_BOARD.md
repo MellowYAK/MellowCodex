@@ -394,3 +394,11 @@ S4 remains IN_PROGRESS pending remaining work and final live acceptance. No owne
 - Stage 4 development/deployment: existing lifecycle fences independent activity and newer/mismatched reports, persists verified completion identity, retains existing evidence, review, authorization and stop gates. No new dispatch authority or live grants. Full two-chat live acceptance remains deferred.
 
 S4 remains IN_PROGRESS pending remaining work and final live acceptance. No ownership change.
+
+
+### RC23 deployment checkpoint (2026-12-08)
+- Source 48efbceea73210fe176a564881b4e2e39ac6ce5e; Guard 3cc0759ebb4e439f94bd18e439adb9c2 ACTIVE_VERIFIED; candidate 08ea4ccc36fc492c9d4d17c321e4ebd7 revision 69.
+- Source 15 monitoring tests passed; corrected Unicode translations and all 3 language browser fixtures passed. Guard exact candidate UI gate 3/3 exit 0. Installed 0.32.0rc23 version and UI script SHA256 match published source; Hub and supervisor healthy.
+- Stage 5 product integration delivered: existing workspace presents worker/reviewer activity, distinct delivery and reply, verified steps, missing criteria and completion evidence; 37 localized keys per language. Existing permissions unchanged. No live two-chat exchange tested; final acceptance remains Stage 6.
+
+S4 remains IN_PROGRESS pending final integration acceptance. No ownership change.
