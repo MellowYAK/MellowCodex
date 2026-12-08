@@ -144,6 +144,25 @@ async def create_reviewer(controller,worker,revision,request_id,user_confirmed,m
             existing.get('request_id')==request_id or mode=='auto'):
         return {"revision":state["revision"],"reviewer_session":existing,
                 "reused":True,"execution_authorized":False}
+    # Explicit URL recovery of the same delivered bootstrap is not replacement.
+    recovery=bool(mode=='manual' and existing and same_objective(state,existing)
+        and existing.get('bootstrap_receipt') and existing.get('phase') in ('bootstrap_delivered','connection_attention')
+        and not existing.get('review_delivery') and not (state.get('external_review_pending') or {}).get('mcp_handoff')
+        and not (state.get('external_review_pending') or {}).get('mcp_submission'))
+    if recovery:
+        if state.get('revision')!=revision or not state.get('enabled') or state.get('review_provider')!='chatgpt' or state.get('pending_feedback'):
+            raise Conflict('Current active independent supervisor required')
+        requested=target.strip()
+        if requested==existing['reviewer_chat_id']:
+            requested=controller.transcript.remote(requested)
+        if not is_conversation_url(requested) or not distinct_from_worker(controller,worker,requested):
+            raise Conflict('Supply the exact URL of the original reviewer')
+        if controller.engine.lock.locked():raise Conflict('Browser busy')
+        async with controller.engine.lock:
+            current=service.read(worker)
+            if current['revision']!=revision or current.get('reviewer_session')!=existing:
+                raise Conflict('Reviewer state changed; inspect before recovering')
+            return await observe_locked(controller,worker,dict(existing),requested_url=requested)
     if not can_replace(state):
         raise Conflict('Reconcile existing reviewer and owner approval before changing selection')
     if (state.get("revision")!=revision or not state.get("enabled")
@@ -229,7 +248,7 @@ async def create_reviewer(controller,worker,revision,request_id,user_confirmed,m
             return {"revision":saved["revision"],"reviewer_session":record,
                     "requires_observation":True,"execution_authorized":False}
 
-async def resolve_bootstrap_binding(controller,worker,record):
+async def resolve_bootstrap_binding(controller,worker,record,*,requested_url=None):
     """Bind a delivered bootstrap to its own original browser target.
 
     A receipt can precede the final URL. Never create a replacement tab, infer
@@ -240,11 +259,13 @@ async def resolve_bootstrap_binding(controller,worker,record):
     receipt=record["bootstrap_receipt"]
     saved=controller.transcript.remote(reviewer)
     if saved:
+        if requested_url and requested_url!=saved:
+            raise Conflict("Explicit URL differs from the saved reviewer")
         if not distinct_from_worker(controller,worker,saved) or controller.transcript.local(saved)!=reviewer:
             raise Conflict("Saved reviewer identity conflicts")
         if controller.state.get("chat_id")!=reviewer:
             idle(controller)
-            await select_reviewer_context(controller,reviewer)
+            await select_reviewer_context(controller,reviewer,existing_only=bool(requested_url))
         elif getattr(bridge,"bound_url",None)!=saved or (hasattr(bridge,"tab_id") and bridge.tab_id is None):
             await bridge.connect()
         return await bridge.read()
@@ -254,15 +275,22 @@ async def resolve_bootstrap_binding(controller,worker,record):
     instance=session.get("outbound_browser_instance")
     if controller.state.get("chat_id")!=reviewer:
         idle(controller)
-    if (not target or not instance or not session.get("supervisor_feedback")
-            or session.get("outbound_stage")!="submission_started"):
+    if (not session.get("supervisor_feedback") or session.get("outbound_stage")!="submission_started"):
+        raise Conflict("Original reviewer bootstrap session unavailable")
+    if not requested_url and (not target or not instance):
         raise Conflict("Original reviewer bootstrap target unavailable; select its exact existing URL")
     inventory=await bridge.browser.tabs()
-    if getattr(bridge.browser,"instance",None)!=instance:
-        raise Conflict("Original reviewer browser instance changed; select its exact existing URL")
-    matches=[t for t in inventory.get("tabs",[]) if t.get("id")==target]
+    if requested_url:
+        # Explicitly selected existing locator still requires the exact receipt
+        # below. No active-tab inference or opening a duplicate conversation.
+        matches=[t for t in inventory.get("tabs",[]) if t.get("url")==requested_url and t.get("available",True)]
+    else:
+        if getattr(bridge.browser,"instance",None)!=instance:
+            raise Conflict("Original reviewer browser instance changed; select its exact existing URL")
+        matches=[t for t in inventory.get("tabs",[]) if t.get("id")==target]
     if len(matches)!=1:
-        raise Conflict("Original reviewer tab unavailable; select its exact existing URL")
+        raise Conflict("Original reviewer tab unavailable or ambiguous; select its exact existing URL")
+    target=matches[0]["id"]
     page=bridge.browser.tab_refs.get(target)
     url=matches[0].get("url")
     if (not page or page.is_closed() or page.url!=url or not is_conversation_url(url)
@@ -283,14 +311,14 @@ async def resolve_bootstrap_binding(controller,worker,record):
         bridge.bound_url=url
         bridge.save_binding(url)
     else:
-        await select_reviewer_context(controller,reviewer)
+        await select_reviewer_context(controller,reviewer,existing_only=True)
     record.update(reviewer_url=url,remote_session_created=True,phase="bootstrap_delivered")
     record.pop("error",None)
     save_record(controller.supervisor,worker,record)
     return await bridge.read()
 
 
-async def observe_locked(controller,worker,record):
+async def observe_locked(controller,worker,record,*,requested_url=None):
     service=controller.supervisor
     if not record.get("bootstrap_receipt"):
         # Reconcile a send whose receipt was lost at the temporary-to-final
@@ -347,7 +375,7 @@ async def observe_locked(controller,worker,record):
                 raise Conflict("Bootstrap outcome uncertain; do not resend")
             record={**record,"phase":"bootstrap_delivered","bootstrap_receipt":user_id}
             save_record(service,worker,record)
-    page=await resolve_bootstrap_binding(controller,worker,record)
+    page=await resolve_bootstrap_binding(controller,worker,record,requested_url=requested_url)
     url=exact_target(controller,worker,record,page.get("url"))
     users,replies=page.get("user_messages") or [],page.get("replies") or []
     receipt=record["bootstrap_receipt"]
