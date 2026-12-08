@@ -1344,3 +1344,9 @@ Automatic reviewer creation before worker linking, saved reviewer selection and 
 
 - Save the verified reciprocal reviewer locator to its supervisor record before opening the saved conversation. Live readiness still requires observation of the original receipt and reply.
 - Reconnect the exact saved URL when the local chat is already selected. Preserve the association and connection status on observation failure. Owner approval and worker identity requirements remain unchanged.
+
+### RC29 - Stage 8 dual conversation identity evidence
+
+- Existing MCP correspondence accepts the bounded identity-only JSON reply and exposes its candidate locator; actual supplied client metadata or a reciprocal browser binding remains necessary to establish identity. No model assertion grants permission or authorizes execution.
+- Reviewer bootstrap asks for identity JSON; old delivered bootstraps remain recoverable. Compare the reported identity with the exact observed reviewer URL and receipt before readiness.
+- Browser-owned CDP inventory returns locators and instance independently of renderer readiness; isolate unavailable renderers instead of losing every tab. Both identities are exposed through the existing supervisor session contract, independent of UI.

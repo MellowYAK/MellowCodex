@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import hashlib
 
-from ..bridge_transcript import BridgeTranscript
+from ..bridge_transcript import BridgeTranscript, IDENTITY_PROMPT
 
 
 def provider_capabilities(provider: str) -> dict:
@@ -79,7 +79,13 @@ def session_status(service, chat_id: str) -> dict:
                       owner_confirmation_required=True,advisory_only=True,
                       remote_sent=False,continuation_authorized=False)
     return dict(supervisor_id=supervisor_id, worker_chat_id=chat_id,
-                worker_chat_url=url, reviewer_session_id=local_reviewer_id or (remote_reviewer.get("reviewer_chat_id") if remote_created or remote_observed else None),
+                worker_chat_url=url,
+                worker_identity=BridgeTranscript(service.store).identity_status(chat_id),
+                worker_identity_prompt=IDENTITY_PROMPT if not url else None,
+                reviewer_identity=(remote_reviewer.get("conversation_identity") or
+                    BridgeTranscript(service.store).identity_status(remote_reviewer["reviewer_chat_id"]))
+                    if remote_reviewer.get("reviewer_chat_id") else None,
+                reviewer_session_id=local_reviewer_id or (remote_reviewer.get("reviewer_chat_id") if remote_created or remote_observed else None),
                 reviewer_chat_url=remote_reviewer.get("reviewer_url") if remote_created or remote_observed else None,
                 reviewer_session=remote_reviewer or None, provider=provider,
                 provider_capabilities=provider_capabilities(provider),

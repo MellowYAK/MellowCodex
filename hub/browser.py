@@ -203,17 +203,45 @@ class Browser:
         if not result.get('prepared'):raise ObservationError(result.get('error','Native page was not prepared'))
         return result
 
+    async def identity_inventory(self):
+        """Browser-owned locators, independent of Playwright renderer readiness."""
+        from .browser_evidence import display_url,display_title
+        def endpoint():
+            info=json.loads((STATE/'browser-endpoint.json').read_text(encoding='utf-8'))
+            if info['url']!=f'http://127.0.0.1:{CDP_PORT}' or not psutil.pid_exists(info['pid']):
+                raise ObservationError('Internal browser unavailable')
+            return info
+        before=endpoint()
+        targets=await self.targets()
+        after=endpoint()
+        if (before['pid'],before['instance'])!=(after['pid'],after['instance']):
+            raise ObservationError('Browser instance changed during inventory')
+        return {'source':'embedded_browser_cdp','browser_instance':after['instance'],
+                'tabs':[{'id':t['id'],'url':display_url(t['url']),
+                         'title':display_title(t.get('title',''))} for t in targets]}
+
     async def tabs(self):
         from .browser_evidence import display_url,display_title
-        await self.connect(ready=False)
-        pages=[p for c in self.connection.contexts for p in c.pages if not p.is_closed() and not p.url.startswith(UI_ORIGINS)]
-        self.tab_refs={}
-        for page in pages:
-            target=await self.target_for(page)
-            self.tab_refs[target]=page
-        # Browser callbacks can contain one-time OAuth codes and state. Only
-        # reveal safe navigation coordinates/labels, never raw query secrets.
-        return {'source':'Local Agent embedded browser only','tabs':[{'id':t['id'],'url':display_url(t['url']),'title':display_title(t['title']),'available':t['id'] in self.tab_refs,'selected_by_agent':self.tab_refs.get(t['id']) is self.page} for t in await self.targets()]}
+        inventory=await self.identity_inventory()
+        refs={}
+        try:
+            await self.connect(ready=False)
+            if self.instance!=inventory['browser_instance']:
+                raise ObservationError('Browser instance changed during renderer attach')
+            pages=[p for c in self.connection.contexts for p in c.pages if not p.is_closed() and not p.url.startswith(UI_ORIGINS)]
+            async def map_page(page):
+                try:return await self.target_for(page),page
+                except Exception:return None
+            # One unavailable renderer must not suppress the other targets.
+            mapped=await asyncio.gather(*(map_page(p) for p in pages))
+            refs=dict(item for item in mapped if item)
+        except Exception:
+            refs={}
+        self.tab_refs=refs
+        return {**inventory,'source':'Local Agent embedded browser only',
+                'tabs':[{**t,'available':t['id'] in refs,
+                         'selected_by_agent':t['id'] in refs and refs[t['id']] is self.page}
+                        for t in inventory['tabs']]}
 
     async def select_tab(self,tab_id):
         inventory=await self.tabs()

@@ -3,14 +3,22 @@ import asyncio
 import re
 import json
 
-from ..bridge_transcript import BridgeTranscript, conversation_identity, is_conversation_url
+from ..bridge_transcript import (BridgeTranscript, conversation_identity, is_conversation_url,
+                                 IDENTITY_PROMPT, parse_identity_report, identity_projection)
 from ..chatgpt_bridge import STATE_JS, submitted_text_matches
 from ..conversations import Conversations
 from ..store import Conflict
 
+LEGACY_BOOTSTRAP = ("You are an independent advisory-only reviewer. Do not execute tools, "
+                    "grant permissions, resume work or dispatch tasks. Wait for a separately "
+                    "human-approved evidence packet. Reply with a short acknowledgment only.")
 BOOTSTRAP = ("You are an independent advisory-only reviewer. Do not execute tools, "
              "grant permissions, resume work or dispatch tasks. Wait for a separately "
-             "human-approved evidence packet. Reply with a short acknowledgment only.")
+             "human-approved evidence packet. " + IDENTITY_PROMPT)
+
+def bootstrap_matches(text):
+    # Previously delivered RC25–28 reservations must remain recoverable.
+    return submitted_text_matches(BOOTSTRAP,text) or submitted_text_matches(LEGACY_BOOTSTRAP,text)
 
 def same_objective(state, record):
     return (state.get("task_id")==record.get("objective_id")
@@ -308,7 +316,7 @@ async def resolve_bootstrap_binding(controller,worker,record,*,requested_url=Non
     users=observed.get("user_messages") or []
     if (page.is_closed() or page.url!=url or observed.get("url")!=url
             or len(users)!=1 or users[0].get("id")!=receipt
-            or not submitted_text_matches(BOOTSTRAP,users[0].get("text",""))
+            or not bootstrap_matches(users[0].get("text",""))
             or any(observed.get(k) for k in ("login_required","conversation_load_error","policy_blocked","user_paused"))):
         raise Conflict("Original exact bootstrap receipt not observed")
     # The existing transcript transaction rejects ownership conflicts.
@@ -333,7 +341,7 @@ async def observe_locked(controller,worker,record,*,requested_url=None):
         # accept one exact already-submitted bootstrap; never submit again.
         saved=controller.state
         if (saved.get("chat_id")==record["reviewer_chat_id"]
-                and saved.get("pending_outbound_text")==BOOTSTRAP
+                and bootstrap_matches(saved.get("pending_outbound_text",""))
                 and saved.get("outbound_stage")=="submission_started"):
             active=await controller.bridge.browser.native_active_tab()
             url=active.get("url") if active else None
@@ -344,7 +352,7 @@ async def observe_locked(controller,worker,record,*,requested_url=None):
                 controller.bridge.bound_url=None
                 page=await controller.bridge.read()
                 matches=[m for m in page.get("user_messages") or []
-                         if m.get("id") and submitted_text_matches(BOOTSTRAP,m.get("text",""))]
+                         if m.get("id") and bootstrap_matches(m.get("text",""))]
                 if (page.get("url")==url and len(matches)==1
                         and len(page.get("user_messages") or [])==1):
                     controller.transcript.link(record["reviewer_chat_id"],url)
@@ -389,11 +397,23 @@ async def observe_locked(controller,worker,record,*,requested_url=None):
     matches=[r for r in replies if r.get("user_id")==receipt and r.get("id") and r.get("text","").strip()]
     if (page.get("generating") or page.get("overlay") or page.get("login_required")
             or not users or users[-1].get("id")!=receipt
-            or not submitted_text_matches(BOOTSTRAP,users[-1].get("text","")) or len(matches)!=1
+            or not bootstrap_matches(users[-1].get("text","")) or len(matches)!=1
             or replies[-1].get("id")!=matches[0]["id"]):
         return {"revision":service.read(worker)["revision"],"reviewer_session":record,
                 "requires_observation":True,"execution_authorized":False}
+    report=parse_identity_report(matches[0]["text"])
+    browser=getattr(controller.bridge,"browser",None)
+    evidence=identity_projection(record["reviewer_chat_id"],url,report,
+        browser=dict(url=url,tab_id=getattr(controller.bridge,"tab_id",None),
+                     browser_instance=getattr(browser,"instance",None),
+                     bootstrap_receipt=receipt,reply_id=matches[0]["id"]))
+    # Both paths are compared against the reciprocal link and exact turn.
+    # An unavailable model report does not invalidate actual browser evidence.
     controller.record_answer({**matches[0],"fingerprint":matches[0]["id"]})
+    record["conversation_identity"]=evidence
+    save_record(service,worker,record)
+    if evidence["report_status"]=="conflict":
+        raise Conflict("Reviewer reported a different conversation identity")
     if (getattr(controller.bridge,"pending",None) or {}).get("user_id")==receipt:
         controller.bridge.pending=None
     controller.state.pop("supervisor_feedback",None)
