@@ -716,8 +716,9 @@ class Supervisor:
         if (observation.get("task_id")!=state.get("task_id")
                 or observation.get("plan_version")!=state.get("plan_version")):
             return None
-        url=BridgeTranscript(self.store).remote(state["chat_id"])
-        if observation.get("target_url")!=url:
+        transcript=BridgeTranscript(self.store)
+        url=transcript.remote(state['chat_id'])
+        if not url or transcript.local(url)!=state['chat_id'] or observation.get('target_url')!=url:
             return {"task_id":state["task_id"],"plan_version":state["plan_version"],
                     "source":"bound_browser","phase":"unknown","remote_state":"unknown",
                     "target_url":url}
@@ -733,6 +734,15 @@ class Supervisor:
                 "AND direction='user_to_chatgpt' AND created>=? ORDER BY created DESC,rowid DESC LIMIT 1",
                 (state["chat_id"],state["request_created"])).fetchone()
         return hashlib.sha256(json.dumps([stamps,last[0] if last else None],sort_keys=True).encode()).hexdigest()
+
+    def worker_report_required(self,state,worker=None):
+        # Explicit browser feedback mode requires report evidence even before
+        # the first observation. A saved URL alone is not a browser opt-in:
+        # local-only supervision can still complete from local evidence.
+        return bool(worker or self.final_review_required(state)
+            or state.get('automatic_feedback')
+            or (self.current_worker_activity(state) or {}).get('remote_state') in
+                ('idle','generating','waiting_response','blocked'))
 
     def worker_report_current(self,state,worker,tasks=None):
         if not (worker and worker["phase"]=="report_observed"
@@ -1142,8 +1152,7 @@ class Supervisor:
             advisory={"classification":"blocked","message":"An existing effect or feedback receipt requires reconciliation. No new action is authorized."}
         elif self.worker_execution_boundary(state)=='blocked':
             advisory={"classification":"blocked","message":"The observed worker boundary requires attention. No continuation is authorized."}
-        elif (worker or self.final_review_required(state) or
-              (self.current_worker_activity(state) or {}).get('remote_state')=='idle') and not report_current:
+        elif self.worker_report_required(state,worker) and not report_current:
             advisory={"classification":"incomplete","message":"The worker report or idle boundary is unconfirmed. Inspect recorded status; no continuation is authorized."}
         elif report.completed:
             advisory={"classification":"criteria_verified","message":"All registered acceptance criteria have recorded evidence."}
@@ -1254,8 +1263,7 @@ class Supervisor:
         worker=self.worker_observation(state)
         final_required=self.final_review_required(state)
         boundary=self.worker_execution_boundary(state,remote)
-        worker_required=bool(worker or final_required or
-            (self.current_worker_activity(state) or {}).get('remote_state')=='idle')
+        worker_required=self.worker_report_required(state,worker)
         worker_clear=not boundary and (not worker_required or self.worker_report_current(state,worker,tasks))
         if remote is not None and worker:
             users=remote.get('user_messages') or [];replies=remote.get('replies') or []
@@ -1270,7 +1278,7 @@ class Supervisor:
             if worker_clear and self.final_review_current(state):
                 return self._save(state,enabled=False,state="done",reason="original_goal_verified",guidance="",recommend_send=False,
                                   review_context=context,completion_record=self.completion_snapshot(state,worker,verified))
-            if final_required:
+            if final_required or worker_required:
                 reason="final_review_pending" if worker_clear else "worker_report_unconfirmed"
                 guidance="Await independently confirmed review of current evidence." if worker_clear else "Wait for an observed worker report."
                 updates=dict(state="waiting",reason=reason,guidance=guidance,recommend_send=False,review_context=context)

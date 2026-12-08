@@ -485,3 +485,22 @@ def test_stage5_workspace_projection_excludes_private_and_stale_review(tmp_path)
     assert 'completion_record' not in row and 'verified_steps' in row
     s=svc._save(s,reviewer_session={**record,'plan_version':s['plan_version']+1})
     assert next(r for r in svc.list_supervisors() if r['chat_id']==chat)['reviewer_delivery'] is None
+
+
+
+def test_final_integration_explicit_remote_worker_needs_first_report(tmp_path):
+    from test_supervisor_service import URL,remote
+    store,chats,chat,log,svc,anchor,plan,_,_=setup(tmp_path,True)
+    reviewed(store,anchor,'A')
+    second=chats.submit(chat,'Second effect','inspect','rc24-second')
+    reviewed(store,second,'B')
+    state=svc.evaluate(chat)
+    assert state['enabled'] and state['reason']=='worker_report_unconfirmed'
+    assert not svc.pull_advisory(chat)['advisory']['goal_verified']
+    state=svc.observe_chat_activity(state,{})
+    state=svc.evaluate(chat)
+    assert state['enabled'] and not state.get('completion_record')
+    state=svc.observe_worker(chat,remote(plan,reply_id='final-report',text='Both reads completed.'),state['revision'])
+    state=svc.observe_chat_activity(state,{URL:dict(generating=False,composer=True,user_id='human-1',reply_id='final-report',reply_user_id='human-1')})
+    state=svc.evaluate(chat)
+    assert state['state']=='done' and state['completion_record']['worker_reply_id']=='final-report'
