@@ -1678,3 +1678,7 @@ Observation-only worker/reviewer activity for exact linked open pages on the exi
 - Source: a515d984b1843c45be92bbce80c9d90378139a1f (feature/supervisor-v2).
 - Guard update 5603eed6614342f0b6a1f1a74eb349f1: ACTIVE_VERIFIED; candidate 5e1997f0188e46a0b0e0577a7e5f7c70 revision 64; 11 tests passed; installed version 0.32.0rc18 and exact version-file hash confirmed; Hub and supervisor observed healthy.
 - Focused worker projection test passed; live two-chat observation/customer acceptance not yet verified. No new dispatch permission.
+
+### RC19 ? Stage 2 reporting integration
+
+Read-only report intake from exact linked unselected MCP workers, existing task/plan/reply identity and persisted duplicate advisory prevention. Missing-report readiness uses independent idle-turn observations and local idle threshold. Status-only sending retains the existing explicit owner-confirmed route; no unattended send or continuation authority added. Pending status receipt collection retains existing selected-tab path. Focused monitoring/status tests: 21 passed; full live two-chat acceptance deferred to final integration.
