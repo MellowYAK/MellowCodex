@@ -545,13 +545,15 @@ class Supervisor:
             raise Conflict("An active unfinished supervisor is required")
         if state.get("pending_feedback"):
             raise Conflict("Reconcile uncertain feedback before enabling handoff")
-        url=BridgeTranscript(self.store).remote(chat_id)
-        if not mcp_conversation_url("",url):
-            raise ValueError("The authenticated MCP conversation URL is required")
-        return self._save(state,automatic_feedback=True,feedback_url=url,
+        transcript=BridgeTranscript(self.store);url=transcript.remote(chat_id)
+        linked=bool(mcp_conversation_url("",url) and transcript.local(url)==chat_id
+                    and transcript.connection(chat_id)['transport']=='mcp')
+        # Reviewer setup does not require a worker locator. No feedback grant
+        # is created for an unlinked worker; later opt-in needs an exact link.
+        return self._save(state,automatic_feedback=linked,feedback_url=url if linked else None,
                           handoff_mode="autonomous",review_provider="chatgpt",
                           automatic_review=False,recommend_send=False,
-                          reason="autonomous_handoff_enabled")
+                          reason="autonomous_handoff_enabled" if linked else "worker_link_required")
 
     def stop_all(self):
         for chat_id in self.active():

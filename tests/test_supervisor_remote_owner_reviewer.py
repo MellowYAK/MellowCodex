@@ -276,3 +276,55 @@ def test_approved_review_scheduler_exact_idle_and_once(tmp_path,monkeypatch):
         assert await maybe_send_approved_review(ctrl,worker,samples) is None
         assert len(calls)==2
     asyncio.run(exercise())
+
+def test_stage7_auto_reviewer_before_worker_link(tmp_path):
+    store,_,worker,log,svc,anchor,_,_,_=setup(tmp_path)
+    reviewed(store,anchor,"A");state=svc.evaluate(worker)
+    with store.connect() as db:
+        db.execute("DELETE FROM bridge_chat_links WHERE chat_id=?",(worker,))
+    state=svc.enable_autonomous_handoff(worker,state["revision"])
+    assert state["handoff_mode"]=="autonomous" and not state["automatic_feedback"]
+    assert state["feedback_url"] is None
+    ctrl,calls=fixture_controller(svc,log,worker)
+    result=asyncio.run(create_reviewer(ctrl,worker,state["revision"],"stage7-auto",True))
+    assert result["reviewer_session"]["phase"]=="ready" and len(calls)==1
+    session=session_status(svc,worker)
+    assert session["worker_link_required"] and session["reviewer_session_observed"]
+    with pytest.raises(Conflict):owner.reviewer_binding(svc,worker,svc.read(worker))
+    from test_supervisor_service import URL
+    log.configure(worker,"mcp",url=URL)
+    assert not svc.read(worker)["automatic_feedback"]
+    record,worker_url=owner.reviewer_binding(svc,worker,svc.read(worker))
+    assert worker_url==URL and record["reviewer_url"]==REVIEWER_URL
+
+
+def test_stage7_manual_and_saved_reviewer(tmp_path):
+    from hub.agent_runtime_v2.supervisor_reviewer import reviewer_candidates
+    from hub.agent_runtime_v2.supervisor_service import Supervisor
+    from hub.store import Store
+    store,_,worker,log,svc,anchor,_,_,_=setup(tmp_path)
+    reviewed(store,anchor,"A");state=svc.evaluate(worker)
+    state=configure_provider(svc,worker,state["revision"],"chatgpt")
+    ctrl,calls=fixture_controller(svc,log,worker)
+    async def select(chat,**kwargs):
+        ctrl.state["chat_id"]=chat;ctrl.bridge.bound_url=log.remote(chat)
+    ctrl.select_context=select
+    async def read():
+        return {"url":ctrl.bridge.bound_url,"composer":True,"generating":False,"draft":"",
+          "user_messages":[{"id":"prior-user","text":"Please review"}],
+          "replies":[{"id":"prior-reply","user_id":"prior-user","text":"Ready"}]}
+    ctrl.bridge.read=read
+    with pytest.raises(Conflict):
+        asyncio.run(create_reviewer(ctrl,worker,state["revision"],"stage7-self",True,"manual",log.remote(worker)))
+    result=asyncio.run(create_reviewer(ctrl,worker,state["revision"],"stage7-manual",True,"manual",REVIEWER_URL))
+    record=result["reviewer_session"];reviewer=record["reviewer_chat_id"]
+    assert record["phase"]=="ready" and record["attachment_observed"] and not record.get("bootstrap_receipt")
+    assert not calls and not result["execution_authorized"]
+    assert session_status(svc,worker)["reviewer_session_observed"]
+    assert Supervisor(Store(store.path)).read(worker)["reviewer_session"]["reviewer_chat_id"]==reviewer
+    assert reviewer in [c["chat_id"] for c in reviewer_candidates(svc,worker)]
+    result=asyncio.run(create_reviewer(ctrl,worker,svc.read(worker)["revision"],"stage7-saved",True,"saved",reviewer))
+    assert result["reviewer_session"]["reviewer_chat_id"]==reviewer and not calls
+    result=asyncio.run(create_reviewer(ctrl,worker,svc.read(worker)["revision"],"stage7-by-id",True,"manual",reviewer))
+    assert result["reviewer_session"]["reviewer_chat_id"]==reviewer and not calls
+    assert owner.reviewer_binding(svc,worker,svc.read(worker))[0]["reviewer_chat_id"]==reviewer

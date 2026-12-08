@@ -6,7 +6,7 @@ from ..bridge_transcript import BridgeTranscript
 from ..chatgpt_bridge import COMPOSER,submitted_text_matches
 from .supervisor_chatgpt import _snapshot,_exchange_prompt,submit_mcp_handoff
 from .supervisor_remote_owner import reviewer_binding,verify_share_receipt
-from .supervisor_reviewer import save_record,idle,exact_target,same_objective
+from .supervisor_reviewer import save_record,idle,exact_target,same_objective,select_reviewer_context
 
 def reply_for(page,user_id):
     users,replies=page.get("user_messages") or [],page.get("replies") or []
@@ -97,9 +97,9 @@ async def send_review(controller,worker,revision,fingerprint,*,scheduled=False):
             if controller.state.get('chat_id') not in (worker,reviewer):raise Conflict('Unrelated browser context')
         if controller.state.get("chat_id")!=reviewer:
             if scheduled:
-                await controller.select_context(reviewer,existing_only=True)
+                await select_reviewer_context(controller,reviewer,existing_only=True)
             else:
-                await controller.select_context(reviewer)
+                await select_reviewer_context(controller,reviewer)
         page=await controller.bridge.read()
         exact_target(controller,worker,record,page.get("url"))
         user_id,reply_id=record.get("last_user_id"),record.get("last_reply_id")
@@ -242,7 +242,7 @@ async def observe_review(controller,worker,*,bound_only=False):
             if bound_only:
                 raise Conflict("Reviewer binding changed; no navigation")
             idle(controller)
-            await controller.select_context(reviewer)
+            await select_reviewer_context(controller,reviewer)
         page=await controller.bridge.read()
         url=exact_target(controller,worker,record,page.get("url"))
         if bound_only and (page.get("generating") is not False or not page.get("composer")

@@ -1,8 +1,9 @@
 """Independent reviewer creation using the existing browser bridge."""
 import asyncio
 import re
+import json
 
-from ..bridge_transcript import conversation_identity, is_conversation_url
+from ..bridge_transcript import BridgeTranscript, conversation_identity, is_conversation_url
 from ..chatgpt_bridge import submitted_text_matches
 from ..conversations import Conversations
 from ..store import Conflict
@@ -29,11 +30,16 @@ def idle(controller):
             or any(not j.done() for j in controller.engine.jobs.values())):
         raise Conflict("Browser or execution is busy; reconcile existing work")
 
+def distinct_from_worker(controller,worker,url):
+    worker_url=controller.transcript.remote(worker)
+    return not worker_url or (is_conversation_url(worker_url)
+        and conversation_identity(url)!=conversation_identity(worker_url))
+
+
 def exact_target(controller,worker,record,url):
     reviewer=record["reviewer_chat_id"]
-    worker_url=controller.transcript.remote(worker)
-    if (not is_conversation_url(url) or not is_conversation_url(worker_url)
-            or conversation_identity(url)==conversation_identity(worker_url)
+    if (not is_conversation_url(url) or reviewer==worker
+            or not distinct_from_worker(controller,worker,url)
             or controller.transcript.remote(reviewer)!=url
             or controller.transcript.local(url)!=reviewer
             or controller.state.get("chat_id")!=reviewer
@@ -41,7 +47,90 @@ def exact_target(controller,worker,record,url):
         raise Conflict("Exact distinct reviewer target not observed")
     return url
 
-async def create_reviewer(controller,worker,revision,request_id,user_confirmed):
+def reviewer_records(service):
+    service.ensure()
+    with service.store.connect() as db:
+        return [(row[0],json.loads(row[1])) for row in db.execute(
+            "SELECT chat_id,document FROM execution_supervision")]
+
+
+def reviewer_available(service,worker,reviewer):
+    if reviewer==worker:return False
+    chats=Conversations(service.store)
+    target=chats.get(reviewer)
+    if target['project_id']!=chats.get(worker)['project_id'] or target.get('archived') or target['turns']:
+        return False
+    if service.read(reviewer).get('revision'):return False
+    session=BridgeTranscript(service.store).session(reviewer) or {}
+    if session.get('enabled') or session.get('pending_outbound_text') or session.get('supervisor_feedback'):
+        return False
+    for owner,s in reviewer_records(service):
+        if owner==worker:continue
+        r=s.get('reviewer_session') or {};d=r.get('review_delivery') or {}
+        if r.get('reviewer_chat_id')==reviewer and (
+                s.get('state') not in ('done','cancelled','deleted')
+                or (d and d.get('state')!='reply_recorded')
+                or r.get('phase')!='ready'):
+            return False
+    return True
+
+
+def reviewer_candidates(service,worker):
+    transcript=BridgeTranscript(service.store)
+    with service.store.connect() as db:
+        ids={r[0] for r in db.execute("SELECT chat_id FROM external_chat_bindings WHERE conversation_key LIKE 'supervisor-reviewer:%' OR conversation_key LIKE 'supervisor-reviewer-link:%'")}
+    for _,s in reviewer_records(service):
+        r=s.get('reviewer_session') or {}
+        if r.get('phase')=='ready' and r.get('reviewer_chat_id'):ids.add(r['reviewer_chat_id'])
+    result=[]
+    for reviewer in sorted(ids):
+        try:
+            url=transcript.remote(reviewer)
+            if (is_conversation_url(url) and transcript.local(url)==reviewer
+                    and reviewer_available(service,worker,reviewer)):
+                result.append(dict(chat_id=reviewer,url=url,title=Conversations(service.store).get(reviewer)['title']))
+        except (KeyError,ValueError,Conflict):
+            continue
+    return result
+
+
+async def select_reviewer_context(controller,reviewer,*,existing_only=False):
+    if controller.transcript.connection(reviewer)['transport']=='mcp':
+        return await controller.select_context(reviewer,feedback_only=True,existing_only=existing_only)
+    if existing_only:return await controller.select_context(reviewer,existing_only=True)
+    return await controller.select_context(reviewer)
+
+
+def can_replace(state):
+    r=state.get('reviewer_session') or {};d=r.get('review_delivery') or {}
+    pending=state.get('external_review_pending') or {}
+    return (not r or (r.get('phase')=='ready' and (not d or d.get('state')=='reply_recorded')
+                      and not pending.get('mcp_handoff') and not pending.get('mcp_submission')))
+
+
+async def attach_locked(controller,worker,record):
+    service=controller.supervisor
+    reviewer=record['reviewer_chat_id']
+    if not reviewer_available(service,worker,reviewer):
+        raise Conflict('Reviewer is no longer available')
+    idle(controller)
+    await asyncio.wait_for(select_reviewer_context(controller,reviewer),45)
+    page=await controller.bridge.read()
+    exact_target(controller,worker,record,page.get('url'))
+    if page.get('url')!=record['reviewer_url']:raise Conflict('Selected reviewer URL changed')
+    users=page.get('user_messages') or [];replies=page.get('replies') or []
+    u=users[-1] if users else {};r=replies[-1] if replies else {}
+    if (page.get('generating') is not False or not page.get('composer') or page.get('draft','').strip()
+            or any(page.get(k) for k in ('overlay','login_required','rate_limited','approval_required','policy_blocked','user_paused','conversation_load_error'))
+            or not u.get('id') or not r.get('id') or r.get('user_id')!=u['id'] or not r.get('text','').strip()):
+        raise Conflict('Exact idle reviewer turn not observed')
+    record={**record,'phase':'ready','attachment_observed':True,
+            'last_user_id':u['id'],'last_reply_id':r['id']}
+    saved=save_record(service,worker,record)
+    return dict(revision=saved['revision'],reviewer_session=record,execution_authorized=False)
+
+
+async def create_reviewer(controller,worker,revision,request_id,user_confirmed,mode='auto',target=None):
     if user_confirmed is not True:
         raise ValueError("Explicit human request for an independent reviewer required")
     if not re.fullmatch(r"[A-Za-z0-9_.:-]{8,120}",request_id):
@@ -49,30 +138,64 @@ async def create_reviewer(controller,worker,revision,request_id,user_confirmed):
     service=controller.supervisor
     state=service.read(worker)
     existing=state.get("reviewer_session")
-    if existing and same_objective(state,existing):
+    if mode not in ('auto','saved','manual') or (mode!='auto' and not isinstance(target,str)):
+        raise ValueError('Choose automatic creation, a saved reviewer or exact URL/ID')
+    if existing and same_objective(state,existing) and (
+            existing.get('request_id')==request_id or mode=='auto'):
         return {"revision":state["revision"],"reviewer_session":existing,
                 "reused":True,"execution_authorized":False}
+    if not can_replace(state):
+        raise Conflict('Reconcile existing reviewer and owner approval before changing selection')
     if (state.get("revision")!=revision or not state.get("enabled")
             or state.get("review_provider")!="chatgpt" or state.get("pending_feedback")):
         raise Conflict("Current active independent supervisor required")
-    if not is_conversation_url(controller.transcript.remote(worker)):
-        raise Conflict("Verified saved worker link required")
     if controller.engine.lock.locked():
         raise Conflict("Browser busy")
     async with controller.engine.lock:
         state=service.read(worker)
-        if state["revision"]!=revision or state.get("reviewer_session"):
+        if state["revision"]!=revision or not can_replace(state):
             raise Conflict("Reviewer state changed; inspect before creating")
         idle(controller)
         chats=Conversations(service.store)
         source=chats.get(worker)
+        if mode!='auto':
+            target=target.strip()
+            if mode=='saved':
+                match=next((x for x in reviewer_candidates(service,worker) if x['chat_id']==target),None)
+                if not match:raise Conflict('Saved reviewer not available')
+                reviewer,url=match['chat_id'],match['url']
+            elif is_conversation_url(target):
+                url=target
+                reviewer=controller.transcript.local(url)
+                if not reviewer:
+                    if not distinct_from_worker(controller,worker,url):raise Conflict('Worker cannot be its own reviewer')
+                    reviewer=chats.create(source['project_id'],'ChatGPT advisory reviewer',
+                        conversation_key='supervisor-reviewer-link:'+conversation_identity(url))['id']
+                    controller.transcript.link(reviewer,url)
+                else:url=controller.transcript.remote(reviewer)
+            else:
+                reviewer=target;url=controller.transcript.remote(reviewer)
+            if (not is_conversation_url(url) or not distinct_from_worker(controller,worker,url)
+                    or controller.transcript.local(url)!=reviewer
+                    or not reviewer_available(service,worker,reviewer)):
+                raise Conflict('Exact available distinct reviewer required')
+            record=dict(request_id=request_id,objective_id=state['task_id'],plan_version=state['plan_version'],
+                reviewer_chat_id=reviewer,reviewer_url=url,phase='attaching',selection_mode=mode,
+                remote_session_created=False,bootstrap_receipt=None,execution_authorized=False)
+            service._save(state,reviewer_session=record,external_review_pending=None,
+                          semantic_review=None,semantic_review_attempt=None)
+            try:return await attach_locked(controller,worker,record)
+            except Exception as exc:
+                saved=save_record(service,worker,{**record,'phase':'connection_attention','error':type(exc).__name__})
+                return dict(revision=saved['revision'],reviewer_session=saved['reviewer_session'],
+                            requires_observation=True,execution_authorized=False)
         reviewer=chats.create(source["project_id"],"ChatGPT ? Advisory reviewer",
             conversation_key="supervisor-reviewer:"+worker+":"+state["task_id"]+":"+str(state["plan_version"]))["id"]
         if reviewer==worker or controller.transcript.remote(reviewer):
             raise Conflict("Existing reviewer reservation requires observation")
         record=dict(request_id=request_id,objective_id=state["task_id"],
                     plan_version=state["plan_version"],reviewer_chat_id=reviewer,
-                    phase="opening",reviewer_url=None,bootstrap_receipt=None,
+                    phase="opening",selection_mode="auto",reviewer_url=None,bootstrap_receipt=None,
                     remote_session_created=False,execution_authorized=False)
         service._save(state,reviewer_session=record)
         try:
@@ -118,7 +241,7 @@ async def observe_locked(controller,worker,record):
             active=await controller.bridge.browser.native_active_tab()
             url=active.get("url") if active else None
             if (is_conversation_url(url)
-                    and conversation_identity(url)!=conversation_identity(controller.transcript.remote(worker))
+                    and distinct_from_worker(controller,worker,url)
                     and controller.transcript.local(url) in (None,record["reviewer_chat_id"])):
                 controller.bridge.tab_id=active["id"]
                 controller.bridge.bound_url=None
@@ -195,4 +318,6 @@ async def observe_reviewer(controller,worker):
             raise Conflict("No current reviewer")
         if record.get("phase")=="ready":
             return {"revision":state["revision"],"reviewer_session":record,"reused":True,"execution_authorized":False}
+        if record.get('selection_mode') in ('saved','manual'):
+            return await attach_locked(controller,worker,record)
         return await observe_locked(controller,worker,record)

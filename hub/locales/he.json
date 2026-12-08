@@ -491,5 +491,18 @@
   "supervision.workspace.progress_evidence": "ראיות המשימה",
   "supervision.workspace.progress_verified": "שלבים מאומתים",
   "supervision.workspace.progress_missing": "תנאים חסרים",
-  "supervision.workspace.progress_completed_at": "מועד סיום מאומת"
+  "supervision.workspace.progress_completed_at": "מועד סיום מאומת",
+  "supervision.workspace.reviewer_selection": "בחירת מפקח",
+  "supervision.workspace.reviewer_auto": "צור מפקח חדש אוטומטית",
+  "supervision.workspace.reviewer_saved": "בחר מפקח שמור",
+  "supervision.workspace.reviewer_manual": "שייך לפי קישור או מזהה מקומי",
+  "supervision.workspace.reviewer_target": "קישור או מזהה מפקח",
+  "supervision.workspace.reviewer_apply": "שמור בחירת מפקח",
+  "supervision.workspace.reviewer_confirm": "להקים את המפקח שנבחר? שיתוף ראיות דורש אישור נפרד.",
+  "supervision.workspace.reviewer_pending_worker": "הקמת המפקח נפרדת משיוך המבצע. מסירה דורשת שיוך מדויק של המבצע.",
+  "supervision.workspace.reviewer_observe": "אמת מפקח",
+  "supervision.workspace.reviewer_ready": "המפקח זוהה",
+  "supervision.workspace.reviewer_attention": "המפקח ממתין לאימות",
+  "supervision.workspace.reviewer_provider_note": "בחר ביקורת ChatGPT בהגדרות המתקדמות תחילה.",
+  "supervision.workspace.reviewer_none": "אין מפקח שמור זמין"
 }

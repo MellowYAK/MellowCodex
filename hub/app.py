@@ -539,6 +539,8 @@ class SupervisorReviewerCreate(BaseModel):
     expected_revision:int=Field(ge=1)
     request_id:str=Field(pattern=r"^[A-Za-z0-9_.:-]{8,120}$")
     user_confirmed:bool=False
+    mode:Literal["auto","saved","manual"]="auto"
+    target:str|None=Field(default=None,max_length=512)
 
 class SupervisorAutonomousHandoff(BaseModel):
     expected_revision:int=Field(ge=1)
@@ -558,10 +560,16 @@ class SupervisorRemoteOwnerComplete(BaseModel):
     ticket:str=Field(pattern=r"^[a-f0-9]{64}$")
     code:str=Field(pattern=r"^[0-9]{6}$")
 
+@app.get('/api/chats/{chat_id}/supervision/reviewer-candidates')
+async def execution_supervision_reviewer_candidates(chat_id:str):
+    from .agent_runtime_v2.supervisor_reviewer import reviewer_candidates
+    return {"reviewers":reviewer_candidates(app.state.bridge.supervisor,chat_id)}
+
+
 @app.post('/api/chats/{chat_id}/supervision/reviewer-create')
 async def execution_supervision_reviewer_create(chat_id:str,body:SupervisorReviewerCreate):
     from .agent_runtime_v2.supervisor_reviewer import create_reviewer
-    return await create_reviewer(app.state.bridge,chat_id,body.expected_revision,body.request_id,body.user_confirmed)
+    return await create_reviewer(app.state.bridge,chat_id,body.expected_revision,body.request_id,body.user_confirmed,body.mode,body.target)
 
 @app.post('/api/chats/{chat_id}/supervision/autonomous-handoff')
 async def execution_supervision_autonomous_handoff(chat_id:str,body:SupervisorAutonomousHandoff):

@@ -37,7 +37,9 @@ def test_workspace_navigation_and_permission_gates(language,tmp_path):
                 if(path.startsWith('/context/catalog/'))return locale;
                 if(path==='/execution-supervisors')return {supervisors:records};
                 if(path==='/execution-supervisors/connections')return {status:'observed',observed_at:1,connections:cons};
-                if(path.endsWith('/session'))return {supervisor_id:path.includes('/a/')?'supervisor-a':'supervisor-b'};
+                if(path.endsWith('/session'))return {supervisor_id:path.includes('/a/')?'supervisor-a':'supervisor-b',provider:path.includes('/b/')?'chatgpt':'local',revision:path.includes('/b/')?8:7};
+                if(path.endsWith('/reviewer-candidates'))return {reviewers:[{chat_id:'reviewer-fixture',title:'Saved fixture',url:'https://chatgpt.com/c/reviewer-fixture'}]};
+                if(path.endsWith('/reviewer-create'))return {execution_authorized:false};
                 if(path==='/chats/c/supervision')return {state:{revision:0,state:'not_configured',enabled:false},connection:{},plan:null,requests:[{id:'request-c',text:'Read fixture'}],tasks:[{id:'task-c',goal:'Read fixture',state:'done'}]};
                 if(path==='/chats/a/supervision/settings'){window.editedMax=body.max_feedback;return {ok:true}}
                 if(path==='/chats/a/supervision')return {state:{revision:7,state:'paused',enabled:false,review_provider:'local',max_feedback:window.editedMax||20,total_feedback:0},connection:{url:'https://chatgpt.com/c/fixture-a',transport:'mcp'},plan:{goal:'Fixture objective',version:1,task_id:'fixture-task',steps:[{id:'step-1',objective:'Read fixture',dependencies:[]}]},requests:[],tasks:[]};
@@ -83,6 +85,23 @@ def test_workspace_navigation_and_permission_gates(language,tmp_path):
             expect(host.locator('.sv-chat-activity').get_by_text(t('activity_remote_generating'),exact=True)).to_be_visible()
             expect(host.locator('.sv-chat-activity').get_by_text(t('activity_remote_idle'),exact=True)).to_be_visible()
             expect(host.locator('.sv-progress-record').get_by_text('2',exact=True)).to_be_visible()
+            selection=host.locator('.sv-reviewer-selection')
+            expect(selection.get_by_role('heading',name=t('reviewer_selection'))).to_be_visible()
+            mode=selection.get_by_label(t('reviewer_selection'),exact=True)
+            expect(mode).to_have_value('auto')
+            selection.get_by_role('button',name=t('reviewer_apply'),exact=True).click()
+            expect(selection.get_by_label(t('reviewer_selection'),exact=True)).to_be_enabled()
+            mode.select_option('saved')
+            expect(selection.get_by_label(t('reviewer_saved'),exact=True)).to_have_value('reviewer-fixture')
+            selection.get_by_role('button',name=t('reviewer_apply'),exact=True).click()
+            expect(selection.get_by_label(t('reviewer_selection'),exact=True)).to_be_enabled()
+            mode.select_option('manual')
+            selection.get_by_label(t('reviewer_target'),exact=True).fill('https://chatgpt.com/c/manual-fixture')
+            selection.get_by_role('button',name=t('reviewer_apply'),exact=True).click()
+            expect(selection.get_by_label(t('reviewer_selection'),exact=True)).to_be_enabled()
+            assert page.evaluate("calls.filter(c=>c[0].endsWith('/reviewer-create')).map(c=>c[1].mode)")==['auto','saved','manual']
+            assert page.evaluate("calls.filter(c=>c[0].endsWith('/reviewer-create')).map(c=>c[1].target)")==[None,'reviewer-fixture','https://chatgpt.com/c/manual-fixture']
+            page.evaluate("calls=calls.filter(c=>!c[0].endsWith('/reviewer-create'))")
             page.evaluate("records[1].chat_activity.worker.remote_state='generating'")
             host.get_by_role('button',name=t('refresh'),exact=True).click()
             expect(host.get_by_role('button',name=t('send'),exact=True)).to_be_disabled()

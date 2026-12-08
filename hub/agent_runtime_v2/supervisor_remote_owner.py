@@ -33,10 +33,13 @@ def reviewer_binding(service,worker,state):
     reviewer,url=record.get("reviewer_chat_id"),record.get("reviewer_url")
     worker_url=transcript.remote(worker)
     if (not same_objective(state,record) or record.get("phase")!="ready"
-            or not record.get("remote_session_created") or not record.get("bootstrap_receipt")
+            or not ((record.get("remote_session_created") and record.get("bootstrap_receipt"))
+                    or (record.get('selection_mode') in ('saved','manual') and record.get('attachment_observed') is True
+                        and record.get('last_user_id') and record.get('last_reply_id')))
             or not reviewer or reviewer==worker or not is_conversation_url(url)
             or not is_conversation_url(worker_url)
             or conversation_identity(worker_url)==conversation_identity(url)
+            or transcript.local(worker_url)!=worker
             or transcript.remote(reviewer)!=url or transcript.local(url)!=reviewer):
         raise Conflict("Exact independently observed reviewer session required")
     return record,worker_url

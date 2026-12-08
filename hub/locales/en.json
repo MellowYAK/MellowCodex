@@ -491,5 +491,18 @@
   "supervision.workspace.progress_evidence": "Task evidence",
   "supervision.workspace.progress_verified": "Verified steps",
   "supervision.workspace.progress_missing": "Missing criteria",
-  "supervision.workspace.progress_completed_at": "Verified completion time"
+  "supervision.workspace.progress_completed_at": "Verified completion time",
+  "supervision.workspace.reviewer_selection": "Reviewer selection",
+  "supervision.workspace.reviewer_auto": "Create new reviewer automatically",
+  "supervision.workspace.reviewer_saved": "Select saved reviewer",
+  "supervision.workspace.reviewer_manual": "Link by conversation URL or local ID",
+  "supervision.workspace.reviewer_target": "Reviewer URL or ID",
+  "supervision.workspace.reviewer_apply": "Apply reviewer selection",
+  "supervision.workspace.reviewer_confirm": "Set up the selected advisory reviewer? Sharing evidence requires separate approval.",
+  "supervision.workspace.reviewer_pending_worker": "Reviewer setup is independent of worker linking. Delivery requires the exact linked worker.",
+  "supervision.workspace.reviewer_observe": "Observe reviewer",
+  "supervision.workspace.reviewer_ready": "Reviewer observed",
+  "supervision.workspace.reviewer_attention": "Reviewer needs observation",
+  "supervision.workspace.reviewer_provider_note": "Select ChatGPT review in advanced settings first.",
+  "supervision.workspace.reviewer_none": "No saved reviewer available"
 }
