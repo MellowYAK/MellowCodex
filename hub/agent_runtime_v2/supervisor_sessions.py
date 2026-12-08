@@ -21,6 +21,43 @@ def provider_capabilities(provider: str) -> dict:
     raise ValueError("Unknown supervisor provider")
 
 
+def paired_identity(service, chat_id, state=None):
+    """Current reciprocal identity exchange, not remote observation or consent.
+
+    Derive from existing records on every call, so a later MCP URL binding
+    updates the pair without recreating the reviewer or a second registry.
+    """
+    from ..bridge_transcript import conversation_identity
+    state=service.read(chat_id) if state is None else state
+    transcript=BridgeTranscript(service.store)
+    worker=transcript.identity_status(chat_id)
+    record=state.get("reviewer_session") or {}
+    reviewer=None
+    if (record.get("objective_id")==state.get("task_id")
+            and record.get("plan_version")==state.get("plan_version")
+            and record.get("reviewer_chat_id")
+            and record["reviewer_chat_id"]!=chat_id):
+        reviewer=transcript.identity_status(record["reviewer_chat_id"])
+        if reviewer["conversation_url"]!=record.get("reviewer_url"):
+            reviewer=None
+    distinct=bool(worker["verified"] and reviewer and reviewer["verified"]
+                  and worker["conversation_id"]!=reviewer["conversation_id"])
+    ready=bool(distinct and record.get("phase")=="ready"
+               and record.get("last_user_id") and record.get("last_reply_id")
+               and worker["report_status"]!="conflict"
+               and reviewer["report_status"]!="conflict")
+    status=("paired" if ready else "identity_conflict" if
+            worker["report_status"]=="conflict" or (reviewer and reviewer["report_status"]=="conflict")
+            else "worker_url_required" if not worker["verified"] else "reviewer_observation_required")
+    return dict(worker=worker,reviewer=reviewer,status=status,
+                objective_id=state.get("task_id"),plan_version=state.get("plan_version"),
+                paired=ready,authorization_granted=False,
+                next_action=(None if ready else
+                    "Supply the actual worker conversation URL through the existing MCP conversation connection; use a client-observed or user-provided URL, never the local ID or model guess."
+                    if status=="worker_url_required" else
+                    "Inspect the existing identity and reviewer observation; do not create another reviewer."))
+
+
 def session_status(service, chat_id: str) -> dict:
     state = service.read(chat_id)
     if not state.get("revision"):
@@ -80,6 +117,7 @@ def session_status(service, chat_id: str) -> dict:
                       remote_sent=False,continuation_authorized=False)
     return dict(supervisor_id=supervisor_id, worker_chat_id=chat_id,
                 worker_chat_url=url,
+                identity_exchange=paired_identity(service,chat_id,state),
                 worker_identity=BridgeTranscript(service.store).identity_status(chat_id),
                 worker_identity_prompt=IDENTITY_PROMPT if not url else None,
                 reviewer_identity=(remote_reviewer.get("conversation_identity") or

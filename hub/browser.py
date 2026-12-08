@@ -726,6 +726,31 @@ class Browser:
                 .map(e=>(e.innerText||'').slice(0,1000))
         })"""),2)
 
+    async def settle_reload(self,page,before,target_id,instance,timeout=12):
+        """A different document generation at the same exact target proves reload,
+        even when page text is unchanged. Never issue a second reload."""
+        if not before or not isinstance(before.get("document_generation"),(int,float)):
+            return None
+        deadline=time.monotonic()+timeout
+        while time.monotonic()<deadline:
+            try:
+                inventory=await self.identity_inventory()
+                if inventory["browser_instance"]!=instance:return None
+                target=next((t for t in inventory["tabs"] if t["id"]==target_id),None)
+                if not target or target["url"]!=before["url"]:return None
+                current=await self.transition_state(page)
+                if (current.get("url")==before["url"]
+                        and isinstance(current.get("document_generation"),(int,float))
+                        and current["document_generation"]!=before["document_generation"]
+                        and current.get("ready") in ("interactive","complete")):
+                    return {"state":"observed_transition","kind":"reload",
+                            "target_id":target_id,"browser_instance":instance,
+                            "before_generation":before["document_generation"],
+                            "after_generation":current["document_generation"]}
+            except Exception:pass
+            await asyncio.sleep(.25)
+        return None
+
     async def settle_transition(self, page, before, pages_before, timeout=3.0):
         """Bounded cancellation-aware observation; never dispatches another input."""
         if before is None:
@@ -818,6 +843,26 @@ class Browser:
             try:before=await self.transition_state(page)
             except Exception:pass
         pages_before=list(page.context.pages) if getattr(page,'context',None) else []
+        if action=="reload":
+            if not before or not isinstance(before.get("document_generation"),(int,float)) or not self.target_id or not self.instance:
+                return await not_dispatched("reload_baseline_missing","Exact document generation unavailable; no reload sent.")
+            target_id,instance=self.target_id,self.instance
+            self.observation=None
+            dispatch_error=None
+            try:await page.reload(wait_until="domcontentloaded",timeout=8000)
+            except asyncio.CancelledError:raise
+            except Exception as exc:dispatch_error=type(exc).__name__
+            transition=await self.settle_reload(page,before,target_id,instance)
+            if not transition:
+                return {"action":action,"input_sent":None if dispatch_error else True,
+                        "verified":False,"dispatch_state":"unknown_effect",
+                        "error":"Reload outcome is uncertain; inspect the exact target before another input.",
+                        "retry_allowed":False,"target":metadata,"exception_type":dispatch_error}
+            result={"action":action,"input_sent":True,"verified":True,
+                    "dispatch_state":"observed_transition","target":metadata,"transition":transition}
+            try:result["after"]=await self.observe(folder)
+            except Exception as exc:result["observation_error"]=type(exc).__name__
+            return result
         self.observation=None
         try:
             if action=='click':
@@ -834,7 +879,6 @@ class Browser:
             elif action=='scroll':await page.mouse.wheel(0,max(-1500,min(1500,args.get('amount',600))))
             elif action=='back':await page.go_back(wait_until='domcontentloaded',timeout=8000)
             elif action=='forward':await page.go_forward(wait_until='domcontentloaded',timeout=8000)
-            elif action=='reload':await page.reload(wait_until='domcontentloaded',timeout=8000)
             else:raise ValueError('Unknown browser action')
         except asyncio.CancelledError:
             raise

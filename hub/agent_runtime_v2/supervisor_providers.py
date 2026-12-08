@@ -89,7 +89,7 @@ _CONTEXT_FIELDS = (
     "verified_evidence", "ready_steps", "remaining_acceptance", "recent_actions",
     "recent_task_goals", "advisory", "continuity_due", "continuity_reminders", "local_activity",
     "scope_review_candidates", "repeated_read_evidence", "review_instruction",
-    "supervision_profile", "repeated_test_evidence", "worker_observation",
+    "supervision_profile", "repeated_test_evidence", "worker_observation", "conversation_pair",
 )
 
 
