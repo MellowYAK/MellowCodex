@@ -1743,3 +1743,12 @@ Explicit remote-feedback supervision requires the first exact worker report befo
 ### Stage 7 - Reviewer selection (0.32.0rc25)
 
 Automatic reviewer creation before worker linking, saved reviewer selection and exact URL/local-ID attachment reuse the existing reviewer session, browser bridge, and MCP/API routes. Existing reciprocal worker identity and protected owner approval remain required for evidence delivery. Localized workspace supports English, Hebrew, and Russian. Focused source verification: 27 passed (37.25s), including isolated browser fixtures; no live remote reviewer exchange or customer acceptance claimed.
+
+### Stage 7 RC25 deployment
+
+- Source: `bc5fa3655ab9cc14e45cb77ad6518c31608ca492`.
+- Backend Guard update `61e0463947984f3f9e88cf1e1594bd23` (8 files): ACTIVE_VERIFIED.
+- Workspace Guard update `3783c3a2a09a4068a11e06b4f07ee87b` (7 files): ACTIVE_VERIFIED.
+- Both scoped updates are from the same published source. Guard limits required two activations. Runtime RC25 version included in the second update.
+- Prior source and mandatory Guard tests passed before the final activation; no additional tests requested or run. Live two-chat customer acceptance remains outstanding.
+- Explicit reviewer creation, saved reviewer selection, URL/ID attachment and persistent identity linkage implemented. Automatic identity recognition requires actual client-supplied conversation URL or URL-bearing key. Owner approval gates retained.
