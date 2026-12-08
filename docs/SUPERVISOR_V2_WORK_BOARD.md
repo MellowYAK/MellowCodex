@@ -386,3 +386,11 @@ S4 remains IN_PROGRESS pending remaining work and final live acceptance. No owne
 - Stage 3: scheduled delivery of exact independently protected-owner-approved reviewer evidence, fresh idle observations, exact existing recipient tab, existing receipt and duplicate prevention. Separate exact-packet share approval remains mandatory. No live grant or message; final live two-chat acceptance deferred.
 
 S4 remains IN_PROGRESS pending remaining work and final live acceptance. No ownership change.
+
+
+### RC22 deployment checkpoint (2026-12-08)
+- Source 31ff9788b6fa5e40af221d7cb5600081f2925e55; Guard e98011f5bc304fdbbd7a865b2b2de754 ACTIVE_VERIFIED; candidate f420c4c12fd14db689c47026eb475b64 revision 68.
+- Initial focused run 38/39; inconsistent synthetic report identity corrected with explicit negative assertion; affected monitoring 14/14 passed. Mandatory Guard gate 14/14 exit 0; installed 0.32.0rc22 exact hash verified; Hub and supervisor healthy.
+- Stage 4 development/deployment: existing lifecycle fences independent activity and newer/mismatched reports, persists verified completion identity, retains existing evidence, review, authorization and stop gates. No new dispatch authority or live grants. Full two-chat live acceptance remains deferred.
+
+S4 remains IN_PROGRESS pending remaining work and final live acceptance. No ownership change.
