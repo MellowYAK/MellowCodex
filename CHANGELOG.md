@@ -1330,3 +1330,7 @@ Explicit remote-feedback supervision requires the first exact worker report befo
 ### Stage 7 - Reviewer selection (0.32.0rc25)
 
 Automatic reviewer creation before worker linking, saved reviewer selection and exact URL/local-ID attachment reuse the existing reviewer session, browser bridge, and MCP/API routes. Existing reciprocal worker identity and protected owner approval remain required for evidence delivery. Localized workspace supports English, Hebrew, and Russian. Focused source verification: 27 passed (37.25s), including isolated browser fixtures; no live remote reviewer exchange or customer acceptance claimed.
+
+### RC26 - Stage 7 reviewer receipt binding repair
+
+- Live RC25 acceptance reported a sent bootstrap and received acknowledgment with no saved reviewer URL. Preserve the actual receipt before resolving the final URL and reconcile only the original recorded browser target and exact bootstrap receipt. Do not create a second chat or resend a delivered bootstrap. Owner approval and worker identity requirements remain unchanged.

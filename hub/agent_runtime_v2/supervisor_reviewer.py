@@ -4,7 +4,7 @@ import re
 import json
 
 from ..bridge_transcript import BridgeTranscript, conversation_identity, is_conversation_url
-from ..chatgpt_bridge import submitted_text_matches
+from ..chatgpt_bridge import STATE_JS, submitted_text_matches
 from ..conversations import Conversations
 from ..store import Conflict
 
@@ -212,10 +212,11 @@ async def create_reviewer(controller,worker,revision,request_id,user_confirmed,m
             if not receipt.get("sent") or not user_id:
                 raise Conflict("Bootstrap outcome uncertain; do not resend")
             record.update(phase="bootstrap_delivered",bootstrap_receipt=user_id)
-            url=getattr(controller.bridge,"bound_url",None)
-            if is_conversation_url(url):
-                record.update(reviewer_url=exact_target(controller,worker,record,url),remote_session_created=True)
             save_record(service,worker,record)
+            url=getattr(controller.bridge,"bound_url",None)
+            if is_conversation_url(url) and controller.transcript.remote(reviewer)==url:
+                record.update(reviewer_url=exact_target(controller,worker,record,url),remote_session_created=True)
+                save_record(service,worker,record)
             try:
                 await controller.bridge.wait_reply(40)
             except RuntimeError:
@@ -227,6 +228,67 @@ async def create_reviewer(controller,worker,revision,request_id,user_confirmed,m
             saved=save_record(service,worker,record)
             return {"revision":saved["revision"],"reviewer_session":record,
                     "requires_observation":True,"execution_authorized":False}
+
+async def resolve_bootstrap_binding(controller,worker,record):
+    """Bind a delivered bootstrap to its own original browser target.
+
+    A receipt can precede the final URL. Never create a replacement tab, infer
+    a worker URL, or resend the bootstrap to repair that transition.
+    """
+    bridge=controller.bridge
+    reviewer=record["reviewer_chat_id"]
+    receipt=record["bootstrap_receipt"]
+    saved=controller.transcript.remote(reviewer)
+    if saved:
+        if not distinct_from_worker(controller,worker,saved) or controller.transcript.local(saved)!=reviewer:
+            raise Conflict("Saved reviewer identity conflicts")
+        if controller.state.get("chat_id")!=reviewer:
+            idle(controller)
+            await select_reviewer_context(controller,reviewer)
+        elif getattr(bridge,"bound_url",None)!=saved or (hasattr(bridge,"tab_id") and bridge.tab_id is None):
+            await bridge.connect()
+        return await bridge.read()
+
+    session=controller.transcript.session(reviewer) or {}
+    target=session.get("outbound_target_id")
+    instance=session.get("outbound_browser_instance")
+    if controller.state.get("chat_id")!=reviewer:
+        idle(controller)
+    if (not target or not instance or not session.get("supervisor_feedback")
+            or session.get("outbound_stage")!="submission_started"):
+        raise Conflict("Original reviewer bootstrap target unavailable; select its exact existing URL")
+    inventory=await bridge.browser.tabs()
+    if getattr(bridge.browser,"instance",None)!=instance:
+        raise Conflict("Original reviewer browser instance changed; select its exact existing URL")
+    matches=[t for t in inventory.get("tabs",[]) if t.get("id")==target]
+    if len(matches)!=1:
+        raise Conflict("Original reviewer tab unavailable; select its exact existing URL")
+    page=bridge.browser.tab_refs.get(target)
+    url=matches[0].get("url")
+    if (not page or page.is_closed() or page.url!=url or not is_conversation_url(url)
+            or not distinct_from_worker(controller,worker,url)
+            or controller.transcript.local(url) not in (None,reviewer)):
+        raise Conflict("Original reviewer URL not yet available or conflicts")
+    observed=await asyncio.wait_for(page.evaluate(STATE_JS),8)
+    users=observed.get("user_messages") or []
+    if (page.is_closed() or page.url!=url or observed.get("url")!=url
+            or len(users)!=1 or users[0].get("id")!=receipt
+            or not submitted_text_matches(BOOTSTRAP,users[0].get("text",""))
+            or any(observed.get(k) for k in ("login_required","conversation_load_error","policy_blocked","user_paused"))):
+        raise Conflict("Original exact bootstrap receipt not observed")
+    # The existing transcript transaction rejects ownership conflicts.
+    controller.transcript.link(reviewer,url)
+    if controller.state.get("chat_id")==reviewer:
+        bridge.tab_id=target
+        bridge.bound_url=url
+        bridge.save_binding(url)
+    else:
+        await select_reviewer_context(controller,reviewer)
+    record.update(reviewer_url=url,remote_session_created=True,phase="bootstrap_delivered")
+    record.pop("error",None)
+    save_record(controller.supervisor,worker,record)
+    return await bridge.read()
+
 
 async def observe_locked(controller,worker,record):
     service=controller.supervisor
@@ -285,16 +347,14 @@ async def observe_locked(controller,worker,record):
                 raise Conflict("Bootstrap outcome uncertain; do not resend")
             record={**record,"phase":"bootstrap_delivered","bootstrap_receipt":user_id}
             save_record(service,worker,record)
-    if controller.state.get("chat_id")!=record["reviewer_chat_id"]:
-        idle(controller)
-        await controller.select_context(record["reviewer_chat_id"])
-    page=await controller.bridge.read()
+    page=await resolve_bootstrap_binding(controller,worker,record)
     url=exact_target(controller,worker,record,page.get("url"))
     users,replies=page.get("user_messages") or [],page.get("replies") or []
     receipt=record["bootstrap_receipt"]
     matches=[r for r in replies if r.get("user_id")==receipt and r.get("id") and r.get("text","").strip()]
     if (page.get("generating") or page.get("overlay") or page.get("login_required")
-            or not users or users[-1].get("id")!=receipt or len(matches)!=1
+            or not users or users[-1].get("id")!=receipt
+            or not submitted_text_matches(BOOTSTRAP,users[-1].get("text","")) or len(matches)!=1
             or replies[-1].get("id")!=matches[0]["id"]):
         return {"revision":service.read(worker)["revision"],"reviewer_session":record,
                 "requires_observation":True,"execution_authorized":False}
@@ -305,6 +365,7 @@ async def observe_locked(controller,worker,record):
     controller.save()
     record={**record,"phase":"ready","reviewer_url":url,"remote_session_created":True,
             "last_user_id":receipt,"last_reply_id":matches[0]["id"]}
+    record.pop("error",None)
     saved=save_record(service,worker,record)
     return {"revision":saved["revision"],"reviewer_session":record,"execution_authorized":False}
 
