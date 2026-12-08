@@ -3,7 +3,7 @@
 - Integrated the existing supervisor workspace, translated EN/HE/RU controls, report observation, receipt-bound status responses, current-evidence preview and reviewer collection without duplicate mechanisms.
 - Explicit autonomous ChatGPT handoff now waits for a current observed worker report and an independently observed, separately owner-confirmed no-findings review of the same evidence before completion. Local-only objectives keep their existing completion path.
 - Unknown browser generation is not idle. Status-only requests and reviewer sharing retain their existing explicit owner authorization; no unattended new sharing or continuation authority is introduced.
-- Development fixtures: initial integrated run 22 passed, 3 failed due to missing generation flag in the old status fixture; corrected status suite 9 passed; final report/receipt cases 2 passed. These are isolated fixtures, not live acceptance. Guard gate and deployment pending. Full autonomous unattended status and review send are not supported by the current owner consent contract.
+- Development fixtures: initial integrated run 22 passed, 3 failed due to missing generation flag in the old status fixture; corrected status suite 9 passed; final report/receipt cases 2 passed. These are isolated fixtures, not live acceptance. Guard exact candidate gate: 10 passed in 24.19s; update 4babac05cf814a45be4e053227fbf1ed ACTIVE_VERIFIED. Installed Hub source version and health verified. Full autonomous unattended status and review send are not supported by the current owner consent contract.
 
 ## Unreleased - reviewer pre-submit recovery
 

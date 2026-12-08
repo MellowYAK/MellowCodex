@@ -239,3 +239,5 @@ The protected native broker must be installed through an independently owner-app
 
 ### RC17 reporting lifecycle
 The existing monitor observes exact bound worker turns, correlates report identity with local task/action evidence, prepares a local review preview and collects an already-approved exact reviewer receipt. Explicit autonomous ChatGPT mode cannot close an objective without current deterministic criteria, a current observed report and an independently observed no-findings review confirmed by the owner on the exact submission. The model annotation alone is never completion or execution authority. Unknown generation is not idle. The current owner-requested status-only and protected share/confirm routes remain mandatory; a generic handoff does not authorize unattended new disclosure or status sends.
+
+RC17 reporting lifecycle deployed on 2026-12-08 through Guard update 4babac05cf814a45be4e053227fbf1ed (ACTIVE_VERIFIED). Exact staged gate 10/10; installed version and health read back. New live two-chat acceptance is not asserted.
