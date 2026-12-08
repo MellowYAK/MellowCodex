@@ -1718,3 +1718,7 @@ Current worker reports must match the independently observed exact idle turn. Bu
 - Source 31ff9788b6fa5e40af221d7cb5600081f2925e55; Guard e98011f5bc304fdbbd7a865b2b2de754 ACTIVE_VERIFIED; candidate f420c4c12fd14db689c47026eb475b64 revision 68.
 - Initial focused run 38/39; inconsistent synthetic report identity corrected with explicit negative assertion; affected monitoring 14/14 passed. Mandatory Guard gate 14/14 exit 0; installed 0.32.0rc22 exact hash verified; Hub and supervisor healthy.
 - Stage 4 development/deployment: existing lifecycle fences independent activity and newer/mismatched reports, persists verified completion identity, retains existing evidence, review, authorization and stop gates. No new dispatch authority or live grants. Full two-chat live acceptance remains deferred.
+
+### RC23 - Stage 5 product integration
+
+Existing workspace presents independent worker/reviewer browser and MCP activity, distinct review delivery receipt and reply, verified steps, missing criteria and current-objective terminal evidence. List projection excludes packet contents, credentials and stale plan delivery. Existing UI actions conservatively reflect active and blocked states; server-side authority and consent unchanged. 37 localized keys in EN/HE/RU and embedded catalog parity. Initial focused run 17/18; PowerShell Unicode transport defect corrected in source and all three browser language fixtures passed; 15 monitoring tests previously passed unchanged. No live grants or messages. Final live two-chat acceptance remains Stage 6.

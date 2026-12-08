@@ -212,10 +212,28 @@ class Supervisor:
             result[-1]["automatic_status_requests"]=bool(self.status_request_grant(state))
             result[-1]["reporting_stage"]=self.reporting_stage(state)
             result[-1]["chat_activity"]=self.activity_summary(state)
+            result[-1]["reviewer_delivery"]=self.workspace_reviewer_delivery(state)
+            completion=state.get('completion_record') or {}
+            if (state.get('state')=='done' and not state.get('enabled')
+                    and completion.get('task_id')==state['task_id']
+                    and completion.get('plan_version')==state['plan_version']):
+                result[-1]['completion_record']={k:completion.get(k) for k in
+                    ('verified_steps','worker_reply_id','review_submission_id','verified_at')}
+            result[-1]['verified_steps']=list(state.get('verified_steps') or [])
+            result[-1]['missing_criteria_count']=len(state.get('missing_criteria') or [])
             worker=self.worker_summary(state)
             if worker:
                 result[-1]["worker_observation"]=worker
         return result
+
+    def workspace_reviewer_delivery(self,state):
+        """Only current objective delivery metadata; no packet, reply or credentials."""
+        record=state.get('reviewer_session') or {}
+        if (record.get('objective_id')!=state['task_id']
+                or record.get('plan_version')!=state['plan_version']):return None
+        delivery=record.get('review_delivery') or {}
+        if not delivery:return None
+        return {k:delivery.get(k) for k in ('state','user_id','reply_id','submission_id')}
 
     def lifecycle(self,chat_id,revision,operation,*,user_confirmed=False):
         """Change only supervision, never the underlying work or its evidence."""
@@ -807,7 +825,7 @@ class Supervisor:
         return targets
 
     def activity_summary(self,state):
-        """Observation-only projection; not used by any dispatch/completion gate."""
+        """Read-only activity projection; never execution or delivery authority."""
         saved=state.get('chat_activity') or {}
         current={}
         for role,(chat,url) in self.activity_targets(state).items():
