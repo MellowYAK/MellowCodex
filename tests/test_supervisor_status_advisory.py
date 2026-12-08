@@ -103,3 +103,51 @@ def test_status_advisory_unknown_generation_is_not_idle(tmp_path):
     with pytest.raises(Conflict,match="clear idle boundary"):
         asyncio.run(c.send_status_advisory(chat,s["revision"],url))
     b.send.assert_not_called()
+
+
+
+def test_automatic_status_requires_dedicated_owner_grant(tmp_path,monkeypatch):
+    import hub.app as module
+    c,chat,url,s,b,page=fixture(tmp_path)
+    monkeypatch.setattr(module.app.state,'bridge',c,raising=False)
+    origin=next(iter(module.ALLOWED_ORIGINS))
+    owner=SimpleNamespace(headers={'origin':origin},cookies={'hub_session':module.TOKEN})
+    external=SimpleNamespace(headers={'origin':origin,'x-hub-key':'fixture'},cookies={'hub_session':module.TOKEN})
+    body=module.SupervisorStatusRequests(expected_revision=s['revision'],expected_url=url,user_confirmed=True,enabled=True)
+    with pytest.raises(Conflict):asyncio.run(module.execution_supervision_status_requests(chat,body,external))
+    with pytest.raises(Conflict):asyncio.run(module.execution_supervision_status_requests(chat,body.model_copy(update={'user_confirmed':False}),owner))
+    result=asyncio.run(module.execution_supervision_status_requests(chat,body,owner))
+    assert result['automatic_status_requests'] and not result['remote_sent'] and not result['continuation_authorized']
+    b.send.assert_not_called()
+    state=c.supervisor.read(chat);c.supervisor.configure(chat,state['revision'],enabled=False)
+    state=c.supervisor.read(chat);c.supervisor.configure(chat,state['revision'],enabled=True,automatic_feedback=True)
+    assert c.supervisor.status_request_grant(c.supervisor.read(chat)) is None
+
+
+def test_automatic_status_due_sends_once_and_collects(tmp_path,monkeypatch):
+    from test_supervisor_service import reviewed
+    c,chat,url,_,b,page=fixture(tmp_path)
+    svc=c.supervisor;reviewed(c.engine.store,svc.tasks(chat)[0],'A');state=svc.evaluate(chat)
+    c.save=lambda:c.transcript.save_session(c.state);b.tab_id='existing-bound-worker'
+    page['user_messages'][0]['text']=svc.plan(state).goal
+    page['replies'][0]['text']=''
+    monkeypatch.setattr(svc,'local_activity',lambda *a,**k:{'idle_threshold_reached':True})
+    async def tick():
+        c._supervisor_poll_at=-100
+        await c.supervisor_tick()
+    async def exercise():
+        await tick();b.send.assert_not_called()
+        state=svc.read(chat);svc.configure_status_requests(chat,state['revision'],url,True)
+        page['generating']=True
+        await tick();b.send.assert_not_called()
+        page['generating']=False
+        await tick();b.send.assert_awaited_once()
+        state=svc.read(chat);assert state['automatic_status_grant']['used']==1
+        await tick();b.send.assert_awaited_once()
+        receipt=svc.status_request_receipt(svc.read(chat));assert receipt=='receipt-fixture'
+        b.pending={'url':url,'user_id':receipt}
+        page.update(user_messages=[{'id':receipt,'text':'Status request'}],replies=[{'id':'report-1','user_id':receipt,'text':'A done; B open.'}])
+        await tick();assert b.pending is None
+        assert svc.worker_observation(svc.read(chat))['report_kind']=='status_response'
+        await tick();b.send.assert_awaited_once()
+    asyncio.run(exercise())

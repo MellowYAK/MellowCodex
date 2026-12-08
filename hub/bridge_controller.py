@@ -409,13 +409,26 @@ class BridgeController:
         return {**result,"url":expected_url,"advisory_only":True,
                 "remote_sent":False,"continuation_authorized":False}
 
-    async def send_status_advisory(self,chat_id,expected_revision,expected_url):
-        """Explicit local-owner informational consultation, never continuation."""
+    async def send_status_advisory(self,chat_id,expected_revision,expected_url,*,automatic_turn=None):
+        """Explicit owner or exact bounded status-only grant; never continuation."""
         if self.engine.lock.locked():
             raise Conflict("Browser busy; no advisory sent")
         async with self.engine.lock:
+            reserved_grant=None
             def authorized():
                 current=self.supervisor.read(chat_id)
+                if automatic_turn is not None:
+                    grant=current.get('automatic_status_grant') or {}
+                    if reserved_grant is None:
+                        if not self.supervisor.status_request_grant(current):return False
+                    elif grant!=reserved_grant:return False
+                    if reserved_grant is None:
+                        if self.supervisor.background_report_target(current)!=expected_url:return False
+                    else:
+                        tasks=self.supervisor.tasks(chat_id)
+                        if any(t['state'] in ('queued','running','verifying') for t in tasks):return False
+                        if any(a['state']=='pending' for t in tasks for a in self.supervisor.store.actions(t['id'])):return False
+                        if tasks and tasks[-1]['state'] in ('paused','waiting_user','waiting_desktop','waiting_review','failed','cancelled'):return False
                 return bool(current.get("enabled") and current.get("automatic_feedback")
                     and current.get("revision")==expected_revision
                     and current.get("feedback_url")==expected_url
@@ -450,6 +463,20 @@ class BridgeController:
             current=self.supervisor.read(chat_id)
             if users[-1]["id"]==self.supervisor.status_request_receipt(current):
                 raise Conflict("A status response is not a new work turn; no repeated status request")
+            if automatic_turn is not None:
+                if (automatic_turn!=(users[-1]['id'],reply_id)
+                        or self.supervisor.reporting_stage(current)!='status_due'):
+                    raise Conflict('Status turn changed or report no longer due')
+                # Only a turn anchored to this objective may be queried automatically.
+                # An unrelated human turn is never treated as a missing report.
+                goal=self.supervisor.plan(current).goal
+                if not (users[-1]['id']==current.get('last_feedback_receipt') or
+                        ' '.join(str(users[-1].get('text','')).split())==' '.join(goal.split())):
+                    raise Conflict('Status turn is not anchored to this objective')
+                reserved=self.supervisor.reserve_status_request(current,reply_id)
+                expected_revision=reserved['revision']
+                reserved_grant=reserved['automatic_status_grant']
+                current=reserved
             verified=current.get("verified_steps") or []
             missing=current.get("missing_criteria") or []
             # Only bounded recorded criterion identifiers, not task instructions,
@@ -1059,6 +1086,23 @@ class BridgeController:
             except (OSError,RuntimeError,ValueError,KeyError,Conflict) as exc:
                 self._supervisor_error=type(exc).__name__+': '+str(exc)[:300]
             break
+        # Status-only dispatch is separate from continuation. Require a fresh
+        # exact idle observation in this tick, a current explicit bounded grant,
+        # and the existing locked send path; never navigate/select a tab here.
+        if observed_chat in monitored:
+            state=self.supervisor.read(observed_chat)
+            grant=self.supervisor.status_request_grant(state)
+            if grant and self.supervisor.reporting_stage(state)=='status_due':
+                u=(page.get('user_messages') or [{}])[-1]
+                r=(page.get('replies') or [{}])[-1]
+                if u.get('id') and r.get('id') and r.get('user_id')==u['id']:
+                    # Existing exact send path rechecks fresh idle/identity under lock.
+                    try:
+                        await self.send_status_advisory(observed_chat,state['revision'],
+                            state['feedback_url'],automatic_turn=(u['id'],r['id']))
+                    except (OSError,RuntimeError,ValueError,KeyError,Conflict) as exc:
+                        self._supervisor_error=type(exc).__name__+': '+str(exc)[:300]
+                    return
         dispatchable=[chat_id for chat_id in monitored
                       if self.supervisor.read(chat_id).get('handoff_mode')=='autonomous']
         if not dispatchable:
