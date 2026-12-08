@@ -1,3 +1,7 @@
+## 0.32.0rc17 - Supervisor V2 reporting preview
+
+The existing Supervisor workspace now correlates worker reports with current task evidence and observed message receipts, prepares a local review preview, and collects an already authorized bound reviewer reply. Explicit autonomous ChatGPT handoff waits for the independently observed and owner-confirmed final review. The existing status-only request and evidence-sharing approval routes remain required. Unattended new status requests and review disclosure are not authorized by a generic handoff setting. Source candidate; live deployment and end-to-end acceptance must be recorded separately.
+
 ## 0.32.0rc16 - Supervisor V2 development preview
 
 Stage 6 includes `execution_supervisor_session_status`, `execution_supervisor_provision` and `execution_supervisor_review_now` adapters, installed by Guard update `ab26106a5d5b4413bf84b4bce2b62b8f`. They report the actual saved worker connection and provider capabilities, reuse existing objectives, and select the existing bounded review path. ChatGPT reviewer session creation and automatic remote delivery are not available through these adapters. Newly installed MCP tools may require the normal client connector refresh before discovery.

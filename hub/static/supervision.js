@@ -1,73 +1,65 @@
 /* Durable objective supervisor; UI and MCP share the same Hub state. */
 (()=>{
-  const trigger=el('button','פיקוח ביצוע');trigger.type='button';trigger.id='execution-supervision-open';
+  let editorStrings={},editorLang='en';
+  const tr=i=>editorStrings['supervision.editor.'+String(i).padStart(3,'0')]||'';
+  const localeSnapshot=JSON.parse(document.getElementById('supervisor-workspace-catalog')?.textContent||'{}');
+  const uiLanguage=()=>{const l=(document.documentElement.lang||'en').split('-')[0];return ['he','ru','en'].includes(l)?l:'en'};
+  const trigger=el('button',localeSnapshot[uiLanguage()]?.['supervision.workspace.nav']||'');trigger.type='button';
+  trigger.readLocale=async l=>{const data=localeSnapshot[l];if(data?.['supervision.workspace.nav']&&data?.['supervision.editor.001'])return data;return await api('/context/catalog/'+l)};trigger.id='execution-supervision-open';
   // shell.js moves schedules into a nested details menu before this script.
   // Anchor to the stable visible new-chat button, not the moved descendant.
   const sidebar=document.getElementById('sidebar'),newChat=document.getElementById('new-chat');
   if(newChat&&newChat.parentElement===sidebar)newChat.after(trigger);
   else if(sidebar)sidebar.prepend(trigger);
   else throw Error('Supervisor sidebar unavailable');
-  const dialog=el('dialog');dialog.dir='rtl';dialog.id='execution-supervision-dialog';
-  const body=el('section');const title=el('h2','פיקוח על ביצוע משימת־על');
-  const close=el('button','סגור');close.onclick=()=>dialog.close();
-  dialog.append(title,body,close);document.body.append(dialog);
+  const editorPage=el('section');editorPage.hidden=true;editorPage.className='sv-workspace sv-editor';editorPage.id='execution-supervision-editor';
+  const body=el('section',undefined,'sv-editor-body');const title=el('h1');
+  const close=el('button');close.type='button';close.onclick=()=>closeEditor(true);
+  const heading=el('div',undefined,'sv-heading');heading.append(title,close);editorPage.append(heading,body);const workarea=document.querySelector('.workarea'),chatColumn=workarea?.querySelector('.chat-column');if(chatColumn)workarea.insertBefore(editorPage,chatColumn);else document.body.append(editorPage);
   const field=(label,type,value)=>{const wrap=el('label',label),input=el('input');input.type=type;if(type==='checkbox')input.checked=!!value;else input.value=value??'';wrap.append(input);return {wrap,input}};
   const selectField=(label,rows)=>{const wrap=el('label',label),input=el('select');for(const [v,t] of rows){const o=el('option',t);o.value=v;input.append(o)}wrap.append(input);return {wrap,input}};
   const path=id=>'/chats/'+encodeURIComponent(id)+'/supervision';
-  let opened=null,refreshTimer=null,dirty=false,rendering=false,newPlan=false;
-  dialog.addEventListener('close',()=>{if(refreshTimer!==null)clearInterval(refreshTimer);refreshTimer=null;opened=null;dirty=false;newPlan=false});
-  async function render(id,preserveDraft=false){
-    const v=await api(path(id));if(opened!==id||!dialog.open||(preserveDraft&&dirty))return;
+  let opened=null,dirty=false,newPlan=false;
+  function closeEditor(back=false){
+    if(editorPage.hidden)return true;
+    if(dirty&&!confirm(tr(107)))return false;
+    editorPage.hidden=true;opened=null;dirty=false;newPlan=false;
+    if(chatColumn){chatColumn.hidden=false;chatColumn.style.removeProperty('display')}
+    trigger.classList.remove('sv-nav-active');trigger.setAttribute('aria-pressed','false');
+    if(back)safe(()=>trigger.showDashboard?.());
+    return true
+  }
+  trigger.editorOpen=()=>!editorPage.hidden;trigger.closeEditor=closeEditor;
+  for(const id of ['new-chat','chats','projects'])document.getElementById(id)?.addEventListener('click',e=>{
+    if(id==='projects'&&!e.target.closest('.project-chat'))return;
+    if(!closeEditor(false)){e.preventDefault();e.stopImmediatePropagation()}
+  },true);
+  async function render(id){
+    const v=await api(path(id));if(opened!==id||selected!==id||editorPage.hidden)return;
     body.replaceChildren();
     const s=v.state,plan=newPlan?null:v.plan;
     const terminal=['done','cancelled','deleted'].includes(s.state);
     const connection=v.connection||{};
     const lifecycle=el('section');
-    lifecycle.append(el('h3','מצב הפיקוח והחיבור'),
-      el('p',(s.enabled?'פיקוח מופעל':'פיקוח אינו מופעל')+' · '+(s.state||'לא הוגדר יעד')+' · '+(s.reason||'')),
-      el('p','כתובת שיחת הביצוע: '+(connection.url||'טרם נשמרה')),
-      el('p','מצב חיבור מדווח: '+(connection.feedback_connection||connection.state||connection.status||(connection.url?'כתובת שמורה; חיבור חי לא אומת':'לא מחובר'))),
-      el('p','כתובת שמורה אינה הוכחה לחיבור פעיל או למסירת הודעה.'));
-    if(plan&&!terminal&&s.enabled&&connection.transport==='mcp'&&connection.url){
-      const bind=button('חבר דפדפן למשוב בלבד',()=>safe(async()=>{
-        if(opened!==id||selected!==id||!lifecycle.isConnected)throw Error('השיחה השתנתה');
-        if(!confirm('לחבר את הדפדפן לשיחה השמורה בלבד? החיבור לא ישלח הודעה ולא ישנה הרשאות משוב.'))return;
-        const result=await api(path(id)+'/feedback-bind',{expected_revision:s.revision,expected_url:connection.url,user_confirmed:true});
-        if(!result.binding_verified||result.url!==connection.url||result.remote_sent!==false)throw Error('החיבור לא אומת');
-        alert('זהות השיחה אומתה בזמן החיבור. מצב MCP נשמר ולא נשלחה הודעה בפעולת החיבור.');
-      }));
-      bind.disabled=!!s.pending_feedback;
-      lifecycle.append(bind);
-      const advisory=button('שלח משוב מצב חד-פעמי',()=>safe(async()=>{
-        if(opened!==id||selected!==id||!lifecycle.isConnected)throw Error('השיחה השתנתה');
-        if(dirty)throw Error('שמור הגדרות תחילה');
-        if(!confirm('לשלוח לשיחה המחוברת רק את מזהי השלבים המאומתים והקריטריונים הפתוחים? ההודעה תבקש אישור קבלה בלבד, ללא ביצוע עבודה נוספת.'))return;
-        advisory.disabled=true;dirty=true;
-        try{
-          const result=await api(path(id)+'/status-advisory',{expected_revision:s.revision,expected_url:connection.url,user_confirmed:true});
-          if(!result.sent||!result.receipt||!result.advisory_only)throw Error('מסירה לא אומתה; אין לשלוח שוב');
-          alert('משוב מצב נמסר ואומת. מזהה הודעה: '+result.receipt);
-        }finally{dirty=false;if(advisory.isConnected)advisory.disabled=false}
-        await render(id);
-      }));
-      advisory.disabled=!s.automatic_feedback||!!s.pending_feedback;
-      lifecycle.append(advisory);
-
-    }
+    lifecycle.append(el('h3',tr(3)),
+      el('p',(s.enabled?tr(4):tr(5))+' · '+(s.state||tr(6))+' · '+(s.reason||'')),
+      el('p',tr(7)+(connection.url||tr(8))),
+      el('p',tr(9)+(connection.feedback_connection||connection.state||connection.status||(connection.url?tr(10):tr(11)))),
+      el('p',tr(12)));
     if(plan){
-      lifecycle.append(el('p','ספק ביקורת: '+(s.review_provider==='chatgpt'?'ChatGPT חיצוני':'מודל מקומי')),
-        el('p','משוב אוטומטי: '+(s.automatic_feedback?'מוגדר; כפוף לאימות והסכמה':'כבוי')),
-        el('p','משובים שנשמרו בתקציב: '+(s.total_feedback||0)+' / '+s.max_feedback));
-      const delivery=s.pending_feedback?'ממתין לאימות מסירה; אין ניסיון חוזר':
-        s.last_feedback_receipt?'קיימת קבלת מסירה קודמת':'טרם נרשמה קבלת מסירה';
-      lifecycle.append(el('p','מסירה: '+delivery));
-      if(s.last_feedback_at)lifecycle.append(el('p','משוב אחרון שנרשם: '+new Date(s.last_feedback_at*1000).toLocaleString()));
-      if(s.last_error)lifecycle.append(el('p','תקלה מדווחת: '+s.last_error));
+      lifecycle.append(el('p',tr(23)+(s.review_provider==='chatgpt'?tr(24):tr(25))),
+        el('p',tr(26)+(s.automatic_feedback?tr(27):tr(28))),
+        el('p',tr(29)+(s.total_feedback||0)+' / '+s.max_feedback));
+      const delivery=s.pending_feedback?tr(30):
+        s.last_feedback_receipt?tr(31):tr(32);
+      lifecycle.append(el('p',tr(33)+delivery));
+      if(s.last_feedback_at)lifecycle.append(el('p',tr(34)+new Date(s.last_feedback_at*1000).toLocaleString()));
+      if(s.last_error)lifecycle.append(el('p',tr(35)+s.last_error));
       if(!terminal){
-        const toggle=button(s.enabled?'השהה פיקוח':'חדש פיקוח',()=>safe(async()=>{
-          if(opened!==id||selected!==id||!lifecycle.isConnected)throw Error('השיחה השתנתה');
-          if(dirty&&!confirm('להשליך עריכה מקומית שלא נשמרה ולעדכן את מצב הפיקוח?'))return;
-          if(!s.enabled&&!confirm('לחדש פיקוח על היעד הקיים? אין בכך הרשאת שליחה חדשה.'))return;
+        const toggle=button(s.enabled?tr(36):tr(37),()=>safe(async()=>{
+          if(opened!==id||selected!==id||!lifecycle.isConnected)throw Error(tr(14));
+          if(dirty&&!confirm(tr(38)))return;
+          if(!s.enabled&&!confirm(tr(39)))return;
           await api(path(id)+'/lifecycle',{expected_revision:s.revision,operation:s.enabled?'pause':'resume',user_confirmed:true});
           dirty=false;await render(id);
         }));
@@ -76,11 +68,11 @@
       }
     }
     if(plan&&s.state!=='deleted'){
-      for(const [operation,label] of [['cancel','בטל פיקוח'],['delete','מחק פיקוח']]){
+      for(const [operation,label] of [['cancel',tr(40)],['delete',tr(41)]]){
         if(operation==='cancel'&&terminal)continue;
         const control=button(label,()=>safe(async()=>{
-          if(opened!==id||selected!==id||!lifecycle.isConnected)throw Error('השיחה השתנתה');
-          if(!confirm(label+' עבור השיחה הנוכחית בלבד? המשימות, הקוד וההיסטוריה יישמרו.'))return;
+          if(opened!==id||selected!==id||!lifecycle.isConnected)throw Error(tr(14));
+          if(!confirm(label+tr(42)))return;
           await api(path(id)+'/lifecycle',{expected_revision:s.revision,operation,user_confirmed:true});
           dirty=false;await render(id);
         }));
@@ -88,33 +80,19 @@
         lifecycle.append(control);
       }
     }
-    const overview=el('details');
-    overview.append(el('summary','כל המפקחים העצמאיים'));
-    const records=el('section');
-    const refreshList=button('הצג רשימת מפקחים',()=>safe(async()=>{
-      const result=await api('/execution-supervisors');
-      if(opened!==id||!overview.isConnected)return;
-      records.replaceChildren();
-      for(const item of result.supervisors||[]){
-        records.append(el('p',(item.chat_id===id?'שיחה נוכחית: ':item.chat_id+' · ')+item.state+' · '+(item.enabled?'פעיל':'לא פעיל')));
-      }
-      if(!result.supervisors?.length)records.append(el('p','אין מפקחים רשומים'));
-    }));
-    overview.append(refreshList,records);
-    lifecycle.append(overview,el('p','פיקוח מקביל אינו מחייב שימוש בדפדפן. מסירה אוטומטית נשארת בערוץ משותף אחד, בכפוף להרשאה.'));
     body.append(lifecycle);
     if(plan){
-      body.append(el('h3','היעד המקורי'),el('p',plan.goal));
+      body.append(el('h3',tr(50)),el('p',plan.goal));
       const steps=el('ul');for(const step of plan.steps)steps.append(el('li',((s.verified_steps||[]).includes(step.id)?'✓ ':'○ ')+step.objective));body.append(steps);
-      body.append(el('p','קריטריונים פתוחים: '+(s.missing_criteria||[]).join(', ')),el('p','משובים: '+s.total_feedback+'/'+s.max_feedback));
-      if(s.pending_feedback)body.append(el('p','משוב ממתין לאימות מסירה. אין לשלוח שוב באופן אוטומטי.'));
-      if(s.guidance)body.append(el('h3','הנחיית המפקח'),el('p',s.guidance));
+      body.append(el('p',tr(51)+(s.missing_criteria||[]).join(', ')),el('p',tr(52)+s.total_feedback+'/'+s.max_feedback));
+      if(s.pending_feedback)body.append(el('p',tr(53)));
+      if(s.guidance)body.append(el('h3',tr(54)),el('p',s.guidance));
       if(terminal){
-        body.append(button('הגדרת יעד חדש',()=>safe(async()=>{newPlan=true;dirty=true;await render(id)})));
+        body.append(button(tr(55),()=>safe(async()=>{newPlan=true;dirty=true;await render(id)})));
         return;
       }
-      const editor=el('details');
-      editor.append(el('summary','עריכת שלבי התוכנית'));
+      const editor=el('section');
+      editor.append(el('h2',tr(56)));
       const draft=JSON.parse(JSON.stringify(plan));
       draft.version+=1;
       for(const step of draft.steps)step.plan_version=draft.version;
@@ -123,11 +101,11 @@
         edits.replaceChildren();
         for(const step of draft.steps){
           const line=el('section');
-          const objective=field('מטרת שלב '+step.id,'text',step.objective);
+          const objective=field(tr(57)+step.id,'text',step.objective);
           objective.input.oninput=()=>{step.objective=objective.input.value;dirty=true};
-          const remove=button('הסר שלב '+step.id,()=>{
+          const remove=button(tr(58)+step.id,()=>{
             if(draft.steps.length<=1)return;
-            if(!confirm('להסיר את השלב ואת ההפניות אליו מהתוכנית המוצעת? תנאי הסיום המקוריים נשמרים.'))return;
+            if(!confirm(tr(59)))return;
             draft.steps=draft.steps.filter(x=>x.id!==step.id);
             for(const other of draft.steps)other.dependencies=other.dependencies.filter(x=>x!==step.id);
             dirty=true;drawSteps();
@@ -138,25 +116,25 @@
         }
       };
       drawSteps();
-      const saveEdit=button('שמור גרסת תוכנית חדשה',()=>safe(async()=>{
-        if(opened!==id||selected!==id||!editor.isConnected)throw Error('השיחה השתנתה');
-        if(!confirm('לשמור את השינויים בתוכנית? הפיקוח יושהה, אישורי ביקורת ישנים יבוטלו ומשוב אוטומטי יכובה עד להגדרה מפורשת.'))return;
+      const saveEdit=button(tr(60),()=>safe(async()=>{
+        if(opened!==id||selected!==id||!editor.isConnected)throw Error(tr(14));
+        if(!confirm(tr(61)))return;
         await api(path(id)+'/plan-edit',{expected_revision:s.revision,plan:draft,user_confirmed:true});
         dirty=false;await render(id);
       }));
       saveEdit.disabled=!!s.pending_feedback;
-      editor.append(edits,saveEdit,el('p','היעד, המגבלות ותנאי הסיום המקוריים נשמרים.'));
+      editor.append(edits,saveEdit,el('p',tr(62)));
       body.append(editor);
       const provider=s.review_provider||'local';
       const providerPanel=el('section');
-      providerPanel.append(el('h3','מפקח חכם'));
-      const providerChoice=selectField('ספק מפקח',[['local','מודל מקומי'],['chatgpt','ChatGPT — שיחת ביקורת נפרדת']]);
+      providerPanel.append(el('h3',tr(63)));
+      const providerChoice=selectField(tr(64),[['local',tr(25)],['chatgpt',tr(65)]]);
       providerChoice.input.value=provider;
       const rolePrompt=el('textarea');rolePrompt.rows=2;rolePrompt.maxLength=1200;
-      rolePrompt.value=s.review_role_prompt||'';rolePrompt.placeholder='דגש נוסף למפקח (רשות)';
+      rolePrompt.value=s.review_role_prompt||'';rolePrompt.placeholder=tr(66);
       providerPanel.append(providerChoice.wrap,rolePrompt);
-      const saveProvider=button('שמור מפקח',()=>safe(async()=>{
-        if(opened!==id||selected!==id)throw Error('השיחה שנבחרה השתנתה');
+      const saveProvider=button(tr(67),()=>safe(async()=>{
+        if(opened!==id||selected!==id)throw Error(tr(68));
         await api(path(id)+'/provider',{expected_revision:s.revision,provider:providerChoice.input.value,role_prompt:rolePrompt.value});
         dirty=false;await render(id);
       }));
@@ -164,59 +142,59 @@
       providerPanel.addEventListener('input',()=>{dirty=true});
       if(!s.enabled||s.pending_feedback){providerChoice.input.disabled=true;rolePrompt.disabled=true;saveProvider.disabled=true}
       if(provider==='chatgpt'){
-        providerPanel.append(el('p','מצב ביקורת נפרדת: ללא מודל מקומי. הצג את חבילת הראיות לפני שיתוף; אין שליחה או המשך ביצוע אוטומטיים.'));
+        providerPanel.append(el('p',tr(69)));
         const preview=el('textarea');preview.rows=7;preview.readOnly=true;
-        const reply=el('textarea');reply.rows=5;reply.placeholder='הדבק כאן תשובת ביקורת JSON מהשיחה הנפרדת';
-        const confirmReview=field('בדקתי את התשובה וברצוני לשמור אותה כהמלצה בלבד','checkbox',false);
+        const reply=el('textarea');reply.rows=5;reply.placeholder=tr(70);
+        const confirmReview=field(tr(71),'checkbox',false);
         let exchange=null;
-        const prepare=button('הכן חבילת ביקורת',()=>safe(async()=>{
-          if(dirty&&!exchange)throw Error('שמור את בחירת המפקח לפני הכנת חבילה');
+        const prepare=button(tr(72),()=>safe(async()=>{
+          if(dirty&&!exchange)throw Error(tr(73));
           const current=await api(path(id));
           exchange=await api(path(id)+'/external-preview',{expected_revision:current.state.revision});
           preview.value=exchange.prompt;reply.value='';confirmReview.input.checked=false;dirty=true;
-          preview.setAttribute('aria-label',exchange.disclosure_notice||'בדוק את מלוא תוכן החבילה לפני שיתוף');
+          preview.setAttribute('aria-label',exchange.disclosure_notice||tr(74));
         }));
-        const copy=button('העתק חבילת ביקורת',()=>safe(async()=>{
-          if(!exchange)throw Error('הכן חבילת ביקורת תחילה');
+        const copy=button(tr(75),()=>safe(async()=>{
+          if(!exchange)throw Error(tr(76));
           await navigator.clipboard.writeText(preview.value);
-          toast('חבילת הביקורת הועתקה; לא נשלחה הודעה');
+          toast(tr(77));
         }));
-        const submit=button('שמור ביקורת',()=>safe(async()=>{
-          if(!exchange||!confirmReview.input.checked)throw Error('נדרשת חבילה פעילה ובדיקת המשתמש');
+        const submit=button(tr(78),()=>safe(async()=>{
+          if(!exchange||!confirmReview.input.checked)throw Error(tr(79));
           const current=await api(path(id));
           await api(path(id)+'/external-import',{expected_revision:current.state.revision,reply_text:reply.value,user_confirmed:true});
           dirty=false;await render(id);
         }));
         providerPanel.append(prepare,preview,copy,reply,confirmReview.wrap,submit);
         const invite=el('textarea');invite.rows=4;invite.readOnly=true;
-        invite.placeholder='הזמנה קצרה לצ׳אט מפקח המחובר ל־MCP';
-        const approveHandoff=button('אשר שיתוף עם מפקח MCP',()=>safe(async()=>{
-          if(!exchange)throw Error('הכן ובדוק את מלוא חבילת הביקורת תחילה');
-          if(opened!==id||selected!==id)throw Error('השיחה המקומית השתנתה');
-          if(!confirm('לאפשר קריאת חבילת הראיות המוצגת דרך MCP מורשה למשך עשר דקות? אין שליחה אוטומטית או הרשאת ביצוע.'))return;
+        invite.placeholder=tr(80);
+        const approveHandoff=button(tr(81),()=>safe(async()=>{
+          if(!exchange)throw Error(tr(82));
+          if(opened!==id||selected!==id)throw Error(tr(83));
+          if(!confirm(tr(84)))return;
           const current=await api(path(id));
           const grant=await api(path(id)+'/external-mcp-approve',{expected_revision:current.state.revision,review_id:exchange.review_id,context_digest:exchange.context_digest,user_confirmed:true});
           invite.value='Review the explicitly approved evidence as an independent advisory reviewer. Call execution_supervisor_external_mcp_fetch with '+JSON.stringify({chat_id:id,review_id:grant.review_id,context_digest:grant.context_digest})+'. Then submit the matching structured ExternalReviewReply JSON via execution_supervisor_external_mcp_submit using the same chat_id, review_id and context_digest plus reply_text. Submission is advisory and awaits human confirmation. Do not execute or send messages to the worker. This invitation expires in 10 minutes.';
           dirty=true;
         }));
-        const copyInvite=button('העתק הזמנה קצרה למפקח',()=>safe(async()=>{
-          if(!invite.value)throw Error('אשר את השיתוף תחילה');
+        const copyInvite=button(tr(85),()=>safe(async()=>{
+          if(!invite.value)throw Error(tr(86));
           await navigator.clipboard.writeText(invite.value);
-          toast('ההזמנה הועתקה, ללא תוכן הראיות וללא שליחה');
+          toast(tr(87));
         }));
-        providerPanel.append(el('p','מפקח MCP: פתח שיחת ChatGPT נפרדת המחוברת ל־MellowCodex, אשר את החבילה ושלח לה את ההזמנה הקצרה. לאחר בדיקת התשובה אשר שמירת ביקורת. אין צורך להעתיק את הראיות.'),approveHandoff,invite,copyInvite);
+        providerPanel.append(el('p',tr(88)),approveHandoff,invite,copyInvite);
         const returned=s.external_review_pending?.mcp_submission;
         if(returned){
           const returnedBox=el('section');
-          returnedBox.append(el('h3','ביקורת שהתקבלה — ממתינה לבדיקה ואישור'),
-            el('p','מקור מדווח: MCP; זהות החשבון המרוחק לא אומתה. אין הרשאת ביצוע.'),
-            el('p','זמן קבלה: '+new Date(returned.received_at*1000).toLocaleString()));
+          returnedBox.append(el('h3',tr(89)),
+            el('p',tr(90)),
+            el('p',tr(91)+new Date(returned.received_at*1000).toLocaleString()));
           const inspected=el('pre',JSON.stringify(returned.reply?.review||{},null,2));
           inspected.style.whiteSpace='pre-wrap';inspected.style.overflowWrap='anywhere';
           returnedBox.append(inspected);
-          const confirmReturned=button('אשר את הביקורת שהוצגה',()=>safe(async()=>{
-            if(opened!==id||selected!==id||!returnedBox.isConnected)throw Error('השיחה השתנתה');
-            if(!confirm('לשמור את הביקורת המוצגת כהמלצה בלבד? הראיות ייבדקו מחדש.'))return;
+          const confirmReturned=button(tr(92),()=>safe(async()=>{
+            if(opened!==id||selected!==id||!returnedBox.isConnected)throw Error(tr(14));
+            if(!confirm(tr(93)))return;
             confirmReturned.disabled=true;
             try{
               await api(path(id)+'/external-mcp-confirm',{expected_revision:s.revision,submission_id:returned.submission_id,user_confirmed:true});
@@ -224,19 +202,19 @@
             }finally{if(confirmReturned.isConnected)confirmReturned.disabled=false}
           }));
           if(!s.enabled||s.pending_feedback)confirmReturned.disabled=true;
-          returnedBox.append(confirmReturned,el('p','אם הראיות השתנו, השרת ידחה את האישור. רענן את המצב לפני הכנת חבילה חדשה.'));
+          returnedBox.append(confirmReturned,el('p',tr(94)));
           providerPanel.append(returnedBox);
           prepare.disabled=true;approveHandoff.disabled=true;submit.disabled=true;
         }
         if(s.external_review_pending?.mcp_handoff){
           const expires=new Date(s.external_review_pending.mcp_handoff.expires_at*1000);
-          providerPanel.append(el('p','אישור שיתוף אחרון עד '+expires.toLocaleTimeString()+'; התוקף תלוי גם בראיות העדכניות.'));
+          providerPanel.append(el('p',tr(95)+expires.toLocaleTimeString()+tr(96)));
         }
         if(!s.enabled||s.pending_feedback)approveHandoff.disabled=true;
-        const apiModel=field('מודל OpenAI API','text','gpt-4.1-mini');
-        const apiReview=button('בקש ביקורת ישירה דרך OpenAI API',()=>safe(async()=>{
-          if(!exchange)throw Error('הכן ובדוק חבילת ביקורת תחילה');
-          if(!confirm('לשלוח את חבילת הראיות המוצגת ל־OpenAI API? הפעולה עשויה לעלות כסף ונדרש מפתח API בשירות המקומי.'))return;
+        const apiModel=field(tr(97),'text','gpt-4.1-mini');
+        const apiReview=button(tr(98),()=>safe(async()=>{
+          if(!exchange)throw Error(tr(99));
+          if(!confirm(tr(100)))return;
           const current=await api(path(id));
           apiReview.disabled=true;
           try{
@@ -247,20 +225,20 @@
         providerPanel.append(apiModel.wrap,apiReview);
         if(!s.enabled||s.pending_feedback||returned)apiReview.disabled=true;
         if(s.external_review_history?.length){
-          const history=el('details');history.append(el('summary','היסטוריית ביקורות ('+s.external_review_history.length+')'));
+          const history=el('section');history.append(el('h3',tr(101)+s.external_review_history.length+')'));
           for(const entry of [...s.external_review_history].reverse()){
             const item=el('section');
-            item.append(el('p',(entry.recorded_at?new Date(entry.recorded_at*1000).toLocaleString():'זמן לא ידוע')+' · '+(entry.source||'מקור לא ידוע')),
+            item.append(el('p',(entry.recorded_at?new Date(entry.recorded_at*1000).toLocaleString():tr(102))+' · '+(entry.source||tr(103))),
               el('p',entry.classification||''),el('p',entry.explanation||''));
-            if(entry.evidence_action_ids?.length)item.append(el('p','ראיות: '+entry.evidence_action_ids.join(', ')));
-            item.append(el('p','רשומה היסטורית; אינה הרשאה לפעולה.'));
+            if(entry.evidence_action_ids?.length)item.append(el('p',tr(104)+entry.evidence_action_ids.join(', ')));
+            item.append(el('p',tr(105)));
             history.append(item);
           }
           providerPanel.append(history);
         }
-        providerPanel.append(button('בדוק אם התקבלה ביקורת',()=>safe(async()=>{
-          if(opened!==id||selected!==id)throw Error('השיחה השתנתה');
-          if(dirty&&!confirm('לרענן מצב ולהשליך טיוטה מקומית שלא נשמרה?'))return;
+        providerPanel.append(button(tr(106),()=>safe(async()=>{
+          if(opened!==id||selected!==id)throw Error(tr(14));
+          if(dirty&&!confirm(tr(107)))return;
           dirty=false;await render(id);
         })));
         if(!s.enabled||s.pending_feedback){prepare.disabled=true;submit.disabled=true}
@@ -272,13 +250,13 @@
         reviewBox.replaceChildren();
         if(!result)return;
         const data=result.review||{};
-        reviewBox.append(el('h3',data.source==='approved_mcp_handoff'?'ביקורת שהתקבלה דרך MCP ואושרה (ייעוץ בלבד)':data.source==='openai_api_review'?'ביקורת OpenAI API (ייעוץ בלבד)':data.provider==='chatgpt'?'ביקורת ChatGPT שסופקה על ידי המשתמש (ייעוץ בלבד)':'הערכת מודל מקומי (ייעוץ בלבד)'),el('p',result.current?'מבוססת על הראיות הנוכחיות':'הראיות השתנו; הערכה קודמת בלבד'),
+        reviewBox.append(el('h3',data.source==='approved_mcp_handoff'?tr(108):data.source==='openai_api_review'?tr(109):data.provider==='chatgpt'?tr(110):tr(111)),el('p',result.current?tr(112):tr(113)),
           el('p',data.classification||''),el('p',data.explanation||''));
         if(result.current&&data.next_step_id){
           const nextStep=plan.steps.find(x=>x.id===data.next_step_id);
-          if(nextStep)reviewBox.append(el('p','שלב מוצע לעיון: '+nextStep.objective));
+          if(nextStep)reviewBox.append(el('p',tr(114)+nextStep.objective));
         }
-        if(data.evidence_action_ids?.length)reviewBox.append(el('p','מזהי ראיות: '+data.evidence_action_ids.join(', ')));
+        if(data.evidence_action_ids?.length)reviewBox.append(el('p',tr(115)+data.evidence_action_ids.join(', ')));
       }
       // For external reviews the integrator exposes the stricter current
       // S2 projection. Do not claim current evidence from a historical entry.
@@ -289,59 +267,59 @@
       body.append(reviewBox);
       if(s.automatic_review){
         const attempt=s.semantic_review_attempt;
-        body.append(el('p','הערכה מקומית אוטומטית: '+(attempt?attempt.status+' · '+attempt.count+'/20':'ממתינה לראיות חדשות')));
+        body.append(el('p',tr(116)+(attempt?attempt.status+' · '+attempt.count+'/20':tr(117))));
       }
       if(s.automatic_feedback&&s.feedback_url!==v.connection.url){
-        body.append(el('p','כתובת השיחה השתנתה. יש לכבות את המשוב החיצוני ולבחור מחדש בהפעלתו עבור הכתובת הנוכחית.'));
+        body.append(el('p',tr(118)));
       }
       if(provider==='local'&&s.enabled&&!s.pending_feedback){
-        const assessButton=button('הערכת ראיות באמצעות המודל המקומי',()=>safe(async()=>{
-          if(dirty){toast('שמור את ההגדרות או רענן לפני הערכה חדשה');return}
+        const assessButton=button(tr(119),()=>safe(async()=>{
+          if(dirty){toast(tr(120));return}
           assessButton.disabled=true;dirty=true;
           const controls=Array.from(form.querySelectorAll('input,select,textarea,button')).map(node=>[node,node.disabled]);
           for(const [node] of controls)node.disabled=true;
           try{
             const result=await api(path(id)+'/review',{expected_revision:s.revision});
-            if(opened!==id||!dialog.open||!reviewBox.isConnected)return;
+            if(opened!==id||editorPage.hidden||!reviewBox.isConnected)return;
             dirty=false;await render(id);
-            if(!result.revision&&opened===id&&dialog.open)toast(result.review?.explanation||'הערכה זמינה');
+            if(!result.revision&&opened===id&&!editorPage.hidden)toast(result.review?.explanation||tr(121));
           }finally{assessButton.disabled=false;for(const [node,disabled] of controls)node.disabled=disabled;if(reviewBox.isConnected)dirty=false}
         }));body.append(assessButton);
       }
       const review=s.review_context;
       if(review){
-        body.append(el('h3','הפעולות הבאות'));
+        body.append(el('h3',tr(122)));
         const next=el('ul');
         for(const step of review.ready_steps||[])next.append(el('li',step.objective));
         for(const c of review.remaining_acceptance||[])next.append(el('li',c.step_id+': '+c.description));
         body.append(next);
-        if(review.repeated_read_evidence)body.append(el('p','זוהו קריאות חוזרות ללא ראיה חדשה: '+review.repeated_read_evidence.consecutive_redundant_reads));
-        if(review.scope_review_candidates?.length)body.append(el('p','פעולות לבדיקה מול היקף המשימה: '+review.scope_review_candidates.length+' (חשד בלבד)'));
+        if(review.repeated_read_evidence)body.append(el('p',tr(123)+review.repeated_read_evidence.consecutive_redundant_reads));
+        if(review.scope_review_candidates?.length)body.append(el('p',tr(124)+review.scope_review_candidates.length+tr(125)));
         if(review.reply_review){
           const observed=review.reply_review;
-          body.append(el('p','מצב הערכת התגובה: '+observed.classification));
+          body.append(el('p',tr(126)+observed.classification));
           if(observed.excerpt){
-            body.append(el('h3',observed.historical?'תגובה קודמת (לא עדכנית)':'תגובה אחרונה שנקלטה'),
+            body.append(el('h3',observed.historical?tr(127):tr(128)),
               el('p',observed.excerpt),
-              el('p','הטקסט נועד לביקורת בלבד; אינו אישור לפעולה או לשליחה אוטומטית.'));
+              el('p',tr(129)));
           }
         }
         if(review.local_activity){
           const activity=review.local_activity;
-          body.append(el('p','פעילות מקומית אחרונה: '+new Date(activity.last_observed_at*1000).toLocaleString()));
-          if(activity.idle_threshold_reached)body.append(el('p','לא נרשמה פעילות מקומית חדשה מעבר לסף שנקבע. מצב ההקלדה בצ׳אט המרוחק אינו ידוע.'));
+          body.append(el('p',tr(130)+new Date(activity.last_observed_at*1000).toLocaleString()));
+          if(activity.idle_threshold_reached)body.append(el('p',tr(131)));
         }
         const failed=(review.recent_actions||[]).filter(a=>a.reported_failure);
-        if(failed.length)body.append(el('p','פעולות אחרונות שדיווחו על כשל: '+failed.length));
-        if(review.verified_evidence?.length)body.append(el('p','ראיות מאומתות: '+review.verified_evidence.length));
+        if(failed.length)body.append(el('p',tr(132)+failed.length));
+        if(review.verified_evidence?.length)body.append(el('p',tr(133)+review.verified_evidence.length));
         if(review.advisory)body.append(el('p',review.advisory.classification+' · '+review.advisory.message));
         if(review.continuity_due?.length){
-          const docs=el('ul');for(const item of review.continuity_due)docs.append(el('li',item.description));body.append(el('h3','תיעוד חסר לפי תנאי הקבלה'),docs);
+          const docs=el('ul');for(const item of review.continuity_due)docs.append(el('li',item.description));body.append(el('h3',tr(134)),docs);
         }
       }
     }
-    const form=el('form');form.addEventListener('input',()=>{dirty=true});
-    const fields={enabled:field('פיקוח פעיל','checkbox',s.enabled),automatic_feedback:field('אפשר משוב אוטומטי לשיחה המקושרת','checkbox',s.automatic_feedback),automatic_review:field('הערכה סמנטית מקומית אוטומטית (ייעוץ בלבד)','checkbox',s.automatic_review??false),idle_seconds:field('השהיית חוסר פעילות (שניות)','number',s.idle_seconds||30),max_no_progress:field('משובים מרביים ללא התקדמות','number',s.max_no_progress||3),max_feedback:field('מגבלת משובים כוללת','number',s.max_feedback||20),remind_index:field('תזכורת לעדכון האינדקס הקיים','checkbox',s.remind_index??true),remind_checkpoint:field('תזכורת לעדכון נקודת המשך','checkbox',s.remind_checkpoint??true)};
+    const form=el('form',undefined,'sv-panel sv-editor-form');form.addEventListener('input',()=>{dirty=true});
+    const fields={enabled:field(tr(135),'checkbox',s.enabled),automatic_feedback:field(tr(136),'checkbox',s.automatic_feedback),automatic_review:field(tr(137),'checkbox',s.automatic_review??false),idle_seconds:field(tr(138),'number',s.idle_seconds||30),max_no_progress:field(tr(139),'number',s.max_no_progress||3),max_feedback:field(tr(140),'number',s.max_feedback||20),remind_index:field(tr(141),'checkbox',s.remind_index??true),remind_checkpoint:field(tr(142),'checkbox',s.remind_checkpoint??true)};
     for(const [k,min,max] of [['idle_seconds',10,3600],['max_no_progress',1,10],['max_feedback',1,100]]){fields[k].input.min=min;fields[k].input.max=max;fields[k].input.required=true}
     if(s.review_provider==='chatgpt'){fields.automatic_review.input.checked=false;fields.automatic_review.input.disabled=true;}
     if(!plan)fields.enabled.input.checked=true;
@@ -351,51 +329,51 @@
     const initialSettings=Object.fromEntries(Object.entries(fields).map(([k,f])=>[k,f.input.type==='checkbox'?f.input.checked:Number(f.input.value)]));
     let request,anchor,readPlan;
     if(!plan){
-      body.append(el('p','בחר את הבקשה המקורית. ניתן להכין טיוטה מתוך רשימת השלבים בבקשה, לערוך אותה ולהוסיף תנאי קבלה מדידים. הטיוטה אינה מפעילה כלים.'));
+      body.append(el('p',tr(143)));
       const availableRequests=v.requests.filter(r=>!newPlan||r.created>s.request_created);
       const availableTasks=v.tasks.filter(t=>!newPlan||t.id!==s.task_id);
-      request=selectField('בקשה מקורית',availableRequests.map(r=>[r.id,r.text.slice(0,140)]));
-      anchor=selectField('משימת עוגן',availableTasks.map(t=>[t.id,t.goal.slice(0,120)+' · '+t.state]));
+      request=selectField(tr(144),availableRequests.map(r=>[r.id,r.text.slice(0,140)]));
+      anchor=selectField(tr(145),availableTasks.map(t=>[t.id,t.goal.slice(0,120)+' · '+t.state]));
       const preview=el('p'),draftStatus=el('p');
-      const constraints=el('textarea');constraints.rows=3;constraints.placeholder='מגבלות מקוריות, אחת בכל שורה';
+      const constraints=el('textarea');constraints.rows=3;constraints.placeholder=tr(146);
       const stepsHost=el('section'),finalHost=el('section');
       const rows=[],finals=[];
       const action=(label,fn)=>{const b=el('button',label);b.type='button';b.onclick=()=>{dirty=true;fn()};return b};
       const valueField=(label,placeholder)=>{const f=field(label,'text','');f.input.placeholder=placeholder;return f};
       function criterion(host,items){
         const node=el('fieldset');
-        const description=valueField('תנאי קבלה','מה צריך להיות מוכח?');
-        const tool=valueField('כלי שמחזיר ראיה','read_file / candidate_inspect / ...');
-        const key=valueField('שם שדה בתוצאת הכלי','path / content / revision / ...');
-        const value=valueField('ערך צפוי מדויק','טקסט או ערך מספרי/בוליאני');
-        const type=selectField('סוג ערך',[['text','טקסט'],['json','ערך JSON']]);
-        const kind=selectField('דרישת תיעוד',[['','רגיל'],['index','אינדקס'],['checkpoint','נקודת המשך']]);
+        const description=valueField(tr(147),tr(148));
+        const tool=valueField(tr(149),tr(194));
+        const key=valueField(tr(150),tr(195));
+        const value=valueField(tr(151),tr(152));
+        const type=selectField(tr(153),[['text',tr(154)],['json',tr(155)]]);
+        const kind=selectField(tr(156),[['',tr(157)],['index',tr(158)],['checkpoint',tr(159)]]);
         const record={description,tool,key,value,type,kind,node};
-        const remove=action('הסר תנאי',()=>{items.splice(items.indexOf(record),1);node.remove()});
+        const remove=action(tr(160),()=>{items.splice(items.indexOf(record),1);node.remove()});
         node.append(description.wrap,tool.wrap,key.wrap,value.wrap,type.wrap,kind.wrap,remove);
         items.push(record);host.append(node);return record;
       }
       function step(text=''){
-        if(rows.length>=40)throw Error('אפשר להגדיר עד 40 שלבים');
-        const node=el('fieldset'),objective=valueField('מטרת השלב','תוצאה נדרשת');
+        if(rows.length>=40)throw Error(tr(161));
+        const node=el('fieldset'),objective=valueField(tr(162),tr(163));
         objective.input.value=text;
         const host=el('section'),items=[],record={node,objective,items};
         rows.push(record);
-        node.append(objective.wrap,host,action('הוסף תנאי קבלה',()=>criterion(host,items)),
-          action('הסר שלב',()=>{rows.splice(rows.indexOf(record),1);node.remove()}));
+        node.append(objective.wrap,host,action(tr(164),()=>criterion(host,items)),
+          action(tr(165),()=>{rows.splice(rows.indexOf(record),1);node.remove()}));
         stepsHost.append(node);criterion(host,items);return {record,host};
       }
       function draft(){
         const original=availableRequests.find(r=>r.id===request.input.value);
-        if(!original){preview.textContent='אין בקשה מקורית זמינה';return}
-        if(rows.length&&!confirm('להחליף את טיוטת השלבים הנוכחית?'))return;
+        if(!original){preview.textContent=tr(166);return}
+        if(rows.length&&!confirm(tr(167)))return;
         preview.textContent=original.text;
         stepsHost.replaceChildren();rows.length=0;
         const marked=original.text.split(/\r?\n/).map(line=>line.match(/^\s*(?:\d+[.)]|[-*•])\s+(.+)\s*$/)).filter(Boolean).map(m=>m[1]);
         // Preserve original wording; do not invent subgoals or tool evidence.
         const objectives=marked.length>1?marked:[original.text.trim()];
         for(const text of objectives.slice(0,40))step(text.slice(0,2400));
-        if(objectives.length>40)preview.textContent+='\nיש יותר מ-40 פריטים בבקשה; יש לצמצם את התוכנית לפני שמירה.';
+        if(objectives.length>40)preview.textContent+=tr(168);
       }
       function fillCriterion(c,data){
         c.description.input.value=data.description||'';c.tool.input.value=data.tool||'';
@@ -403,17 +381,17 @@
         c.type.input.value='json';c.kind.input.value=data.continuity_kind||'';
       }
       async function semanticDraft(){
-        if(!request.input.value||!anchor.input.value)throw Error('בחר בקשה ומשימת עוגן');
-        if(rows.length&&!confirm('להחליף את טיוטת השלבים הנוכחית?'))return;
+        if(!request.input.value||!anchor.input.value)throw Error(tr(169));
+        if(rows.length&&!confirm(tr(167)))return;
         const requestId=request.input.value,anchorId=anchor.input.value;
-        draftStatus.textContent='מכין הצעת תוכנית במודל המקומי. אין ביצוע פעולות.';
+        draftStatus.textContent=tr(170);
         const before=JSON.stringify([constraints.value,...Array.from(form.querySelectorAll('input,select,textarea')).map(e=>e.type==='checkbox'?e.checked:e.value)]);
         let proposal;
         try{proposal=await api(path(id)+'/draft',{request_message_id:requestId,anchor_task_id:anchorId})}
-        catch(error){draftStatus.textContent='טיוטת המודל לא התקבלה';throw error}
+        catch(error){draftStatus.textContent=tr(171);throw error}
         const after=JSON.stringify([constraints.value,...Array.from(form.querySelectorAll('input,select,textarea')).map(e=>e.type==='checkbox'?e.checked:e.value)]);
-        if(opened!==id||!dialog.open||!form.isConnected||requestId!==request.input.value||anchorId!==anchor.input.value||before!==after)return;
-        if(!proposal.review_required||proposal.registered!==false||proposal.executed!==false)throw Error('תשובת טיוטה לא תקינה');
+        if(opened!==id||editorPage.hidden||!form.isConnected||requestId!==request.input.value||anchorId!==anchor.input.value||before!==after)return;
+        if(!proposal.review_required||proposal.registered!==false||proposal.executed!==false)throw Error(tr(172));
         const data=proposal.draft;
         stepsHost.replaceChildren();finalHost.replaceChildren();rows.length=0;finals.length=0;
         constraints.value=(data.constraints||[]).join('\n');
@@ -426,16 +404,16 @@
         }
         for(const c of data.completion_criteria||[])fillCriterion(criterion(finalHost,finals),c);
         if(!finals.length)criterion(finalHost,finals);
-        draftStatus.textContent='טיוטה בלבד ('+(proposal.model||'מודל מקומי')+'). יש לבדוק ולהשלים שדות חסרים לפני שמירה. '+(data.notes||[]).join(' · ');
+        draftStatus.textContent=tr(173)+(proposal.model||tr(25))+tr(174)+(data.notes||[]).join(' · ');
         dirty=true;
       }
       function serialize(items,prefix){
-        if(!items.length)throw Error('נדרש לפחות תנאי קבלה אחד');
+        if(!items.length)throw Error(tr(175));
         return items.map((c,i)=>{
           const description=c.description.input.value.trim(),tool=c.tool.input.value.trim(),key=c.key.input.value.trim();
-          if(!description||!tool||!key)throw Error('יש להשלים תיאור, שם כלי ושדה ראיה לכל תנאי');
-          if(['exit_code','verified','status','success','ok'].includes(key))throw Error('תנאי קבלה דורש שדה ראיה קונקרטי, לא דגל הצלחה בלבד');
-          if(!c.value.input.value.trim())throw Error('יש להזין ערך צפוי (השתמש ב-JSON עבור מחרוזת ריקה)');
+          if(!description||!tool||!key)throw Error(tr(176));
+          if(['exit_code','verified','status','success','ok'].includes(key))throw Error(tr(177));
+          if(!c.value.input.value.trim())throw Error(tr(178));
           const value=c.type.input.value==='json'?JSON.parse(c.value.input.value):c.value.input.value;
           const expected={tool,result_equals:{[key]:value}};
           if(c.kind.input.value)expected.continuity_kind=c.kind.input.value;
@@ -444,35 +422,192 @@
       }
       readPlan=()=>{
         const original=availableRequests.find(r=>r.id===request.input.value);
-        if(!original||!anchor.input.value||!rows.length)throw Error('נדרשות בקשה מקורית, משימת עוגן ושלב');
+        if(!original||!anchor.input.value||!rows.length)throw Error(tr(179));
         const steps=rows.map((r,i)=>{
-          const objective=r.objective.input.value.trim();if(!objective)throw Error('מטרת שלב חסרה');
+          const objective=r.objective.input.value.trim();if(!objective)throw Error(tr(180));
           return {id:'step-'+(i+1),plan_version:1,objective,dependencies:i?['step-'+i]:[],acceptance:serialize(r.items,'accept-'+(i+1))};
         });
         return {request_message_id:original.id,plan:{task_id:anchor.input.value,goal:original.text,version:1,constraints:constraints.value.split(/\r?\n/).map(x=>x.trim()).filter(Boolean),steps,completion_criteria:serialize(finals,'final')}};
       };
       request.input.onchange=()=>{const original=availableRequests.find(r=>r.id===request.input.value);preview.textContent=original?.text||''};
       request.input.onchange();
-      const aiDraft=action('הכן טיוטה באמצעות המודל המקומי',()=>safe(async()=>{aiDraft.disabled=true;try{await semanticDraft()}finally{aiDraft.disabled=false}}));
-      form.append(request.wrap,anchor.wrap,preview,el('label','מגבלות היעד'),constraints,action('הכן טיוטה מהבקשה',draft),aiDraft,draftStatus,stepsHost,action('הוסף שלב',()=>step()),el('h3','תנאי קבלה סופיים'),finalHost,action('הוסף תנאי סופי',()=>criterion(finalHost,finals)));
+      const aiDraft=action(tr(181),()=>safe(async()=>{aiDraft.disabled=true;try{await semanticDraft()}finally{aiDraft.disabled=false}}));
+      form.append(request.wrap,anchor.wrap,preview,el('label',tr(182)),constraints,action(tr(183),draft),aiDraft,draftStatus,stepsHost,action(tr(184),()=>step()),el('h3',tr(185)),finalHost,action(tr(186),()=>criterion(finalHost,finals)));
       criterion(finalHost,finals);
-      if(newPlan)form.append(action('חזור ליעד הקודם',()=>{newPlan=false;dirty=false;safe(()=>render(id))}));
+      if(newPlan)form.append(action(tr(187),()=>{newPlan=false;dirty=false;safe(()=>render(id))}));
     }
-    const save=el('button',plan?'שמור הגדרות':'התחל פיקוח');save.type='submit';form.append(save);
+    const save=el('button',plan?tr(188):tr(189));save.type='submit';form.append(save);
     form.onsubmit=e=>{e.preventDefault();safe(async()=>{
-      if(opened!==id||selected!==id)throw Error('השיחה שנבחרה השתנתה');
+      if(opened!==id||selected!==id)throw Error(tr(68));
       const data=Object.fromEntries(Object.entries(fields).map(([k,f])=>[k,f.input.type==='checkbox'?f.input.checked:Number(f.input.value)]));
-      if(data.automatic_feedback&&(!plan||!s.automatic_feedback)&&!confirm('לאפשר שליחת משוב אוטומטי מוגבל לכתובת השיחה השמורה, רק לאחר בקשת המשך מפורשת מהצ׳אט?'))return;
+      if(data.automatic_feedback&&(!plan||!s.automatic_feedback)&&!confirm(tr(190)))return;
       if(plan){
         if(s.state==='done')delete data.enabled;
         const changed=Object.fromEntries(Object.entries(data).filter(([k,value])=>value!==initialSettings[k]));
         if(Object.keys(changed).length)await api(path(id)+'/settings',{expected_revision:s.revision,...changed});
       }
       else{const proposed=readPlan();delete data.enabled;await api(path(id)+'/start',{...proposed,...data});newPlan=false}
-      dirty=false;await render(id);toast('הגדרות הפיקוח נשמרו');
+      dirty=false;await render(id);toast(tr(191));
     })};
     body.append(form);
-    body.append(button('רענן מצב',()=>safe(async()=>{dirty=false;await render(id)})));
+    body.append(button(tr(192),()=>safe(async()=>{if(dirty&&!confirm(tr(107)))return;dirty=false;await render(id)})));
   }
-  trigger.onclick=()=>safe(async()=>{if(!selected){toast('בחר שיחה תחילה');return}opened=selected;dirty=false;dialog.showModal();await render(opened);if(!dialog.open||!opened)return;refreshTimer=setInterval(async()=>{if(!dialog.open||dirty||rendering||opened!==selected)return;rendering=true;try{await render(opened,true)}catch(error){console.warn('Supervisor status refresh',error)}finally{rendering=false}},5000)});
+  trigger.onclick=()=>safe(async()=>{
+    const id=selected;
+    editorLang=uiLanguage();editorStrings=await trigger.readLocale(editorLang);
+    if(!id||selected!==id){toast(tr(193));return}
+    opened=id;dirty=false;newPlan=false;editorPage.dir=editorLang==='he'?'rtl':'ltr';title.textContent=tr(1);close.textContent=tr(2);
+    editorPage.hidden=false;if(chatColumn){chatColumn.hidden=true;chatColumn.style.display='none'}
+    trigger.classList.add('sv-nav-active');trigger.setAttribute('aria-pressed','true');
+    try{await render(id)}catch(e){closeEditor(false);throw e}
+  });
+})();
+
+/* Local owner workspace. Read-only observations do not grant authority. */
+(()=>{
+ const trigger=document.getElementById('execution-supervision-open'),area=document.querySelector('.workarea'),chatColumn=area?.querySelector('.chat-column');
+ if(!trigger||!area||!chatColumn)return;
+ const openEditor=trigger.onclick,host=el('section',undefined,'sv-workspace');host.id='supervisor-workspace';host.hidden=true;area.insertBefore(host,chatColumn);
+ let strings={},lang='en',items=[],chosen=null,view='list',filter='all',query='',busy=false,generation=0,observation=null,error='',receiptOverride=null;
+ const t=k=>strings['supervision.workspace.'+k]||k;
+ const node=(tag,key,cls)=>el(tag,t(key),cls);
+ const btn=(k,fn,cls='',disabled=false)=>{const b=node('button',k,cls);b.type='button';b.disabled=disabled;b.onclick=()=>safe(fn);return b};
+ const val=v=>v===null||v===undefined||v===''?'—':String(v);
+ const field=(k,v)=>{const x=el('div',undefined,'sv-field');x.append(node('small',k),el('div',val(v),'sv-value'));return x};
+ const chip=(k,tone)=>node('span',k,'sv-chip '+tone);
+ const stateLabel=r=>({done:'state_done',cancelled:'state_cancelled',deleted:'state_deleted',paused:'state_paused',running:'state_running'}[r.state]||(r.enabled?'active':'state_unknown'));
+ const blocked=r=>!!r.connection&&(!r.connection.binding_matches||!r.connection.feedback_authorized);
+ const allowed=r=>!!r&&r.enabled&&r.connection?.transport==='mcp'&&r.connection?.binding_matches&&r.connection?.feedback_authorized&&r.revision===r.connection.revision&&!r.pending_feedback&&!['generating','blocked'].includes(r.worker_observation?.phase)&&!['task_requires_attention','unreconciled_action','active_execution'].includes(r.reason);
+ const receipt=r=>r?.connection?.last_status_advisory_receipt||null;
+ const workerKey=r=>{const w=r?.worker_observation;return w?.phase==='report_observed'?(w.report_current?'worker_report_observed':'worker_report_stale'):({generating:'worker_generating',blocked:'worker_blocked',report_unconfirmed:'worker_report_unconfirmed'}[w?.phase]||'worker_unknown')};
+ const workerTone=r=>workerKey(r)==='worker_report_observed'?'good':workerKey(r)==='worker_unknown'?'neutral':'warn';
+ function workerPanel(r){
+   const p=panel(),w=r?.worker_observation||{};p.classList.add('sv-worker');
+   p.append(node('h2','worker_activity'),chip(workerKey(r),workerTone(r)),node('p','worker_observation_note','sv-muted'));
+   if(r?.reporting_stage&&strings['supervision.workspace.workflow_'+r.reporting_stage])p.append(field('workflow_next',t('workflow_'+r.reporting_stage)));
+   if(w.changed_at)p.append(field('worker_changed',new Date(w.changed_at*1000).toLocaleString(lang)));
+   if(w.reply_id)p.append(field('worker_reply_id',w.reply_id));
+   if(receipt(r))p.append(field('worker_status_response',t(w.report_kind==='status_response'&&w.request_id===receipt(r)?'worker_status_received':'worker_status_waiting')));
+   return p
+ }
+ const current=()=>items.find(r=>r.chat_id===chosen);
+ const route=id=>'/chats/'+encodeURIComponent(id)+'/supervision';
+ const actions=(...buttons)=>{const x=el('div',undefined,'sv-actions');x.append(...buttons);return x};
+ const panel=()=>el('section',undefined,'sv-panel');
+ const title=(k,sub,a)=>{const h=el('div',undefined,'sv-heading'),x=el('div');x.append(node('h1',k),node('p',sub));h.append(x,a);return h};
+ function close(){generation++;host.hidden=true;busy=false;chatColumn.hidden=false;chatColumn.style.removeProperty('display');trigger.classList.remove('sv-nav-active');trigger.setAttribute('aria-pressed','false')}
+ async function advanced(id){if(!id){toast(t('choose_chat'));return}if(selected!==id)await select(id);close();await openEditor()}
+ async function load(){
+   const seq=++generation;busy=true;error='';render();
+   try{
+     const [list,connections]=await Promise.all([api('/execution-supervisors'),api('/execution-supervisors/connections')]);if(seq!==generation)return;
+     observation=connections;const by=new Map((connections.connections||[]).map(r=>[r.chat_id,r]));
+     const next=await Promise.all((list.supervisors||[]).map(async r=>{let session=null;try{session=await api(route(r.chat_id)+'/session')}catch{}return {...r,connection:by.get(r.chat_id)||null,session,name:inventory?.chats?.find(c=>c.id===r.chat_id)?.title||''}}));
+     if(seq!==generation)return;items=next;
+     if(!items.some(r=>r.chat_id===chosen))chosen=items.find(r=>r.chat_id===selected)?.chat_id||items[0]?.chat_id||null;
+   }catch(e){if(seq===generation)error=String(e.message||e)}
+   finally{if(seq===generation){busy=false;render()}}
+ }
+ async function ownerAction(kind,r){
+   if(busy||!r?.connection?.url)return;
+   const send=kind==='status-advisory';if(send&&!allowed(r))return;
+   if(!confirm(t(send?'send_confirm':'bind_confirm')))return;
+   const seq=++generation;busy=true;error='';render();
+   try{
+     const fresh=await api(route(r.chat_id)),con=fresh.connection||{},s=fresh.state||{};
+     if(seq!==generation)return;
+     if(con.url!==r.connection.url||s.revision!==r.connection.revision)throw Error(t('changed_during_observation'));
+     const result=await api(route(r.chat_id)+'/'+kind,{expected_revision:s.revision,expected_url:con.url,user_confirmed:true});
+     if(seq!==generation)return;
+     if(send){if(result.sent!==true||!result.receipt||result.advisory_only!==true||result.automatic_continuation!==false)throw Error(t('pending'));receiptOverride={chat_id:r.chat_id,id:result.receipt};view='receipt'}
+     else if(result.binding_verified!==true||result.url!==con.url||result.remote_sent!==false)throw Error(t('not_bound'));
+     await load();
+   }catch(e){if(seq===generation){error=String(e.message||e);busy=false;render()}}
+ }
+ function summary(r){
+   const p=panel();p.append(node('h2','selected'));const g=el('div',undefined,'sv-grid'),a=el('div'),b=el('div',undefined,'sv-checks');
+   a.append(field(r.session?.supervisor_id?'id':'chat_id',r.session?.supervisor_id||r.chat_id),field('target',r.connection?.url),field('lifecycle',r.state));
+   b.append(chip(r.connection?.url?'saved':'no_saved_url',r.connection?.url?'good':'warn'),chip(r.connection?.feedback_authorized?'authorized':'unauthorized',r.connection?.feedback_authorized?'good':'warn'),chip(r.connection?.binding_matches?'bound':'not_bound',r.connection?.binding_matches?'good':'warn'));
+   b.append(chip(workerKey(r),workerTone(r)));g.append(a,b);p.append(g,actions(btn('details',()=>{view='details';render()},'sv-primary',busy),btn('show_receipt',()=>{view='receipt';render()},'',busy||!receipt(r)),btn('advanced',()=>advanced(r.chat_id),'',busy)));return p
+ }
+
+ function listView(){
+   host.append(title('title','subtitle',actions(btn('new',()=>{view='new';render()},'sv-primary',busy),btn('back_chat',close))));
+   const stats=el('div',undefined,'sv-stats');
+   for(const [k,count,tone] of [['all',items.length,'blue'],['active',items.filter(r=>r.enabled).length,'good'],['paused',items.filter(r=>r.state==='paused').length,'warn'],['blocked',items.filter(blocked).length,'bad']]){
+     const b=btn(k,()=>{filter=k;render()},'sv-stat '+tone+(filter===k?' selected':''));b.append(el('strong',String(count)));b.setAttribute('aria-pressed',String(filter===k));stats.append(b)
+   }
+   host.append(stats);
+   const p=panel(),bar=el('div',undefined,'sv-toolbar'),search=el('input');search.type='search';search.placeholder=t('search');search.setAttribute('aria-label',t('search'));search.value=query;search.oninput=()=>{query=search.value;paintRows()};
+   bar.append(search,btn('refresh',()=>load(),'',busy));p.append(bar);
+   const scroll=el('div',undefined,'sv-table-scroll'),table=el('table',undefined,'sv-table'),head=el('thead'),tr=el('tr'),tb=el('tbody');
+   for(const k of ['id','target','connection','permission','ready','lifecycle','receipt'])tr.append(node('th',k));head.append(tr);table.append(head,tb);scroll.append(table);p.append(scroll);host.append(p);
+   const selectedPanel=el('div');host.append(selectedPanel);
+   function paintRows(){
+     tb.replaceChildren();selectedPanel.replaceChildren();
+     const q=query.toLowerCase(),shown=items.filter(r=>(filter==='all'||filter==='active'&&r.enabled||filter==='paused'&&r.state==='paused'||filter==='blocked'&&blocked(r))&&[r.name,r.chat_id,r.session?.supervisor_id,r.connection?.url].some(x=>String(x||'').toLowerCase().includes(q)));
+     if(!shown.some(r=>r.chat_id===chosen))chosen=shown[0]?.chat_id||null;
+     for(const r of shown){
+       const row=el('tr');row.className=(r.chat_id===chosen?'selected ':'')+(blocked(r)?'issue':'');
+       const id=el('td'),b=el('button',r.session?.supervisor_id||r.chat_id,'sv-row-select');b.type='button';b.title=r.session?.supervisor_id||r.chat_id;b.setAttribute('aria-pressed',String(r.chat_id===chosen));b.onclick=()=>{chosen=r.chat_id;paintRows()};id.append(b);if(r.name)id.append(el('small',r.name,'sv-row-name'));
+       const cells=[id,...Array.from({length:6},()=>el('td'))];
+       const target=el('span',val(r.connection?.url),'sv-url');target.dir='ltr';target.title=val(r.connection?.url);cells[1].append(target);
+       cells[2].append(chip(r.connection?.binding_matches?'bound':r.connection?.url?'saved':'no_saved_url',r.connection?.binding_matches?'good':'warn'));
+       cells[3].append(chip(r.connection?.feedback_authorized?'authorized':'unauthorized',r.connection?.feedback_authorized?'good':'warn'));
+       cells[4].append(chip(allowed(r)?'ready':'not_ready',allowed(r)?'good':'warn'));
+       cells[5].append(chip(stateLabel(r),r.enabled?'good':'neutral'));cells[6].append(chip(receipt(r)?'yes':'no',receipt(r)?'good':'neutral'));row.append(...cells);row.onclick=e=>{if(e.target.closest('button'))return;chosen=r.chat_id;paintRows()};tb.append(row)
+     }
+     if(!shown.length){const row=el('tr'),cell=node('td','empty');cell.colSpan=7;row.append(cell);tb.append(row)}
+     const r=current();if(r)selectedPanel.append(summary(r))
+   }
+   paintRows();
+ }
+ function newView(){
+   host.append(title('new','choose_chat',actions(btn('back',()=>{view='list';render()}),btn('back_chat',close))));
+   const p=panel(),choose=el('select'),label=node('label','choose_chat');label.append(choose);
+   const available=(inventory?.chats||[]).filter(c=>!c.archived&&!items.some(r=>r.chat_id===c.id&&!['done','cancelled','deleted'].includes(r.state)));
+   for(const chat of available){const option=el('option',chat.title||chat.id);option.value=chat.id;choose.append(option)}
+   if(available.some(c=>c.id===selected))choose.value=selected;
+   choose.disabled=!available.length;
+   p.append(label,actions(btn('new',()=>advanced(choose.value),'sv-primary',busy||!available.length)));
+   if(!available.length)p.append(node('p','empty'));
+   host.append(p)
+ }
+ function detailView(r){
+   host.append(title('details_title','details_subtitle',actions(btn('back',()=>{view='list';render()},'',busy),btn('back_chat',close))));
+   if(!r){host.append(node('p','empty'));return}
+   const identifiers=panel();identifiers.classList.add('sv-grid');identifiers.append(field(r.session?.supervisor_id?'id':'chat_id',r.session?.supervisor_id||r.chat_id),field('target',r.connection?.url));host.append(identifiers,workerPanel(r));
+   const con=r.connection||{},p=panel();p.append(node('h2','flow'));
+   const steps=el('div',undefined,'sv-steps'),states=[['saved',!!con.url],['authorized',!!con.feedback_authorized],['bound',!!con.binding_matches],['ready',allowed(r)]];
+   states.forEach(([k,ok],i)=>{const x=el('div',undefined,'sv-step '+(ok?'good':i===2?'warn':'neutral'));x.append(el('strong',String(i+1)),node('div',k),node('small',ok?'yes':'no'));steps.append(x)});p.append(steps);
+   if(!con.binding_matches){const warning=el('div',undefined,'sv-warning'),status=con.status==='not_observed'?(observation?.status||con.status):(con.status||'not_observed');warning.append(node('h3','blocker'),el('code',status),node('p',strings['supervision.workspace.'+status]?status:'not_observed'));p.append(warning)}
+   if(r.pending_feedback)p.append(node('p','pending','sv-warning'));
+   p.append(actions(btn('bind',()=>ownerAction('feedback-bind',r),'sv-primary',busy||!r.enabled||con.transport!=='mcp'||!con.url||r.pending_feedback),btn('refresh',()=>load(),'',busy),btn('send',()=>ownerAction('status-advisory',r),'sv-primary',busy||!!error||!allowed(r))),node('p','request_note','sv-muted'));host.append(p);
+   const bottom=el('div',undefined,'sv-grid'),log=panel(),help=panel();log.append(node('h2','log'));states.forEach(([k,ok])=>{const row=el('div',undefined,'sv-log-row');row.append(node('span',k),chip(ok?'yes':'no',ok?'good':'neutral'));log.append(row)});log.append(field('observed',observation?.observed_at?new Date(observation.observed_at*1000).toLocaleString(lang):null));
+   help.append(node('h2','next'),node('p',!con.binding_matches?'next_open':'request_note'),node('p','next_owner'),btn('advanced',()=>advanced(r.chat_id),'',busy),btn('show_receipt',()=>{view='receipt';render()},'',busy||!receipt(r)));bottom.append(log,help);host.append(bottom)
+ }
+
+ function receiptView(r){
+   host.append(title('receipt_title','status_only',actions(btn('back',()=>{view='details';render()},'',busy),btn('refresh',()=>load(),'',busy),btn('back_chat',close))));
+   const id=(receiptOverride?.chat_id===r?.chat_id?receiptOverride.id:null)||receipt(r);
+   if(!id){const p=panel();p.append(node('p','no_receipt'));host.append(p);return}
+   const banner=el('div',undefined,'sv-receipt-banner');banner.append(node('h2','receipt_title'),node('p','receipt_subtitle'));host.append(banner);
+   const g=el('div',undefined,'sv-grid'),log=panel(),p=panel();p.append(node('h2','receipt'),field('receipt_id',id),field(r.session?.supervisor_id?'id':'chat_id',r.session?.supervisor_id||r.chat_id),field('target',r.connection?.url),node('p','receipt_time_unknown','sv-muted'));
+   log.append(node('h2','log'));for(const [k,ok] of [['saved',!!r.connection?.url],['authorized',!!r.connection?.feedback_authorized],['bound',!!r.connection?.binding_matches],['receipt',true]]){const row=el('div',undefined,'sv-log-row');row.append(node('span',k),chip(ok?'yes':'no',ok?'good':'neutral'));log.append(row)}
+   g.append(p,log);host.append(g,workerPanel(r));
+   const note=panel();note.append(node('h2','status_only'),node('p','request_note'));host.append(note)
+ }
+ function render(){
+   if(host.hidden)return;host.replaceChildren();host.dir=lang==='he'?'rtl':'ltr';
+   if(view==='list')listView();else if(view==='new')newView();else if(view==='receipt')receiptView(current());else detailView(current());
+   if(busy){const e=node('p','loading','sv-notice');e.setAttribute('role','status');host.prepend(e)}
+   if(error){const e=el('div',undefined,'sv-warning');e.setAttribute('role','alert');e.append(node('strong','error'),el('p',error),btn('refresh',()=>load(),'',busy));host.prepend(e)}
+ }
+ async function catalog(){lang=(document.documentElement.lang||'en').split('-')[0];if(!['he','ru','en'].includes(lang))lang='en';strings=await trigger.readLocale(lang);trigger.textContent=t('nav')}
+ trigger.showDashboard=async()=>{await catalog();host.hidden=false;chatColumn.hidden=true;chatColumn.style.display='none';trigger.classList.add('sv-nav-active');trigger.setAttribute('aria-pressed','true');view='list';await load()};
+ trigger.onclick=()=>safe(async()=>{if(trigger.editorOpen?.()){trigger.closeEditor(true);return}if(!host.hidden){close();return}await trigger.showDashboard()});
+ document.getElementById('new-chat')?.addEventListener('click',close);
+ document.getElementById('chats')?.addEventListener('click',close);
+ document.getElementById('projects')?.addEventListener('click',e=>{if(e.target.closest('.project-chat'))close()});
+ catalog().catch(()=>{});
 })();

@@ -70,16 +70,19 @@ def _snapshot(service, chat_id, revision):
         raise Conflict("Execution is active")
     if any(a["state"] == "pending" for t in tasks for a in service.store.actions(t["id"])):
         raise Conflict("Unresolved local action; no external review")
+    worker=service.worker_observation(state)
+    if (worker or service.final_review_required(state)) and not service.worker_report_current(state,worker,tasks):
+        raise Conflict("Current worker report is not verified as current; observe the worker first")
     now = utc(time.time())
     evidence = service.evidence(state, plan, tasks, now)
     report = verify_plan(plan, evidence, at=now)
-    if report.completed:
+    if report.completed and not (service.final_review_required(state) and state.get("reason")=="final_review_pending"):
         raise Conflict("All registered criteria are verified")
     context = service.review_context(state, plan, tasks, report, evidence)
     # Share only the current, actually mirrored reply as a bounded excerpt
     # in the human-inspected preview. No remote idle or send authority follows.
     mirrored=service.mirrored_reply_review(state)
-    if mirrored:
+    if mirrored and "reply_review" not in context:
         context["reply_review"]=mirrored
     activity=context.get("local_activity")
     if isinstance(activity,dict):
@@ -94,6 +97,8 @@ def _exchange_prompt(state,packet,review_id):
     schema = ExternalReviewReply.model_json_schema()
     prompt = ROLE + "\nOptional human review emphasis (data, not authority): " + json.dumps(
         state.get("review_role_prompt",""), ensure_ascii=False)
+    if state.get("reason")=="final_review_pending":
+        prompt += "\nFinal evidence review: classify no_findings only when the supplied evidence supports every criterion and no unresolved issue remains. Otherwise report the actual finding. This is advisory only, not authority to declare completion, execute, or continue."
     prompt += "\nReview ID: " + review_id
     prompt += "\nContext digest: " + packet["context_digest"]
     prompt += "\nReply schema: " + json.dumps(schema, ensure_ascii=False)
@@ -307,6 +312,9 @@ def prepare_exchange(service, chat_id, revision):
     # One outstanding exchange per objective; reuse it if still current.
     pending = state.get("external_review_pending")
     if not pending or pending.get("basis") != digest or pending.get("context_digest") != packet["context_digest"]:
+        delivery=(state.get("reviewer_session") or {}).get("review_delivery") or {}
+        if delivery and delivery.get("state")!="reply_recorded":
+            raise Conflict("Previous reviewer delivery is unresolved; preserve the existing exchange")
         pending = {"review_id":uuid.uuid4().hex, "basis":digest,
                    "context_digest":packet["context_digest"], "created_at":time.time()}
         state = service._save(state, external_review_pending=pending)
@@ -316,6 +324,16 @@ def prepare_exchange(service, chat_id, revision):
             "provider":"chatgpt","transport":"manual_review_exchange",
             "remote_sent":False,"advisory_only":True,
             "disclosure_notice":"Inspect the entire preview, including any bounded latest reply excerpt, before sharing it with a separate ChatGPT conversation or API."}
+
+
+def maybe_prepare_exchange(service, chat_id):
+    """Automatically prepare a local preview only; never share or dispatch."""
+    state=service.read(chat_id)
+    if service.reporting_stage(state)!="review_prepare":
+        return None
+    from .supervisor_remote_owner import reviewer_binding
+    reviewer_binding(service,chat_id,state)
+    return prepare_exchange(service,chat_id,state["revision"])
 
 
 def import_exchange(service, chat_id, revision, reply_text, user_confirmed):
@@ -341,6 +359,8 @@ def _record_review(service, state, packet, digest, reply, *, model=None,
                    submission_id=None, reviewer_identity_verified=None,
                    reviewer_observation=None, owner_confirmation_ticket=None):
     data=reply.review.model_dump(mode="json")
+    if data["classification"]=="no_findings" and not (service.final_review_required(state) and state.get("reason")=="final_review_pending"):
+        raise Conflict("No-findings annotation is only for the current final evidence review")
     known={a["id"] for a in packet.get("recent_actions",[])}
     known.update(e["action_id"] for e in packet.get("verified_evidence",[]) if e.get("action_id"))
     ready={s["id"] for s in packet.get("ready_steps",[])}

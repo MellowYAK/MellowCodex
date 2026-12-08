@@ -1662,3 +1662,9 @@ Focused tests/test_supervisor_stage6_profiles.py: 2 passed in 1.52s, task 6d37d0
 - Focused local verification passed `18/18`, including manual no-dispatch, one autonomous dispatch and duplicate prevention. No full suite or unrelated test run was performed.
 - Guard Candidate `6e39aa7f7ede49d3ab37205214d9672b`, revision `61`, passed the required `test_supervisor_service.py` gate `16/16`; receipt `cc51a71b183d6827a9aab88b8c40585a312302f6f7f414921bc68854cfb96597`. Update `9498cc4992ab4e9390230c2d675fec30` is `ACTIVE_VERIFIED` with manifest `a635d1fa2ad7ba1ddcb2f1c99ae38d930cdc106c7a0cbf2c99a39ac3233068c8`.
 - Post-activation Guard health is green (`healthy`, `supervisor_healthy`, `observed_healthy` all true), and the six installed source hashes match Candidate 61. This completes the code/deployment change; actual use still requires the ChatGPT MCP caller to invoke the new route after the user explicitly asks for autonomous Handoff, with the existing signed-in browser bridge available.
+
+### RC17 integration - 2026-12-08
+- Isolated feature worktree base f1d6ef2, existing 15-file source integration; diff check passed after whitespace cleanup.
+- Task 4c42f3faad9f46cfa91d1fc6af25879e: action 8b2d31928ece4517ae420e6899770731: 22 passed, 3 failed (old status fixtures omitted generating). Action 55ed14f7aaea4a2db8d5bace6fc4ed79: affected status suite 9 passed in 5.61s, including unknown generation rejection.
+- Task 7f876ad6b4904a46a9588db7b1a7bd1a, action 5ffea8a95f0a4be9ad87ca64ba2d57db: final report and exact independent receipt cases 2 passed in 3.42s. Synthetic isolated receipt records only; no actual owner approval or browser send.
+- Guard gate, installed version and live independent review acceptance pending. No claim of production completion.

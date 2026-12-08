@@ -438,13 +438,16 @@ class BridgeController:
                     or not users or not replies or not users[-1].get("id") or not replies[-1].get("id")
                     or replies[-1].get("user_id")!=users[-1]["id"]
                     or page.get("draft","").strip()
-                    or any(page.get(k) for k in ("generating","overlay","login_required","rate_limited",
+                    or page.get("generating") is not False
+                    or any(page.get(k) for k in ("overlay","login_required","rate_limited",
                             "approval_required","policy_blocked","user_paused","conversation_load_error"))):
                 raise Conflict("Conversation is not at a clear idle boundary; no advisory sent")
             reply_id=replies[-1]["id"]
             if self.state.get("last_status_advisory_reply")==reply_id:
                 raise Conflict("An advisory was already attempted for this reply; no retry")
             current=self.supervisor.read(chat_id)
+            if users[-1]["id"]==self.supervisor.status_request_receipt(current):
+                raise Conflict("A status response is not a new work turn; no repeated status request")
             verified=current.get("verified_steps") or []
             missing=current.get("missing_criteria") or []
             # Only bounded recorded criterion identifiers, not task instructions,
@@ -455,9 +458,11 @@ class BridgeController:
             message=("Execution Supervisor — owner-requested status-only advisory.\n"
                      "Verified steps: "+ids(verified)+"\n"
                      "Open criteria: "+ids(missing)+"\n"
-                     "Please acknowledge this status only. Do not execute tools, resume work, change permissions or request another turn.")
+                     "Please acknowledge this status only and report work already performed, observed evidence IDs or files, open items and blockers. If nothing was executed, report that. Do not execute tools, resume work, change permissions or request another turn.")
             self.state["last_status_advisory_reply"]=reply_id
             self.state["last_status_advisory_receipt"]=None
+            self.state["last_status_advisory_response"]=None
+            self.state["last_status_advisory_objective"]=self.supervisor.status_request_identity(current,expected_url)
             # Mark before preparation: generic PLAY recovery must never submit
             # a status-only draft after a failed or uncertain owner action.
             self.state["supervisor_feedback"]=True
@@ -906,9 +911,73 @@ class BridgeController:
         # First evaluate every independent local record. A busy shared browser
         # must not hide another chat's progress; a stale CAS in one chat must
         # not starve the others. Remote delivery remains a separate lane.
-        monitored=[]
-        for chat_id in self.supervisor.active():
+        active_chats=self.supervisor.active()
+        observed_chat=None
+        attempted_chat=None
+        worker=self.state.get("chat_id")
+        status_receipt=(self.supervisor.status_request_receipt(self.supervisor.read(worker))
+                        if worker in active_chats else None)
+        def status_observation_lane():
+            pending=getattr(getattr(self,"bridge",None),"pending",None)
+            return not pending or bool(status_receipt and isinstance(pending,dict)
+                and pending.get("user_id")==status_receipt
+                and pending.get("url")==getattr(self.bridge,"bound_url",None))
+        # Observe only an already-bound exact tab, using the same monitor and
+        # shared lock. No navigation, send, approval or automatic continuation.
+        if (worker in active_chats and getattr(self.bridge,"tab_id",None)
+                and not self.engine.lock.locked() and not self.state.get("enabled")
+                and not self.state.get("pending_outbound_text")
+                and status_observation_lane()
+                and not self.supervisor.feedback_delivery_pending()
+                and not any(not job.done() for job in self.engine.jobs.values())):
             try:
+                url=self.transcript.remote(worker)
+                target=self.bridge.tab_id
+                snapshot=self.supervisor.read(worker)
+                if url and self.transcript.local(url)==worker and self.bridge.bound_url==url:
+                    async with self.engine.lock:
+                        if (self.state.get("chat_id")==worker and not self.state.get("enabled")
+                                and not self.state.get("pending_outbound_text")
+                                and status_observation_lane()
+                                and not self.supervisor.feedback_delivery_pending()
+                                and not any(not job.done() for job in self.engine.jobs.values())
+                                and self.bridge.tab_id==target and self.bridge.bound_url==url):
+                            attempted_chat=worker
+                            async with asyncio.timeout(3):
+                                page=await self.bridge.read()
+                            if (self.state.get("chat_id")==worker and self.bridge.tab_id==target
+                                    and self.bridge.bound_url==url and page.get("url")==url):
+                                saved=self.supervisor.observe_worker(worker,{**page,"bound_verified":True},
+                                                               snapshot["revision"])
+                                observed_chat=worker
+                                observed=self.supervisor.worker_observation(saved) or {}
+                                if (status_receipt and observed.get("report_kind")=="status_response"
+                                        and observed.get("request_id")==status_receipt):
+                                    reply=page["replies"][-1]
+                                    changed=False
+                                    if self.state.get("last_status_advisory_response")!=reply["id"]:
+                                        self.record_answer(reply)
+                                        self.state["last_status_advisory_response"]=reply["id"]
+                                        changed=True
+                                    pending=getattr(self.bridge,"pending",None)
+                                    if (isinstance(pending,dict) and pending.get("user_id")==status_receipt
+                                            and pending.get("url")==url):
+                                        self.bridge.pending=None
+                                        changed=True
+                                    if changed:
+                                        self.save()
+            except (OSError,RuntimeError,ValueError,KeyError,Conflict) as exc:
+                self._supervisor_error=type(exc).__name__+': '+str(exc)[:300]
+        monitored=[]
+        for chat_id in active_chats:
+            try:
+                # Switching to the reviewer is not a new worker observation.
+                # Retain the last report and bind its validity to actual work
+                # evidence; only a failed exact worker read invalidates it.
+                if chat_id==attempted_chat and chat_id!=observed_chat:
+                    snapshot=self.supervisor.read(chat_id)
+                    if self.supervisor.worker_observation(snapshot):
+                        self.supervisor.observe_worker(chat_id,None,snapshot["revision"])
                 state=self.supervisor.evaluate(chat_id)
                 if state.get("enabled"):
                     monitored.append(chat_id)
@@ -922,6 +991,47 @@ class BridgeController:
                     await maybe_review(self.engine,self.supervisor,chat_id)
                 except (OSError,RuntimeError,ValueError,KeyError,Conflict) as exc:
                     self._supervisor_error=type(exc).__name__+': '+str(exc)[:300]
+        # Prepare the existing local evidence preview for the explicitly
+        # selected independent reviewer. Owner sharing remains a separate
+        # exact-packet operation; this path never sends anything.
+        for chat_id in monitored:
+            state=self.supervisor.read(chat_id)
+            if state.get("review_provider")!="chatgpt":
+                continue
+            from .agent_runtime_v2.supervisor_chatgpt import maybe_prepare_exchange
+            try:
+                maybe_prepare_exchange(self.supervisor,chat_id)
+            except (OSError,RuntimeError,ValueError,KeyError,Conflict) as exc:
+                self._supervisor_error=type(exc).__name__+': '+str(exc)[:300]
+        # Collect a response to an already owner-approved reviewer delivery
+        # only while that exact reviewer is bound. Never send or navigate here.
+        for chat_id in monitored:
+            snapshot=self.supervisor.read(chat_id)
+            record=snapshot.get("reviewer_session") or {}
+            delivery=record.get("review_delivery") or {}
+            if (delivery.get("state")!="awaiting_reply" or not delivery.get("user_id")
+                    or record.get("objective_id")!=snapshot["task_id"]
+                    or record.get("plan_version")!=snapshot["plan_version"]
+                    or not record.get("reviewer_chat_id")
+                    or self.state.get("chat_id")!=record["reviewer_chat_id"]
+                    or not getattr(getattr(self,"bridge",None),"tab_id",None)
+                    or getattr(self.bridge,"bound_url",None)!=record.get("reviewer_url")
+                    or self.engine.lock.locked() or self.state.get("enabled")
+                    or self.state.get("pending_outbound_text")
+                    or self.supervisor.feedback_delivery_pending()
+                    or any(not j.done() for j in self.engine.jobs.values())):
+                continue
+            from .agent_runtime_v2.supervisor_reviewer_delivery import observe_review
+            try:
+                async with asyncio.timeout(3):
+                    await observe_review(self,chat_id,bound_only=True)
+            except (OSError,RuntimeError,ValueError,KeyError,Conflict) as exc:
+                self._supervisor_error=type(exc).__name__+': '+str(exc)[:300]
+            break
+        dispatchable=[chat_id for chat_id in monitored
+                      if self.supervisor.read(chat_id).get('handoff_mode')=='autonomous']
+        if not dispatchable:
+            return
         # Status-only owner consent is not dispatch consent. Automatic feedback
         # requires its own explicit setting, a bound idle browser turn and the
         # existing continuation packet. Never navigate or open another tab.
@@ -931,7 +1041,7 @@ class BridgeController:
             return
         if any(not job.done() for job in self.engine.jobs.values()):
             return
-        for chat_id in monitored:
+        for chat_id in dispatchable:
             state=self.supervisor.read(chat_id)
             # A saved URL and automatic_feedback are not enough to turn
             # periodic observation into autonomous delivery.  The one-command
@@ -944,8 +1054,6 @@ class BridgeController:
                     or self.transcript.local(url)!=chat_id):
                 continue
             if (self.state.get('chat_id')!=chat_id or getattr(self.bridge,'bound_url',None)!=url):
-                if state.get('handoff_mode')!='autonomous':
-                    continue
                 try:
                     # Autonomous handoff may open the one exact saved worker
                     # URL once. It never selects a random tab or refreshes in

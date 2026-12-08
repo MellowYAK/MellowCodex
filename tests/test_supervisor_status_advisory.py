@@ -22,6 +22,7 @@ def fixture(tmp_path):
         assert "Do not execute tools" in text and "ready_for_continuation" not in text
         return {"sent":True,"pending":{"user_id":"receipt-fixture"}}
     browser.send=AsyncMock(side_effect=send);controller.bridge=browser
+    page["generating"]=False
     return controller,chat,url,state,browser,page
 
 def test_status_only_receipt_and_no_repeat(tmp_path):
@@ -52,3 +53,53 @@ def test_owner_confirmation(tmp_path,monkeypatch):
     with pytest.raises(Conflict):asyncio.run(module.execution_supervision_status_advisory(chat,body.model_copy(update={"user_confirmed":False}),owner))
     b.send.assert_not_called()
     assert asyncio.run(module.execution_supervision_status_advisory(chat,body,owner))["sent"]
+
+def test_status_response_is_collected_once_on_existing_receipt(tmp_path):
+    from test_supervisor_service import reviewed
+    c,chat,url,_,b,page=fixture(tmp_path)
+    # Complete the original local effect, leaving the second criterion open.
+    anchor=c.supervisor.tasks(chat)[0]
+    reviewed(c.engine.store,anchor,"A")
+    state=c.supervisor.evaluate(chat)
+    c.save=lambda:c.transcript.save_session(c.state)
+    b.tab_id="existing-bound-worker"
+    async def tick():
+        c._supervisor_poll_at=-100
+        await c.supervisor_tick()
+    async def exercise():
+        result=await c.send_status_advisory(chat,state["revision"],url)
+        receipt=result["receipt"]
+        assert c.supervisor.status_request_receipt(c.supervisor.read(chat))==receipt
+        b.pending={"url":url,"user_id":receipt}
+        page.update(generating=True,user_messages=[{"id":receipt,"text":"Status request"}])
+        await tick()
+        assert b.pending["user_id"]==receipt
+        assert c.supervisor.read(chat)["worker_observation"]["phase"]=="generating"
+        page.update(generating=False,replies=[{"id":"report-1","user_id":receipt,
+                    "text":"First effect verified. Second effect remains open."}])
+        await tick()
+        state2=c.supervisor.read(chat)
+        observed=state2["worker_observation"]
+        assert observed["report_kind"]=="status_response"
+        assert observed["request_id"]==receipt and observed["reply_id"]=="report-1"
+        assert b.pending is None
+        assert c.state["last_status_advisory_response"]=="report-1"
+        assert c.supervisor.feedback_review_packet(chat)["review_context"]["reply_review"]["reply_id"]=="report-1"
+        assert c.supervisor.list_supervisors()[0]["worker_observation"]["phase"]=="report_observed"
+        assert "excerpt" not in c.supervisor.list_supervisors()[0]["worker_observation"]
+        before=len(c.transcript.list(chat))
+        await tick()
+        assert len(c.transcript.list(chat))==before
+        with pytest.raises(Conflict,match="status response"):
+            await c.send_status_advisory(chat,c.supervisor.read(chat)["revision"],url)
+        b.send.assert_awaited_once()
+        assert not c.supervisor.pull_advisory(chat)["continuation_authorized"]
+    asyncio.run(exercise())
+
+
+def test_status_advisory_unknown_generation_is_not_idle(tmp_path):
+    c,chat,url,s,b,page=fixture(tmp_path)
+    page.pop("generating")
+    with pytest.raises(Conflict,match="clear idle boundary"):
+        asyncio.run(c.send_status_advisory(chat,s["revision"],url))
+    b.send.assert_not_called()
