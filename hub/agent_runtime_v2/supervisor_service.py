@@ -138,6 +138,8 @@ class Supervisor:
 
     def _save(self, snapshot, **changes):
         state={**snapshot,**changes}
+        if not state.get('enabled') or not state.get('automatic_feedback'):
+            state.pop('automatic_status_grant',None)
         identity={k:state.pop(k) for k in ("chat_id","task_id","plan_version","revision")}
         with self.store.connect() as db:
             db.execute("BEGIN IMMEDIATE")
@@ -207,6 +209,7 @@ class Supervisor:
                 "reason":data.get("reason"),"pending_feedback":bool(data.get("pending_feedback")),
                 "automatic_feedback":bool(data.get("automatic_feedback"))})
             state=self.read(row["chat_id"])
+            result[-1]["automatic_status_requests"]=bool(self.status_request_grant(state))
             result[-1]["reporting_stage"]=self.reporting_stage(state)
             result[-1]["chat_activity"]=self.activity_summary(state)
             worker=self.worker_summary(state)
@@ -273,6 +276,7 @@ class Supervisor:
         # Recompute progress from existing verified action records on next
         # evaluation. Never carry forward stale grants, annotations or sends.
         data={k:v for k,v in state.items() if k not in ("chat_id","task_id","plan_version","revision")}
+        data.pop('automatic_status_grant',None)
         data.update(state="paused",enabled=False,reason="user_plan_edited",
             recommend_send=False,automatic_feedback=False,automatic_review=False,
             feedback_url=None,external_review_pending=None,semantic_review=None,
@@ -908,6 +912,42 @@ class Supervisor:
     def status_request_identity(state,url):
         return {"task_id":state["task_id"],"plan_version":state["plan_version"],
                 "request_message_id":state["request_message_id"],"url":url}
+
+    def status_request_grant(self,state):
+        """Current bounded status-only consent; never continuation authority."""
+        grant=state.get('automatic_status_grant') or {}
+        chat=state['chat_id'];transcript=BridgeTranscript(self.store)
+        url=transcript.remote(chat)
+        if not (state.get('enabled') and state.get('automatic_feedback') and url
+                and state.get('feedback_url')==url and transcript.local(url)==chat
+                and transcript.connection(chat)['transport']=='mcp'
+                and grant.get('identity')==self.status_request_identity(state,url)
+                and type(grant.get('used')) is int and type(grant.get('limit')) is int
+                and 0<=grant['used']<min(grant['limit'],state.get('max_feedback',20))):
+            return None
+        return grant
+
+    def configure_status_requests(self,chat_id,revision,url,enabled):
+        """Called only by the existing authenticated owner UI confirmation route."""
+        state=self.read(chat_id);transcript=BridgeTranscript(self.store)
+        if state['revision']!=revision or not revision:raise Conflict('Read the current supervisor revision')
+        if type(enabled) is not bool:raise ValueError('Expected boolean')
+        if not enabled:return self._save(state,automatic_status_grant=None)
+        if not (state.get('enabled') and state.get('automatic_feedback') and url
+                and state.get('feedback_url')==url and transcript.remote(chat_id)==url
+                and transcript.local(url)==chat_id and transcript.connection(chat_id)['transport']=='mcp'
+                and not state.get('pending_feedback')):
+            raise Conflict('Exact enabled MCP worker and owner feedback consent required')
+        existing=self.status_request_grant(state)
+        if existing:return state
+        return self._save(state,automatic_status_grant={'identity':self.status_request_identity(state,url),
+            'used':0,'limit':state['max_feedback'],'issued_at':time.time()})
+
+    def reserve_status_request(self,state,reply_id):
+        grant=self.status_request_grant(state)
+        if not grant or grant.get('last_attempt_reply')==reply_id:
+            raise Conflict('No current status-only grant or duplicate attempt')
+        return self._save(state,automatic_status_grant={**grant,'used':grant['used']+1,'last_attempt_reply':reply_id})
 
     def status_request_receipt(self,state):
         transcript=BridgeTranscript(self.store)
