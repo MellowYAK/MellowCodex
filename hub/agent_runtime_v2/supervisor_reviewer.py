@@ -263,11 +263,18 @@ async def resolve_bootstrap_binding(controller,worker,record,*,requested_url=Non
             raise Conflict("Explicit URL differs from the saved reviewer")
         if not distinct_from_worker(controller,worker,saved) or controller.transcript.local(saved)!=reviewer:
             raise Conflict("Saved reviewer identity conflicts")
+        # Durable reciprocal binding is independent of live browser readiness.
+        if record.get("reviewer_url")!=saved or not record.get("remote_session_created"):
+            record.update(reviewer_url=saved,remote_session_created=True,phase="bootstrap_delivered")
+            save_record(controller.supervisor,worker,record)
         if controller.state.get("chat_id")!=reviewer:
             idle(controller)
             await select_reviewer_context(controller,reviewer,existing_only=bool(requested_url))
         elif getattr(bridge,"bound_url",None)!=saved or (hasattr(bridge,"tab_id") and bridge.tab_id is None):
-            await bridge.connect()
+            idle(controller)
+            # The current local chat can already be selected after restart.
+            # Restore only its exact saved remote conversation.
+            await bridge.open_conversation(saved,existing_only=bool(requested_url))
         return await bridge.read()
 
     session=controller.transcript.session(reviewer) or {}
@@ -409,4 +416,19 @@ async def observe_reviewer(controller,worker):
             return {"revision":state["revision"],"reviewer_session":record,"reused":True,"execution_authorized":False}
         if record.get('selection_mode') in ('saved','manual'):
             return await attach_locked(controller,worker,record)
-        return await observe_locked(controller,worker,record)
+        try:
+            return await observe_locked(controller,worker,record)
+        except Exception as exc:
+            if not record.get("bootstrap_receipt"):
+                raise
+            # A browser failure does not erase a recovered durable association.
+            current=controller.supervisor.read(worker)
+            latest=current.get("reviewer_session") or {}
+            if not same_objective(current,record) or latest.get("request_id")!=record.get("request_id"):
+                raise
+            failed={**latest,"phase":"connection_attention","error":type(exc).__name__}
+            if isinstance(exc,Conflict):
+                failed["connection_error"]=str(exc)[:240]
+            saved=save_record(controller.supervisor,worker,failed)
+            return dict(revision=saved["revision"],reviewer_session=failed,
+                        requires_observation=True,execution_authorized=False)
