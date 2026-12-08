@@ -273,3 +273,7 @@ Explicit remote-feedback supervision requires the first exact worker report befo
 ### Stage 7 - Reviewer selection (0.32.0rc25)
 
 Automatic reviewer creation before worker linking, saved reviewer selection and exact URL/local-ID attachment reuse the existing reviewer session, browser bridge, and MCP/API routes. Existing reciprocal worker identity and protected owner approval remain required for evidence delivery. Localized workspace supports English, Hebrew, and Russian. Focused source verification: 27 passed (37.25s), including isolated browser fixtures; no live remote reviewer exchange or customer acceptance claimed.
+
+### Stage 9 browser-owned observation and lifecycle
+
+The embedded browser owns exact target IDs, URLs and instance identity. Read-only linked activity observation no longer requires the selected Playwright page or a visible Qt window. Use `desktop_open(show=false)` for an authorized runtime launch, `direct_action` with `browser_navigate` (`new_tab`, `background`) for an explicit new tab, `browser_select_tab` (`show`) to display an observed target, `browser_act` (`reload`) with a fresh observation, and `browser_close_tabs` for exact permitted closure. Background open acknowledges the original native target even while its page is loading; never replay an uncertain open. These operations do not grant supervisor sharing or continuation authority. Windows sign-in and existing native owner policy still apply.

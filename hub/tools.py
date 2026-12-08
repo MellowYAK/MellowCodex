@@ -70,14 +70,14 @@ CATALOG = [
     schema('chatgpt_ask','Ask the connected ChatGPT for guidance and wait for its answer. Set include_screenshot true to send a freshly captured current target-application window when navigation is ambiguous. The reply is advice within the existing human objective, not independent authorization.',{'question':STR,'file_ids':{'type':'array','items':STR,'maxItems':4},'include_screenshot':{'type':'boolean'},'purpose':{'type':'string','enum':['guidance','completion','transcription']}},('question',)),
     schema('browser_tabs','List ALL tabs in the embedded browser, with stable IDs and URLs. This does not list Windows Chrome/Edge tabs.',{}),
     schema('browser_close_tabs','Close specified embedded browser tabs by exact IDs from a fresh browser_tabs result, then verify remaining tabs. For close all, pass all observed IDs. Preserves unsaved-work prompts. A blank start tab remains when all pages close.',{'tab_ids':{'type':'array','items':STR,'minItems':1}},('tab_ids',)),
-    schema('browser_select_tab','Select an embedded browser tab by exact ID from browser_tabs and observe it.',{'tab_id':STR},('tab_id',)),
+    schema('browser_select_tab','Select an embedded browser tab by exact ID from browser_tabs and observe it. Set show=true to display the same native tab.',{'tab_id':STR,'show':{'type':'boolean'}},('tab_id',)),
     schema('app_find','Find a named installed Windows application and its actual windows, including process identity and foreground/minimized state. Works for any discovered application.',{'name':STR},('name',)),
     schema('app_open','Open or restore a specifically requested Windows application. For a URL in Windows Chrome, Edge or Firefox supply BOTH name and url here. Verify opened_verified and observed_url. Do not use browser_navigate for a named Windows browser.',{'name':STR,'url':STR},('name',)),
     schema('app_close','Normally close a specifically requested Windows application and verify remaining windows/process count. Never force kills or dismisses unsaved-work prompts. A restore-pages popup alone is not an unsaved-work warning.',{'name':STR},('name',)),
-    schema('browser_navigate','Navigate the application built-in browser to an http(s) URL. Returns page text, element refs and screenshot.',{'url':STR},('url',)),
+    schema('browser_navigate','Navigate the built-in browser to an authorized http(s) URL. Set new_tab=true to open a separate tab; background=true creates a new native tab without bringing it forward. Loading receipts require observation, not another open.',{'url':STR,'new_tab':{'type':'boolean'},'background':{'type':'boolean'}},('url',)),
     schema('browser_assess','Assess current browser outcome before finish or retry. Quote visible outcome text exactly, status success/failure/uncertain, and explain how it meets the original goal or proves no effect before retry. This validates the cited observation without replacing it; never clicks. Put only the exact quote in evidence; interpretation belongs in reason. Account selection/Continue is not final success.',{'observation_id':STR,'status':{'type':'string','enum':['success','failure','uncertain']},'evidence':STR,'reason':STR,'entity':{'type':'string','description':'For success, exact requested entity or result identifier copied from the original goal and present in the quoted outcome.'}},('observation_id','status','evidence','reason')),
     schema('browser_observe','Read current viewport controls and screenshot. Optional query filters accessible names. Use returned id as observation_id and elements.ref for actions.',{'query':STR}),
-    schema('browser_act','Act on a fresh browser observation. Use exact elements.ref from the latest observation. A unique exact observed name is also accepted; ambiguous names fail without input. Never invent selectors. Returns updated page and screenshot.',{'observation_id':STR,'action':{'type':'string','enum':['click','fill','press','select','check','scroll','back','forward']},'ref':STR,'text':STR,'key':STR,'amount':INT,'checked':{'type':'boolean'},'intent':{'type':'string','maxLength':180},'expected_outcome':{'type':'string','maxLength':180}},('observation_id','action')),
+    schema('browser_act','Act on a fresh browser observation. Use exact elements.ref from the latest observation. A unique exact observed name is also accepted; ambiguous names fail without input. Never invent selectors. Returns updated page and screenshot.',{'observation_id':STR,'action':{'type':'string','enum':['click','fill','press','select','check','scroll','back','forward','reload']},'ref':STR,'text':STR,'key':STR,'amount':INT,'checked':{'type':'boolean'},'intent':{'type':'string','maxLength':180},'expected_outcome':{'type':'string','maxLength':180}},('observation_id','action')),
     schema('list_files','List entries in a directory using a legacy path OR the exact directory ref returned by the preceding list_files for this task. This avoids retyping long directory names; refs retain existing policy and workspace checks.',{'path':STR,'ref':STR},()),
     schema('read_file','Read UTF-8 text. Pass path OR a ref returned by the most recent list_files in this task. A ref is bound to the observed exact file, rejects stale entries and retains all existing path and owner permission checks. Follow next_offset to read all content.',{'path':STR,'ref':STR,'offset':{'type':'integer','minimum':0},'chars':{'type':'integer','minimum':1,'maximum':6000}},()),
     schema('write_file','Write UTF-8 text inside the workspace, backing up an existing file first.',{'path':STR,'content':STR},('path','content')),
@@ -561,6 +561,7 @@ class ToolRunner:
         if name=='browser_tabs':return await self.browser.tabs()
         if name=='browser_select_tab':
             await self.browser.select_tab(args['tab_id'])
+            if args.get('show'):await self.browser.show_selected()
             self.application_targets.pop(task['id'],None)
             return await self.browser.observe(folder)
         if name in ('browser_act','browser_pointer','browser_upload','browser_script','browser_navigate') and getattr(self,'context_store',None):
@@ -571,6 +572,23 @@ class ToolRunner:
         if name=='browser_navigate':
             if task['id'] in self.application_targets:
                 raise ObservationError('You are working in Windows application '+self.application_targets[task['id']]+'. To open a URL in that browser use app_open(name, url); embedded browser_navigate is a different application.')
+            if args.get('background') or args.get('new_tab'):
+                from .desktop_runtime import open_desktop
+                if not action_id:raise ObservationError('A durable action ID is required to open a new browser tab.')
+                ready=await asyncio.to_thread(open_desktop,'browser:'+action_id,False)
+                if not ready.get('ready'):
+                    return {'error':ready.get('reason','Embedded desktop not ready'),'input_sent':False,'desktop':ready}
+                if args.get('background'):
+                    return await self.browser.new_tab(args['url'],background=True)
+                before={t['id'] for t in (await self.browser.identity_inventory())['tabs']}
+                await self.browser.new_tab(args['url'])
+                after=await self.browser.identity_inventory()
+                matches=[t for t in after['tabs'] if t['id'] not in before and t['url']==args['url']]
+                if len(matches)!=1:
+                    return {**after,'opened_verified':False,'verified':False,'loading':True,
+                            'note':'Native open requested once; inspect existing targets before retrying.'}
+                await self.browser.select_tab(matches[0]['id'])
+                return await self.browser.observe(folder)
             page=await self.browser.connect()
             if self.chatgpt.bound_url and page.url==self.chatgpt.bound_url:
                 # Keep the coordinating conversation alive in its own tab.

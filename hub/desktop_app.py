@@ -472,8 +472,22 @@ def main():
                         view.page().printToPdf(printed)
                         return
                     url=QUrl(data['open_url'])
-                    if url.scheme() in ('http','https'):
-                        browser.new_tab().setUrl(url);show_window()
+                    if url.scheme() in ('http','https') and url.host() and not url.userName() and not url.password():
+                        previous=browser.tabs.currentWidget()
+                        view=browser.new_tab()
+                        view.setUrl(url)
+                        if data.get('background'):
+                            from PySide6.QtWebEngineCore import QWebEnginePage
+                            if previous is not None:browser.tabs.setCurrentWidget(previous)
+                            if view.width()<=0 or view.height()<=0:view.resize(1280,800)
+                            view.page().setLifecycleState(QWebEnginePage.LifecycleState.Active)
+                            view.page().setVisible(True)
+                        else:show_window()
+                        browser.publish_tabs()
+                        if data.get('acknowledge_target'):
+                            result={'requested':True,'target_id':view.page().devToolsId(),
+                                    'requested_url':url.toString(),'background':bool(data.get('background'))}
+                            client.write(json.dumps(result).encode()+b'\n');client.flush();client.disconnectFromServer();return
                 except (ValueError,KeyError):pass
             client.disconnectFromServer()
         client.readyRead.connect(received)
