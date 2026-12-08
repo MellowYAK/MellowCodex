@@ -378,3 +378,11 @@ S4 remains IN_PROGRESS. No change of ownership or permission.
 - Stage 2 development/deployment: bounded status-only requests after dedicated local owner opt-in, existing exact bound worker send lane, no continuation authority. No live grant activated. Full two-chat live acceptance deferred to final integration. No automatic tab navigation.
 
 S4 remains IN_PROGRESS pending remaining work and final live acceptance. No ownership change.
+
+
+### RC21 deployment checkpoint (2026-12-08)
+- Source a1d7af30436cd0e90b304f0cbf53fb3881c57da4; Guard f00635eac1144fe4be531ef013fe24b1 ACTIVE_VERIFIED; candidate 09743a326a1b413badca6e2d5065ba3f revision 67.
+- Source 18 focused tests; Guard gate 6/6 exit 0; installed 0.32.0rc21 exact hash verified; Hub and supervisor healthy.
+- Stage 3: scheduled delivery of exact independently protected-owner-approved reviewer evidence, fresh idle observations, exact existing recipient tab, existing receipt and duplicate prevention. Separate exact-packet share approval remains mandatory. No live grant or message; final live two-chat acceptance deferred.
+
+S4 remains IN_PROGRESS pending remaining work and final live acceptance. No ownership change.
