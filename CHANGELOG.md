@@ -1371,3 +1371,9 @@ For every release or repair, append the version, date, added features, changed b
 - The approved review preview now includes the paired identity in its existing context digest. Existing owner sharing and confirmation gates remain unchanged.
 - Reload verification uses exact target, browser instance and changed document generation, independently of screenshot capture. Uncertain effects are not replayed.
 - MCP synchronization returns the runtime version. Live acceptance and missing client metadata remain separate from code deployment.
+
+### RC32 - Stage 10 recipient-bound MCP-only advisory exchange (2026-12-09)
+
+- Extended the existing local-owner approved MCP handoff: select a distinct registered local reviewer ID in the same project, without a remote URL. The existing preview/revision/digest, short-lived grant and owner confirmation remain mandatory. A private invitation capability scopes fetch and submit; only its digest is persisted. Local identity is not proof of remote ChatGPT identity.
+- The same external MCP fetch and submit operations accept the recipient ID and invitation. Session status exposes the local identity pair; confirmed review retains the recipient and advisory-only provenance. Browser-managed reviewer sessions cannot be converted through the local MCP approval route.
+- Existing UI invitation panel supports recipient selection, with English, Hebrew and Russian labels. No remote messages, automatic execution or continuation are introduced. Connector schema refresh may be needed. Live two-chat acceptance remains separate.

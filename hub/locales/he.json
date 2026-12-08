@@ -504,5 +504,10 @@
   "supervision.workspace.reviewer_ready": "המפקח זוהה",
   "supervision.workspace.reviewer_attention": "המפקח ממתין לאימות",
   "supervision.workspace.reviewer_provider_note": "בחר ביקורת ChatGPT בהגדרות המתקדמות תחילה.",
-  "supervision.workspace.reviewer_none": "אין מפקח שמור זמין"
+  "supervision.workspace.reviewer_none": "אין מפקח שמור זמין",
+  "supervision.editor.281": "מזהה מקומי של מפקח MCP",
+  "supervision.editor.282": "בחר שיחת MCP נפרדת הרשומה באותו פרויקט. אין צורך בכתובת שיחה. מסור את ההזמנה הפרטית רק למפקח שנבחר.",
+  "supervision.editor.283": "יש להזין את המזהה המקומי המדויק של המפקח העצמאי.",
+  "supervision.editor.284": "שלוף את חבילת הביקורת שאישר הבעלים באמצעות כלי השליפה. החזר JSON תואם בשדה reply_text באמצעות כלי ההגשה. אין לבצע פעולות או לפנות למבצע.",
+  "supervision.editor.285": "הזמנה פרטית בתוקף לעשר דקות. אין לפרסם או לרשום את האסימון ביומן. הבעלים חייב לבדוק ולאשר את הביקורת."
 }

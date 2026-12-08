@@ -166,15 +166,21 @@
           dirty=false;await render(id);
         }));
         providerPanel.append(prepare,preview,copy,reply,confirmReview.wrap,submit);
+        const recipient=field(tr(281),'text',s.external_review_pending?.mcp_handoff?.reviewer_chat_id||'');
+        recipient.input.maxLength=32;recipient.input.autocomplete='off';
+        providerPanel.append(recipient.wrap,el('p',tr(282)));
         const invite=el('textarea');invite.rows=4;invite.readOnly=true;
         invite.placeholder=tr(80);
         const approveHandoff=button(tr(81),()=>safe(async()=>{
           if(!exchange)throw Error(tr(82));
           if(opened!==id||selected!==id)throw Error(tr(83));
-          if(!confirm(tr(84)))return;
+          const reviewer=recipient.input.value.trim();
+          if(!/^[a-f0-9]{32}$/.test(reviewer)||reviewer===id)throw Error(tr(283));
+          if(!confirm(tr(84)+'\n'+tr(281)+': '+reviewer))return;
           const current=await api(path(id));
-          const grant=await api(path(id)+'/external-mcp-approve',{expected_revision:current.state.revision,review_id:exchange.review_id,context_digest:exchange.context_digest,user_confirmed:true});
-          invite.value='Review the explicitly approved evidence as an independent advisory reviewer. Call execution_supervisor_external_mcp_fetch with '+JSON.stringify({chat_id:id,review_id:grant.review_id,context_digest:grant.context_digest})+'. Then submit the matching structured ExternalReviewReply JSON via execution_supervisor_external_mcp_submit using the same chat_id, review_id and context_digest plus reply_text. Submission is advisory and awaits human confirmation. Do not execute or send messages to the worker. This invitation expires in 10 minutes.';
+          const grant=await api(path(id)+'/external-mcp-approve',{expected_revision:current.state.revision,review_id:exchange.review_id,context_digest:exchange.context_digest,reviewer_chat_id:reviewer,user_confirmed:true});
+          const args={chat_id:id,review_id:grant.review_id,context_digest:grant.context_digest,reviewer_chat_id:reviewer,invitation_token:grant.invitation_token};
+          invite.value=tr(284)+'\nexecution_supervisor_external_mcp_fetch '+JSON.stringify(args)+'\nexecution_supervisor_external_mcp_submit '+JSON.stringify(args)+'\n'+tr(285);
           dirty=true;
         }));
         const copyInvite=button(tr(85),()=>safe(async()=>{

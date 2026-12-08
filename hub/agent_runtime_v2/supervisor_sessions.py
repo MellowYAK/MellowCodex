@@ -95,6 +95,12 @@ def session_status(service, chat_id: str) -> dict:
     grant=pending.get("mcp_handoff") or {}
     submission=pending.get("mcp_submission") or {}
     exchange=None
+    mcp_pair=None
+    if grant.get("reviewer_chat_id") and not grant.get("remote_owner_binding"):
+        mcp_pair={k:grant[k] for k in ("worker_chat_id","reviewer_chat_id","project_id","transport",
+                   "local_identities_validated","remote_identity_verified")}
+    elif external.get("local_mcp_pair"):
+        mcp_pair=external["local_mcp_pair"]
     if provider=="chatgpt" and pending:
         from .supervisor_advisor import basis
         from ..store import Conflict
@@ -113,7 +119,7 @@ def session_status(service, chat_id: str) -> dict:
         exchange=dict(review_id=pending.get("review_id"),context_digest=pending.get("context_digest"),
                       state=phase,expires_at=grant.get("expires_at"),
                       submission_id=submission.get("submission_id"),
-                      owner_confirmation_required=True,advisory_only=True,
+                      recipient=mcp_pair,owner_confirmation_required=True,advisory_only=True,
                       remote_sent=False,continuation_authorized=False)
     return dict(supervisor_id=supervisor_id, worker_chat_id=chat_id,
                 worker_chat_url=url,
@@ -136,7 +142,10 @@ def session_status(service, chat_id: str) -> dict:
                 last_review_at=external.get("recorded_at"),
                 last_delivery_receipt=state.get("last_feedback_receipt"),
                 review_exchange=exchange,
+                mcp_identity_exchange=mcp_pair,
                 connection_requirements=dict(
+                    mcp_advisory_requires_url=False,
+                    mcp_advisory_requires_owner_invitation=True,
                     actual_client_url_required=not bool(url),
                     independent_chat_creation_supported=True,
                     independent_chat_creation_transport="existing_browser_via_mcp",

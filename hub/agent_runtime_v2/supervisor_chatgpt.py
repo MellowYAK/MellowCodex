@@ -10,6 +10,9 @@ from __future__ import annotations
 import json
 import time
 import uuid
+import hashlib
+import hmac
+import secrets
 from pydantic import BaseModel, ConfigDict, Field
 
 from .feedback import sanitize
@@ -117,7 +120,62 @@ def _exchange_prompt(state,packet,review_id):
 
 
 
-def approve_mcp_handoff(service,chat_id,revision,review_id,context_digest,user_confirmed,*,remote_owner_receipt=None):
+def local_mcp_pair(service, worker, reviewer):
+    """Validate saved local MCP identities, not remote account authentication.
+
+    The IDs are locators. Only an owner-issued secret permits evidence retrieval
+    by the selected recipient. The existing browser owner broker is unchanged.
+    """
+    import re
+    from ..bridge_transcript import BridgeTranscript
+    from ..conversations import Conversations
+    from .supervisor_reviewer import reviewer_available
+    if (not isinstance(reviewer,str) or not re.fullmatch(r"[a-f0-9]{32}",reviewer)
+            or worker==reviewer):
+        raise Conflict("Select a distinct saved MCP reviewer")
+    transcript=BridgeTranscript(service.store)
+    with service.store.connect() as db:
+        rows=db.execute("""SELECT DISTINCT c.id,c.project_id
+            FROM chats c JOIN external_chat_bindings b ON b.chat_id=c.id
+            JOIN bridge_connection_preferences p ON p.chat_id=c.id
+            WHERE c.id IN (?,?) AND p.transport='mcp'""",(worker,reviewer)).fetchall()
+    if len(rows)!=2 or rows[0]["project_id"]!=rows[1]["project_id"]:
+        raise Conflict("Both local conversations must be registered MCP chats in the same project")
+    if not reviewer_available(service,worker,reviewer):
+        raise Conflict("Selected MCP reviewer is not available")
+    # Do not attach a recipient already reserved for another live MCP exchange.
+    with service.store.connect() as db:
+        records=db.execute("SELECT chat_id,document FROM execution_supervision WHERE chat_id!=?",(worker,)).fetchall()
+    for row in records:
+        other=json.loads(row["document"])
+        pending=other.get("external_review_pending") or {}
+        grant=pending.get("mcp_handoff") or {}
+        if (other.get("enabled") and grant.get("reviewer_chat_id")==reviewer
+                and (grant.get("expires_at",0)>time.time() or pending.get("mcp_submission"))):
+            raise Conflict("Reviewer already reserved for another active MCP exchange")
+    return {"worker_chat_id":worker,"reviewer_chat_id":reviewer,
+            "project_id":rows[0]["project_id"],"transport":"mcp",
+            "local_identities_validated":True,"remote_identity_verified":False}
+
+
+def _require_local_recipient(service,chat_id,grant,reviewer_chat_id,invitation_token):
+    expected=grant.get("reviewer_chat_id")
+    if not expected:
+        if reviewer_chat_id is not None or invitation_token is not None:
+            raise Conflict("No matching recipient-bound MCP invitation")
+        return None
+    if (reviewer_chat_id!=expected or not isinstance(invitation_token,str)
+            or not 32<=len(invitation_token)<=128
+            or not hmac.compare_digest(hashlib.sha256(invitation_token.encode()).hexdigest(),
+                                       grant.get("invitation_digest",""))):
+        raise Conflict("Exact owner-issued MCP reviewer invitation required")
+    pair=local_mcp_pair(service,chat_id,reviewer_chat_id)
+    if pair["project_id"]!=grant.get("project_id"):
+        raise Conflict("MCP reviewer project changed")
+    return pair
+
+
+def approve_mcp_handoff(service,chat_id,revision,review_id,context_digest,user_confirmed,*,remote_owner_receipt=None,reviewer_chat_id=None):
     """Explicitly approve the inspected preview for a short-lived pull."""
     if user_confirmed is not True:
         raise ValueError("Inspect and explicitly approve this exact preview before sharing")
@@ -129,8 +187,21 @@ def approve_mcp_handoff(service,chat_id,revision,review_id,context_digest,user_c
         raise Conflict("Preview changed; inspect a new preview before sharing")
     if pending.get("mcp_submission"):
         raise Conflict("A returned review is awaiting human confirmation")
+    existing=pending.get("mcp_handoff") or {}
+    if remote_owner_receipt is None and (state.get("reviewer_session")
+            or state.get("handoff_mode")=="autonomous" or existing.get("remote_owner_binding")):
+        raise Conflict("Use the existing protected independent reviewer route")
+    if existing.get("reviewer_chat_id") and existing.get("expires_at",0)>time.time():
+        raise Conflict("Existing recipient invitation is still active; use that invitation")
     grant={"review_id":review_id,"context_digest":context_digest,
            "expires_at":time.time()+600}
+    invitation_token=None
+    if reviewer_chat_id is not None:
+        if remote_owner_receipt is not None:
+            raise Conflict("Do not combine MCP-only and browser reviewer grants")
+        pair=local_mcp_pair(service,chat_id,reviewer_chat_id)
+        invitation_token=secrets.token_urlsafe(32)
+        grant.update(pair,invitation_digest=hashlib.sha256(invitation_token.encode()).hexdigest())
     if remote_owner_receipt is not None:
         binding=remote_owner_receipt.get("binding") or {}
         if (remote_owner_receipt.get("owner_verified") is not True
@@ -142,12 +213,16 @@ def approve_mcp_handoff(service,chat_id,revision,review_id,context_digest,user_c
         grant.update(remote_owner_binding=binding,owner_approval_ticket=remote_owner_receipt["ticket"],
                      expires_at=min(grant["expires_at"],remote_owner_receipt["expires_at"]))
     updated=service._save(state,external_review_pending={**pending,"mcp_handoff":grant})
-    return {"revision":updated["revision"],"review_id":review_id,
+    result={"revision":updated["revision"],"review_id":review_id,
             "context_digest":context_digest,"expires_at":grant["expires_at"],
             "advisory_only":True,"remote_sent":False}
+    if invitation_token is not None:
+        # Returned only to the authenticated owner UI. Never persist raw token.
+        result.update(identity_exchange=pair,invitation_token=invitation_token)
+    return result
 
 
-def fetch_mcp_handoff(service,chat_id,review_id,context_digest):
+def fetch_mcp_handoff(service,chat_id,review_id,context_digest,*,reviewer_chat_id=None,invitation_token=None):
     """Read an approved current preview with existing authenticated Hub access.
 
     Identifiers bind evidence, not remote chat identity. No execution, dispatch
@@ -167,9 +242,13 @@ def fetch_mcp_handoff(service,chat_id,review_id,context_digest):
         raise Conflict("No current approved review handoff")
     if grant.get("remote_owner_binding"):
         raise Conflict("Use the exact independently observed reviewer route")
+    if pending.get("mcp_submission"):
+        raise Conflict("Review already returned; inspect the existing submission")
+    pair=_require_local_recipient(service,chat_id,grant,reviewer_chat_id,invitation_token)
     return {"revision":state["revision"],"review_id":review_id,
             "context_digest":context_digest,
             "prompt":_exchange_prompt(state,packet,review_id),
+            "identity_exchange":pair,
             "provider":"chatgpt","transport":"approved_mcp_pull",
             "advisory_only":True,"remote_sent":False}
 
@@ -189,7 +268,7 @@ def _current_mcp_exchange(service, chat_id, revision, review_id, context_digest)
     return state, packet, digest, pending, grant
 
 
-def submit_mcp_handoff(service, chat_id, review_id, context_digest, reply_text, *, browser_receipt=None):
+def submit_mcp_handoff(service, chat_id, review_id, context_digest, reply_text, *, browser_receipt=None, reviewer_chat_id=None, invitation_token=None):
     """Stage one returned advisory response through an authenticated MCP route.
 
     Caller authentication is the route's responsibility. The grant binds the
@@ -216,6 +295,7 @@ def submit_mcp_handoff(service, chat_id, review_id, context_digest, reply_text, 
             raise Conflict("Only the exact observed independent reviewer reply can be returned")
     elif browser_receipt is not None:
         raise Conflict("No independently approved reviewer invitation")
+    pair=_require_local_recipient(service,chat_id,grant,reviewer_chat_id,invitation_token)
     normalized = reply.model_dump(mode="json")
     previous = pending.get("mcp_submission")
     if previous:
@@ -239,6 +319,9 @@ def submit_mcp_handoff(service, chat_id, review_id, context_digest, reply_text, 
         "source": "approved_mcp_handoff",
         "reviewer_identity_verified": False,
     }
+    if pair is not None:
+        submission.update(reviewer_chat_id=pair["reviewer_chat_id"],
+                          local_mcp_pair=pair,recipient_invitation_validated=True)
     if browser_receipt is not None:
         submission.update(reviewer_conversation_observed=True,
             reviewer_chat_id=browser_receipt["reviewer_chat_id"],reviewer_url=browser_receipt["reviewer_url"],
@@ -260,6 +343,8 @@ def _submission_view(state, submission):
         "received_at": submission["received_at"],
         "source": submission["source"],
         "reviewer_identity_verified": False,
+        "identity_exchange": submission.get("local_mcp_pair"),
+        "recipient_invitation_validated": submission.get("recipient_invitation_validated",False),
         "reviewer_conversation_observed": submission.get("reviewer_conversation_observed",False),
         "reviewer_url": submission.get("reviewer_url"),
         "reviewer_reply_id": submission.get("reviewer_reply_id"),
@@ -308,11 +393,17 @@ def confirm_mcp_submission(service, chat_id, revision, submission_id, user_confi
                 or binding.get("supervisor_revision")!=revision
                 or binding.get("context_digest")!=submission["context_digest"]):
             raise Conflict("Exact protected owner confirmation required")
+    pair=submission.get("local_mcp_pair")
+    if pair is not None:
+        grant=pending.get("mcp_handoff") or {}
+        if (remote_owner_receipt is not None or grant.get("reviewer_chat_id")!=pair.get("reviewer_chat_id")
+                or local_mcp_pair(service,chat_id,pair["reviewer_chat_id"])!=pair):
+            raise Conflict("MCP recipient changed; inspect the existing exchange")
     reply = ExternalReviewReply.model_validate(submission["reply"])
     return _record_review(
         service, state, packet, digest, reply, source="approved_mcp_handoff",
         submission_id=submission_id, reviewer_identity_verified=False,
-        reviewer_observation={k:submission[k] for k in ("reviewer_conversation_observed","reviewer_chat_id","reviewer_url","reviewer_reply_id","reviewer_user_id","share_owner_approval_ticket") if k in submission},
+        reviewer_observation={k:submission[k] for k in ("reviewer_conversation_observed","reviewer_chat_id","reviewer_url","reviewer_reply_id","reviewer_user_id","share_owner_approval_ticket","local_mcp_pair","recipient_invitation_validated") if k in submission},
         owner_confirmation_ticket=remote_owner_receipt.get("ticket") if remote_owner_receipt else None)
 
 
@@ -369,7 +460,7 @@ def import_exchange(service, chat_id, revision, reply_text, user_confirmed):
         raise Conflict("Review does not match the outstanding exchange")
     if pending["basis"]!=digest or not current_review_context(packet,digest) or packet["context_digest"]!=reply.context_digest:
         raise Conflict("Review evidence has changed; prepare a new preview")
-    if pending.get("mcp_submission") or (pending.get("mcp_handoff") or {}).get("remote_owner_binding") or state.get("reviewer_session"):
+    if pending.get("mcp_submission") or (pending.get("mcp_handoff") or {}).get("remote_owner_binding") or (pending.get("mcp_handoff") or {}).get("reviewer_chat_id") or state.get("reviewer_session"):
         raise Conflict("Use the exact approved reviewer exchange instead of importing another")
     return _record_review(service, state, packet, digest, reply)
 
@@ -465,7 +556,7 @@ async def run_api_review(service,chat_id,revision,review_id,context_digest,model
         raise Conflict("Prepare and inspect the current review preview first")
     if pending["basis"]!=digest or packet["context_digest"]!=context_digest:
         raise Conflict("Evidence changed; prepare a new preview")
-    if pending.get("mcp_submission") or (pending.get("mcp_handoff") or {}).get("remote_owner_binding") or state.get("reviewer_session"):
+    if pending.get("mcp_submission") or (pending.get("mcp_handoff") or {}).get("remote_owner_binding") or (pending.get("mcp_handoff") or {}).get("reviewer_chat_id") or state.get("reviewer_session"):
         raise Conflict("An existing independent reviewer exchange must be reconciled first")
     if (state.get("external_api_attempt") or {}).get("context_digest")==context_digest:
         raise Conflict("An API attempt is already recorded for this evidence; no automatic repeat")
