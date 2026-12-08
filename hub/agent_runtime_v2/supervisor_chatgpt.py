@@ -55,7 +55,7 @@ def configure_provider(service, chat_id, revision, provider, role_prompt=""):
     )
 
 
-def _snapshot(service, chat_id, revision):
+def _snapshot(service, chat_id, revision, *, include_pair=None):
     state, plan, tasks, digest = basis(service, chat_id)
     if state["revision"] != revision:
         raise Conflict("Refresh supervision before preparing or importing review")
@@ -89,6 +89,16 @@ def _snapshot(service, chat_id, revision):
         # Stable evidence, not the clock-dependent idle-threshold bit.
         context["local_activity"]={k:activity[k] for k in
             ("source","last_observed_at","remote_generation") if k in activity}
+    from .supervisor_sessions import paired_identity
+    pair=paired_identity(service,chat_id,state)
+    if include_pair is None:
+        include_pair=(state.get("external_review_pending") or {}).get("include_conversation_pair") is True
+    if include_pair and pair["paired"]:
+        # Identity is included only in a newly prepared, inspected packet.
+        # Preserve previously prepared legacy previews and their approvals.
+        context["conversation_pair"]={
+            role:{k:pair[role][k] for k in ("local_chat_id","provider","conversation_id","conversation_url")}
+            for role in ("worker","reviewer")}
     packet = prepare_review_context(context, digest, include_reply_excerpt=True)
     return state, packet, digest
 
@@ -308,7 +318,16 @@ def confirm_mcp_submission(service, chat_id, revision, submission_id, user_confi
 
 def prepare_exchange(service, chat_id, revision):
     """Prepare a visible preview; no data is sent to a remote provider."""
-    state, packet, digest = _snapshot(service, chat_id, revision)
+    state=service.read(chat_id)
+    pending=state.get("external_review_pending") or {}
+    delivery=(state.get("reviewer_session") or {}).get("review_delivery") or {}
+    from .supervisor_sessions import paired_identity
+    pair=paired_identity(service,chat_id,state)
+    protected=bool(pending.get("mcp_handoff") or pending.get("mcp_submission")
+                   or (delivery and delivery.get("state")!="reply_recorded"))
+    include_pair=(pending.get("include_conversation_pair") is True if protected
+                  else pair["paired"])
+    state, packet, digest = _snapshot(service, chat_id, revision, include_pair=include_pair)
     # One outstanding exchange per objective; reuse it if still current.
     pending = state.get("external_review_pending")
     if not pending or pending.get("basis") != digest or pending.get("context_digest") != packet["context_digest"]:
@@ -316,7 +335,8 @@ def prepare_exchange(service, chat_id, revision):
         if delivery and delivery.get("state")!="reply_recorded":
             raise Conflict("Previous reviewer delivery is unresolved; preserve the existing exchange")
         pending = {"review_id":uuid.uuid4().hex, "basis":digest,
-                   "context_digest":packet["context_digest"], "created_at":time.time()}
+                   "context_digest":packet["context_digest"], "created_at":time.time(),
+                   "include_conversation_pair":include_pair}
         state = service._save(state, external_review_pending=pending)
     prompt = _exchange_prompt(state,packet,pending["review_id"])
     return {"revision":state["revision"],"review_id":pending["review_id"],

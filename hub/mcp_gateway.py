@@ -1049,7 +1049,7 @@ async def execution_supervisor_connection_status(chat_id:str)->dict:
 
 @mcp.tool(annotations=READ)
 async def execution_supervisor_session_status(chat_id:str)->dict:
-    """Read the persisted worker supervision session, actual linked URL, provider capabilities, plan/profile revision and delivery receipt. Obtain chat_id through the normal authenticated conversation connection; never guess it from a URL. A linked URL is not a remote reviewer session, send permission or proof of identity. If connection_required, use the existing user-initiated MCP connection. This read does not create a chat, run a review, navigate or send."""
+    """Read the persisted worker supervision session, actual linked URL, provider capabilities, plan/profile revision and delivery receipt. Obtain chat_id through the normal authenticated conversation connection; never guess it from a URL. A linked URL is not a remote reviewer session, send permission or proof of identity. If connection_required, use the existing user-initiated MCP connection. The identity_exchange field contains both current identities and the missing-link reason. If the external client cannot expose its URL, request the actual URL from the human once; execution_supervisor_worker_connect opens that exact worker when expressly authorized. This read does not create a chat, run a review, navigate or send."""
     return await local('/api/chats/'+ident(chat_id)+'/supervision/session')
 
 
@@ -1198,6 +1198,15 @@ async def execution_supervisor_reviewer_create(chat_id:str,expected_revision:int
     """On explicit human request select an advisory-only reviewer. Auto creates a distinct conversation with fixed non-sensitive bootstrap before worker linking; saved takes an available candidate chat_id; manual takes an exact URL or existing local chat ID. Attachment observes the exact idle conversation without sending. Exact worker identity and protected owner approval still required for sharing. Stable request_id; observe uncertain creation, never resend."""
     return await _reviewer_operation('/api/chats/'+ident(chat_id)+'/supervision/reviewer-create',
         dict(expected_revision=expected_revision,request_id=request_id,user_confirmed=user_confirmed,mode=mode,target=target),140)
+
+@mcp.tool(annotations=WRITE)
+async def execution_supervisor_worker_connect(chat_id:str,request_id:str,expected_url:str,user_confirmed:bool=False)->dict:
+    """Link and observe the existing MCP worker in the embedded browser after explicit user authorization of its actual URL. Use only client-observed or human-supplied exact URL; never infer from an opaque local ID, model guess, or active unrelated tab. Reuses existing exact target, opens at most once per request, never sends, never creates a replacement reviewer or grants sharing. Inspect session status after uncertain outcome."""
+    if user_confirmed is not True:
+        raise ValueError("Explicit user authorization required")
+    return await _reviewer_operation('/api/chats/'+ident(chat_id)+'/supervision/worker-connect',
+        dict(request_id=request_id,expected_url=expected_url,user_confirmed=True),60)
+
 
 @mcp.tool(annotations=WRITE)
 async def execution_supervisor_reviewer_observe(chat_id:str)->dict:

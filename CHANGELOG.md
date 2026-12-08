@@ -1363,3 +1363,11 @@ For every release or repair, append the version, date, added features, changed b
 - Added background native tab opening with exact target receipt through the existing browser navigation operation; existing desktop launch can run without showing the window. Added explicit native tab display and guarded reload to existing MCP browser actions.
 - Tab close verification uses browser-owned inventory, independent of renderer responsiveness. Existing owner policy, task scope, unsaved-work handling and protected reviewer delivery permissions remain unchanged.
 - Background tab opening requires the updated desktop runtime. Navigation acknowledgments are not proof of completed loading; live acceptance remains separate.
+
+### RC31 - Stage 10 identity exchange and exact worker connection (2026-12-09)
+
+- Existing MCP synchronization, reviewer creation, observation and session responses expose a current reciprocal worker/reviewer identity pair. Late worker links are reflected without recreating the reviewer.
+- Added explicit worker-connect operation: binds an actual user-authorized worker URL, starts the existing desktop runtime when needed, reuses an exact existing tab or opens a background tab once per request, and observes it without sending. External ChatGPT clients that do not expose their own URL still require an actual locator; opaque IDs are not URLs.
+- The approved review preview now includes the paired identity in its existing context digest. Existing owner sharing and confirmation gates remain unchanged.
+- Reload verification uses exact target, browser instance and changed document generation, independently of screenshot capture. Uncertain effects are not replayed.
+- MCP synchronization returns the runtime version. Live acceptance and missing client metadata remain separate from code deployment.

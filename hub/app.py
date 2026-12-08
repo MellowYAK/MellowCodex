@@ -547,6 +547,86 @@ class SupervisorAutonomousHandoff(BaseModel):
     request_id:str=Field(pattern=r"^[A-Za-z0-9_.:-]{8,120}$")
     user_confirmed:bool=False
 
+class SupervisorWorkerConnect(BaseModel):
+    request_id:str=Field(pattern=r"^[A-Za-z0-9_.:-]{8,120}$")
+    expected_url:str=Field(min_length=1,max_length=512)
+    user_confirmed:bool=False
+
+@app.post('/api/chats/{chat_id}/supervision/worker-connect')
+async def execution_supervision_worker_connect(chat_id:str,body:SupervisorWorkerConnect):
+    """Open only the actual user-confirmed worker locator; never send."""
+    from .agent_runtime_v2.supervisor_sessions import paired_identity
+    from .bridge_transcript import conversation_identity
+    from .desktop_runtime import open_desktop
+    bridge=app.state.bridge
+    supervisor=bridge.supervisor
+    if body.user_confirmed is not True:
+        raise ValueError("Explicit user authorization to open the exact worker conversation required")
+    identity=conversation_identity(body.expected_url)
+    state=supervisor.read(chat_id)
+    if not state.get("enabled") or state.get("review_provider")!="chatgpt":
+        raise Conflict("Current active ChatGPT supervision required")
+    if engine.lock.locked():raise Conflict("Browser busy; no tab opened")
+    async with engine.lock:
+        state=supervisor.read(chat_id)
+        if (not state.get("enabled") or state.get("pending_feedback")
+                or bridge.state.get("enabled") or bridge.state.get("pending_outbound_text")
+                or getattr(bridge.bridge,"pending",None)
+                or supervisor.feedback_delivery_pending()
+                or any(not job.done() for job in engine.jobs.values())):
+            raise Conflict("Resolve active or uncertain work before opening a worker")
+        reviewer=(state.get("reviewer_session") or {}).get("reviewer_url")
+        if reviewer and conversation_identity(reviewer)==identity:
+            raise Conflict("Worker and reviewer must be distinct")
+        if bridge.transcript.connection(chat_id)["transport"]!="mcp":
+            raise Conflict("Use the authenticated MCP worker connection")
+        bridge.transcript.bind_mcp_url(chat_id,body.expected_url)
+        url=bridge.transcript.remote(chat_id)
+        pair=paired_identity(supervisor,chat_id)
+        if pair["status"]=="identity_conflict":
+            return {"identity_exchange":pair,"opened":False,"remote_sent":False}
+        runtime=await asyncio.to_thread(open_desktop,"worker:"+chat_id+":"+body.request_id,False)
+        if not runtime.get("ready"):
+            return {"identity_exchange":pair,"desktop":runtime,"opened":False,"remote_sent":False}
+        browser=bridge.bridge.browser
+        inventory=await browser.identity_inventory()
+        matches=[t for t in inventory["tabs"] if t["url"]==url]
+        if len(matches)>1:
+            raise Conflict("Multiple exact worker tabs; select the intended tab")
+        # Reserve the request durably before opening. A timeout or restart must
+        # never replay an uncertain native effect.
+        from .config import STATE
+        import hashlib,json
+        request_key=hashlib.sha256((chat_id+":"+body.request_id).encode()).hexdigest()
+        path=STATE/"worker-tab-operations"/(request_key+".json")
+        path.parent.mkdir(parents=True,exist_ok=True)
+        old=None
+        if path.exists():
+            old=json.loads(path.read_text(encoding="utf-8"))
+            if old.get("url")!=url:raise Conflict("Request already used for another URL")
+        opened=None
+        if not matches and old is None:
+            try:
+                with path.open("x",encoding="utf-8") as handle:
+                    json.dump({"url":url,"state":"opening"},handle)
+            except FileExistsError:
+                raise Conflict("Existing worker open reservation; inspect tabs")
+            try:opened=await browser.new_tab(url,background=True)
+            except Exception as exc:
+                return {"identity_exchange":pair,"opened":False,"state":"outcome_unknown",
+                        "error":type(exc).__name__,"remote_sent":False,
+                        "next_action":"Inspect existing exact tab; do not replay this request."}
+        sample=(await browser.observe_linked_conversations({url})).get(url)
+        ready=bool(sample and sample.get("composer") and not any(sample.get(k) for k in
+                   ("login_required","conversation_load_error","rate_limited","overlay")))
+        return {"identity_exchange":paired_identity(supervisor,chat_id),
+                "worker_browser_observed":bool(sample),"worker_browser_ready":ready,
+                "opened":bool(opened),"remote_sent":False,
+                "target_id":matches[0]["id"] if matches else (opened or {}).get("opened_target_id"),
+                "state":"observed" if ready else "observation_required",
+                "execution_authorized":False}
+
+
 class SupervisorRemoteOwnerRequest(BaseModel):
     expected_revision:int=Field(ge=1)
     operation:Literal["share_review","confirm_review"]
@@ -569,7 +649,9 @@ async def execution_supervision_reviewer_candidates(chat_id:str):
 @app.post('/api/chats/{chat_id}/supervision/reviewer-create')
 async def execution_supervision_reviewer_create(chat_id:str,body:SupervisorReviewerCreate):
     from .agent_runtime_v2.supervisor_reviewer import create_reviewer
-    return await create_reviewer(app.state.bridge,chat_id,body.expected_revision,body.request_id,body.user_confirmed,body.mode,body.target)
+    result=await create_reviewer(app.state.bridge,chat_id,body.expected_revision,body.request_id,body.user_confirmed,body.mode,body.target)
+    from .agent_runtime_v2.supervisor_sessions import paired_identity
+    return {**result,"identity_exchange":paired_identity(app.state.bridge.supervisor,chat_id)}
 
 @app.post('/api/chats/{chat_id}/supervision/autonomous-handoff')
 async def execution_supervision_autonomous_handoff(chat_id:str,body:SupervisorAutonomousHandoff):
@@ -579,13 +661,17 @@ async def execution_supervision_autonomous_handoff(chat_id:str,body:SupervisorAu
     supervisor=app.state.bridge.supervisor
     state=supervisor.enable_autonomous_handoff(chat_id,body.expected_revision)
     reviewer=await create_reviewer(app.state.bridge,chat_id,state['revision'],body.request_id,True)
+    from .agent_runtime_v2.supervisor_sessions import paired_identity
     return {**reviewer,"worker_chat_id":chat_id,"autonomous_handoff":True,
+            "identity_exchange":paired_identity(supervisor,chat_id),
             "execution_authorized":False,"continuation_authorized":False}
 
 @app.post('/api/chats/{chat_id}/supervision/reviewer-observe')
 async def execution_supervision_reviewer_observe(chat_id:str):
     from .agent_runtime_v2.supervisor_reviewer import observe_reviewer
-    return await observe_reviewer(app.state.bridge,chat_id)
+    result=await observe_reviewer(app.state.bridge,chat_id)
+    from .agent_runtime_v2.supervisor_sessions import paired_identity
+    return {**result,"identity_exchange":paired_identity(app.state.bridge.supervisor,chat_id)}
 
 @app.post('/api/chats/{chat_id}/supervision/reviewer-send')
 async def execution_supervision_reviewer_send(chat_id:str,body:SupervisorReviewerSend):
@@ -1836,7 +1922,13 @@ async def mcp_conversation_message(body:MCPConversationMessage):
     else:transcript.configure(chat['id'],transport='mcp')
     transcript.append(chat['id'],body.speaker,'user_to_chatgpt' if body.speaker=='user' else 'chatgpt_to_agent',body.text,key='mcp-message:'+body.message_id)
     identity=transcript.identity_status(chat['id'])
+    from .agent_runtime_v2.supervisor_sessions import paired_identity
+    from . import __version__
+    supervisor=app.state.bridge.supervisor
+    supervision=supervisor.read(chat['id'])
     return {'chat_id':chat['id'],'recorded':True,'continue_in_this_chat':True,
+            'runtime_version':__version__,
+            'identity_exchange':paired_identity(supervisor,chat['id'],supervision) if supervision.get('revision') else None,
             'conversation_url':transcript.remote(chat['id']),
             'conversation_identity':identity,
             'identity_prompt':IDENTITY_PROMPT if not identity['verified'] else None,
