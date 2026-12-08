@@ -1682,3 +1682,9 @@ Observation-only worker/reviewer activity for exact linked open pages on the exi
 ### RC19 ? Stage 2 reporting integration
 
 Read-only report intake from exact linked unselected MCP workers, existing task/plan/reply identity and persisted duplicate advisory prevention. Missing-report readiness uses independent idle-turn observations and local idle threshold. Status-only sending retains the existing explicit owner-confirmed route; no unattended send or continuation authority added. Pending status receipt collection retains existing selected-tab path. Focused monitoring/status tests: 21 passed; full live two-chat acceptance deferred to final integration.
+
+
+### RC19 deployment checkpoint (2026-12-08)
+- Source d7884888be7f280ccd94ae6dbf4d5a84f8a93d33; Guard update 707c4142b9e441308c3269cdd158ee1c ACTIVE_VERIFIED; candidate bcd28747e2df4288aaa10b4b83d83995 revision 65.
+- Source 21/21 focused tests; Guard gate 12/12, exit 0; installed version 0.32.0rc19 verified; Hub and supervisor healthy.
+- Independent ordinary report intake and missing-report readiness deployed. Status-only request remains explicit owner-confirmed; unattended status dispatch not implemented or verified. Existing selected-tab status receipt collection remains. Full live two-chat acceptance deferred to final integration.
