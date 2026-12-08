@@ -1771,3 +1771,9 @@ Automatic reviewer creation before worker linking, saved reviewer selection and 
 - Source `711ac87e51094b9cd3e975a051c3e87431acf34c`: seven runtime files implement identity-only JSON parsing, candidate projection through existing MCP correspondence, reviewer bootstrap identity request with legacy compatibility, comparison with exact reciprocal browser receipt, and CDP locator inventory independent of individual renderer readiness.
 - Guard candidate `20ce01c2f5934056aeb3c7cf95c8ebf6`, revision 77, required existing gate 8/8 passed. No optional tests run.
 - Guard update `8359078a64ff47f980e135402f390fc8`: activation failed because updated Hub services did not become healthy; rollback and subsequent supported recovery failed health checks. Final state RECOVERY_REQUIRED. Installed source version readback returned RC28; Hub health unverified/false. RC29 is published as development source only, not as an active verified deployment. Live two-chat acceptance remains open. No permission changes or bypasses.
+
+### Stage 8 — RC29 successful deployment after local restart (2026-12-09)
+
+- The owner restarted MellowCodex; authenticated MCP-to-Hub round trip and owned service health recovered. All seven installed files matched the exact RC28 rollback baseline. The original failed update `8359078a64ff47f980e135402f390fc8` remains a historical RECOVERY_REQUIRED record; no journal or permission changes were made.
+- Guard admitted a fresh preparation of the unchanged tested RC29 candidate `20ce01c2f5934056aeb3c7cf95c8ebf6`, revision 77, with its original verified receipt. New update `99c50c991ecb444ab8a8b61d5a5e6dcb` returned `ACTIVE_VERIFIED` after activation. The source is `711ac87e51094b9cd3e975a051c3e87431acf34c`. No additional optional tests or code changes.
+- Live two-chat acceptance is not established by successful deployment. Model-reported identity is a candidate only, and protected owner sharing authorization remains independent.
