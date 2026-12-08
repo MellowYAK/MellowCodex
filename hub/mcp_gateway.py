@@ -1156,24 +1156,34 @@ async def execution_supervisor_external_api_review(chat_id:str,expected_revision
 
 
 @mcp.tool(annotations=READ)
-async def execution_supervisor_external_mcp_fetch(chat_id:str,review_id:str,context_digest:str)->dict:
-    """Retrieve the exact current advisory preview explicitly approved in the local supervisor UI. Only for a user-initiated authenticated MCP review. No automatic connection, execution, browser action, or continuation authority. Expired, stale or unapproved handoffs are rejected. Return advisory JSON for human inspection; existing external-import requires explicit confirmation."""
+async def execution_supervisor_external_mcp_fetch(chat_id:str,review_id:str,context_digest:str,reviewer_chat_id:str|None=None,invitation_token:str|None=None)->dict:
+    """Retrieve the exact current advisory preview explicitly approved in the local supervisor UI. For a recipient-bound MCP invitation provide your own registered reviewer_chat_id and the private owner-issued invitation_token; URLs are not required. A local ID alone is not authentication. Only for a user-initiated authenticated MCP review. No automatic connection, execution, browser action, or continuation authority. Expired, stale or unapproved handoffs are rejected. Return advisory JSON for human inspection; existing external-import requires explicit confirmation."""
     if (len(review_id)!=32 or len(context_digest)!=64 or
         any(c not in "0123456789abcdef" for c in review_id+context_digest)):
         raise ValueError("Invalid review identifiers")
+    if reviewer_chat_id is not None or invitation_token is not None:
+        if reviewer_chat_id is None or invitation_token is None or not 32<=len(invitation_token)<=128:
+            raise ValueError("Exact owner-issued recipient invitation required")
+        return await local('/api/chats/'+ident(chat_id)+'/supervision/external-mcp-fetch',
+            dict(review_id=review_id,context_digest=context_digest,
+                 reviewer_chat_id=ident(reviewer_chat_id),invitation_token=invitation_token))
     return await local('/api/chats/'+ident(chat_id)+'/supervision/external-mcp/'+review_id+'/'+context_digest)
 
 
 @mcp.tool(annotations=WRITE)
-async def execution_supervisor_external_mcp_submit(chat_id:str,review_id:str,context_digest:str,reply_text:str)->dict:
-    """Return one structured advisory review for the exact human-approved invitation in an independently initiated review chat. Provide matching review_id and context_digest plus bounded ExternalReviewReply JSON as reply_text. No automatic dispatch, execution, completion or confirmation authority. The local owner must inspect and confirm the draft. Reject stale, expired, mismatched or conflicting submissions; never invent a provider identity or retry uncertain effects."""
+async def execution_supervisor_external_mcp_submit(chat_id:str,review_id:str,context_digest:str,reply_text:str,reviewer_chat_id:str|None=None,invitation_token:str|None=None)->dict:
+    """Return one structured advisory review for the exact human-approved invitation in an independently initiated review chat. Provide matching review_id and context_digest plus bounded ExternalReviewReply JSON as reply_text. A recipient-bound invitation also requires the exact reviewer_chat_id and private invitation_token from the owner. Never publish the token. No automatic dispatch, execution, completion or confirmation authority. The local owner must inspect and confirm the draft. Reject stale, expired, mismatched or conflicting submissions; never invent a provider identity or retry uncertain effects."""
     if (len(review_id)!=32 or len(context_digest)!=64 or
         any(c not in "0123456789abcdef" for c in review_id+context_digest)):
         raise ValueError("Invalid review identifiers")
     if not isinstance(reply_text,str) or len(reply_text)>12000:
         raise ValueError("Expected bounded review JSON")
-    return await local('/api/chats/'+ident(chat_id)+'/supervision/external-mcp-submit',
-                       dict(review_id=review_id,context_digest=context_digest,reply_text=reply_text))
+    data=dict(review_id=review_id,context_digest=context_digest,reply_text=reply_text)
+    if reviewer_chat_id is not None or invitation_token is not None:
+        if reviewer_chat_id is None or invitation_token is None or not 32<=len(invitation_token)<=128:
+            raise ValueError("Exact owner-issued recipient invitation required")
+        data.update(reviewer_chat_id=ident(reviewer_chat_id),invitation_token=invitation_token)
+    return await local('/api/chats/'+ident(chat_id)+'/supervision/external-mcp-submit',data)
 
 async def _reviewer_operation(path,data,timeout):
     try:

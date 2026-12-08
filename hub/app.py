@@ -477,6 +477,7 @@ class SupervisorMCPHandoff(BaseModel):
     expected_revision:int=Field(ge=1)
     review_id:str=Field(min_length=1,max_length=80)
     context_digest:str=Field(min_length=64,max_length=64)
+    reviewer_chat_id:str|None=Field(default=None,pattern=r"^[a-f0-9]{32}$")
     user_confirmed:bool=False
 
 
@@ -494,9 +495,22 @@ async def execution_supervision_external_mcp_fetch(chat_id:str,review_id:str,con
     return fetch_mcp_handoff(app.state.bridge.supervisor,chat_id,review_id,context_digest)
 
 
-class SupervisorMCPReturn(BaseModel):
+class SupervisorMCPRecipient(BaseModel):
     review_id:str=Field(pattern=r"^[a-f0-9]{32}$")
     context_digest:str=Field(pattern=r"^[a-f0-9]{64}$")
+    reviewer_chat_id:str|None=Field(default=None,pattern=r"^[a-f0-9]{32}$")
+    invitation_token:str|None=Field(default=None,min_length=32,max_length=128)
+
+
+@app.post('/api/chats/{chat_id}/supervision/external-mcp-fetch')
+async def execution_supervision_external_mcp_recipient_fetch(chat_id:str,body:SupervisorMCPRecipient):
+    # The existing Hub transport authenticates the caller. The capability
+    # additionally scopes disclosure to the exact owner-approved recipient.
+    from .agent_runtime_v2.supervisor_chatgpt import fetch_mcp_handoff
+    return fetch_mcp_handoff(app.state.bridge.supervisor,chat_id,**body.model_dump())
+
+
+class SupervisorMCPReturn(SupervisorMCPRecipient):
     reply_text:str=Field(max_length=12000)
 
 

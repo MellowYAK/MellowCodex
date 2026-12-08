@@ -328,3 +328,44 @@ def test_stage7_manual_and_saved_reviewer(tmp_path):
     result=asyncio.run(create_reviewer(ctrl,worker,svc.read(worker)["revision"],"stage7-by-id",True,"manual",reviewer))
     assert result["reviewer_session"]["reviewer_chat_id"]==reviewer and not calls
     assert owner.reviewer_binding(svc,worker,svc.read(worker))[0]["reviewer_chat_id"]==reviewer
+
+
+def test_stage10_mcp_only_recipient_without_url(tmp_path):
+    from hub.agent_runtime_v2.supervisor_chatgpt import approve_mcp_handoff,confirm_mcp_submission
+    store,chats,worker,log,svc,anchor,_,_,_=setup(tmp_path)
+    # Existing worker fixture has a URL, but recipient deliberately does not.
+    # Register local identities through the same external binding contract.
+    with store.connect() as db:
+        db.execute("INSERT INTO external_chat_bindings VALUES(?,?)",("fixture-worker-mcp",worker))
+    reviewer=chats.create(chats.get(worker)["project_id"],conversation_key="fixture-reviewer-mcp")["id"]
+    log.configure(reviewer,"mcp")
+    assert log.remote(reviewer) is None
+    reviewed(store,anchor,"A")
+    state=svc.evaluate(worker)
+    state=configure_provider(svc,worker,state["revision"],"chatgpt")
+    preview=prepare_exchange(svc,worker,state["revision"])
+    grant=approve_mcp_handoff(svc,worker,preview["revision"],preview["review_id"],
+                             preview["context_digest"],True,reviewer_chat_id=reviewer)
+    args=(svc,worker,preview["review_id"],preview["context_digest"])
+    token=grant["invitation_token"]
+    assert token not in json.dumps(svc.read(worker))
+    with pytest.raises(Conflict):fetch_mcp_handoff(*args)
+    with pytest.raises(Conflict):fetch_mcp_handoff(*args,reviewer_chat_id=worker,invitation_token=token)
+    with pytest.raises(Conflict):fetch_mcp_handoff(*args,reviewer_chat_id=reviewer,invitation_token="x"*43)
+    credentials=dict(reviewer_chat_id=reviewer,invitation_token=token)
+    packet=fetch_mcp_handoff(*args,**credentials)
+    assert packet["identity_exchange"]["reviewer_chat_id"]==reviewer
+    assert not packet["remote_sent"]
+    reply=json.dumps(dict(review_id=preview["review_id"],context_digest=preview["context_digest"],
+        review=dict(classification="incomplete",explanation="Second step remains open.",
+                    next_step_id="step2",evidence_action_ids=[])))
+    with pytest.raises(Conflict):submit_mcp_handoff(*args,reply)
+    returned=submit_mcp_handoff(*args,reply,**credentials)
+    assert returned["recipient_invitation_validated"] and not returned["reviewer_identity_verified"]
+    assert not svc.read(worker).get("semantic_review")
+    assert submit_mcp_handoff(*args,reply,**credentials)["submission_id"]==returned["submission_id"]
+    with pytest.raises(Conflict):fetch_mcp_handoff(*args,**credentials)
+    confirmed=confirm_mcp_submission(svc,worker,returned["revision"],returned["submission_id"],True)
+    assert confirmed["review"]["local_mcp_pair"]["reviewer_chat_id"]==reviewer
+    assert session_status(svc,worker)["mcp_identity_exchange"]["transport"]=="mcp"
+    assert not confirmed["remote_sent"] and not svc.read(worker)["automatic_feedback"]

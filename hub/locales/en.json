@@ -504,5 +504,10 @@
   "supervision.workspace.reviewer_ready": "Reviewer observed",
   "supervision.workspace.reviewer_attention": "Reviewer needs observation",
   "supervision.workspace.reviewer_provider_note": "Select ChatGPT review in advanced settings first.",
-  "supervision.workspace.reviewer_none": "No saved reviewer available"
+  "supervision.workspace.reviewer_none": "No saved reviewer available",
+  "supervision.editor.281": "MCP reviewer local chat ID",
+  "supervision.editor.282": "Choose a distinct registered MCP chat in the same project. No conversation URL required. Share the private invitation only with that reviewer.",
+  "supervision.editor.283": "Enter the exact local ID of the independent reviewer.",
+  "supervision.editor.284": "Retrieve the owner-approved advisory packet with the fetch tool. Return its matching structured JSON as reply_text with the submit tool. Do not execute or contact the worker.",
+  "supervision.editor.285": "Private invitation: expires in ten minutes. Do not publish or log the token. The owner must inspect and confirm the advisory."
 }
