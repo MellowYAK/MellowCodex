@@ -475,16 +475,40 @@
  const val=v=>v===null||v===undefined||v===''?'—':String(v);
  const field=(k,v)=>{const x=el('div',undefined,'sv-field');x.append(node('small',k),el('div',val(v),'sv-value'));return x};
  const chip=(k,tone)=>node('span',k,'sv-chip '+tone);
- const stateLabel=r=>({done:'state_done',cancelled:'state_cancelled',deleted:'state_deleted',paused:'state_paused',running:'state_running'}[r.state]||(r.enabled?'active':'state_unknown'));
+ const stateLabel=r=>({done:'state_done',cancelled:'state_cancelled',deleted:'state_deleted',paused:'state_paused',running:'state_running',working:'workflow_working',waiting_user:'workflow_blocked',waiting:'state_waiting'}[r.state]||(r.enabled?'active':'state_unknown'));
  const blocked=r=>!!r.connection&&(!r.connection.binding_matches||!r.connection.feedback_authorized);
- const allowed=r=>!!r&&r.enabled&&r.connection?.transport==='mcp'&&r.connection?.binding_matches&&r.connection?.feedback_authorized&&r.revision===r.connection.revision&&!r.pending_feedback&&!['generating','blocked'].includes(r.worker_observation?.phase)&&!['task_requires_attention','unreconciled_action','active_execution'].includes(r.reason);
+ const allowed=r=>!!r&&r.enabled&&r.connection?.transport==='mcp'&&r.connection?.binding_matches&&r.connection?.feedback_authorized&&r.revision===r.connection.revision&&!r.pending_feedback&&!['generating','blocked'].includes(r.worker_observation?.phase)&&!['task_requires_attention','unreconciled_action','active_execution','worker_boundary_blocked'].includes(r.reason)&&(!r.chat_activity?.worker||(r.chat_activity.worker.remote_state==='idle'&&r.chat_activity.worker.local_state==='no_active_task'))&&!['working','blocked','awaiting_status','awaiting_reviewer','review_confirmation'].includes(r.reporting_stage);
  const receipt=r=>r?.connection?.last_status_advisory_receipt||null;
  const workerKey=r=>{const w=r?.worker_observation;return w?.phase==='report_observed'?(w.report_current?'worker_report_observed':'worker_report_stale'):({generating:'worker_generating',blocked:'worker_blocked',report_unconfirmed:'worker_report_unconfirmed'}[w?.phase]||'worker_unknown')};
  const workerTone=r=>workerKey(r)==='worker_report_observed'?'good':workerKey(r)==='worker_unknown'?'neutral':'warn';
+ const enumText=(prefix,value)=>strings['supervision.workspace.'+prefix+value]?t(prefix+value):t('activity_unknown');
+ function activityPanel(r){
+   const p=panel();p.classList.add('sv-chat-activity');p.append(node('h2','activity_both'),node('p','worker_observation_note','sv-muted'));
+   const g=el('div',undefined,'sv-grid');
+   for(const role of ['worker','reviewer']){
+     const a=r.chat_activity?.[role]||{},x=el('div');x.append(node('h3','activity_'+role),field('activity_browser',enumText('activity_remote_',a.remote_state)),field('activity_mcp',enumText('activity_local_',a.local_state)));
+     if(a.chat_id)x.append(field('chat_id',a.chat_id));
+     if(a.changed_at)x.append(field('worker_changed',new Date(a.changed_at*1000).toLocaleString(lang)));
+     g.append(x)
+   }
+   p.append(g);return p
+ }
+ function reviewPanel(r){
+   const p=panel(),d=r.reviewer_delivery||{};p.classList.add('sv-review-delivery');p.append(node('h2','review_delivery'),field('review_delivery_state',enumText('delivery_',d.state)));
+   if(d.user_id)p.append(field('review_receipt',d.user_id));
+   if(d.reply_id)p.append(field('review_reply',d.reply_id));
+   if(d.submission_id)p.append(field('review_submission',d.submission_id));
+   p.append(node('p','review_delivery_note','sv-muted'));return p
+ }
+ function progressPanel(r){
+   const p=panel(),c=r.completion_record;p.classList.add('sv-progress-record');p.append(node('h2','progress_evidence'),field('progress_verified',(r.verified_steps||[]).length),field('progress_missing',r.missing_criteria_count));
+   if(c&&r.state==='done'&&!r.enabled){p.append(chip('workflow_verified','good'),field('progress_completed_at',c.verified_at?new Date(c.verified_at*1000).toLocaleString(lang):null));if(c.worker_reply_id)p.append(field('worker_reply_id',c.worker_reply_id));if(c.review_submission_id)p.append(field('review_submission',c.review_submission_id))}
+   return p
+ }
  function workerPanel(r){
    const p=panel(),w=r?.worker_observation||{};p.classList.add('sv-worker');
    p.append(node('h2','worker_activity'),chip(workerKey(r),workerTone(r)),node('p','worker_observation_note','sv-muted'));
-   if(r?.reporting_stage&&strings['supervision.workspace.workflow_'+r.reporting_stage])p.append(field('workflow_next',t('workflow_'+r.reporting_stage)));
+   if(r?.reporting_stage)p.append(field('workflow_next',enumText('workflow_',r.reporting_stage)));
    if(w.changed_at)p.append(field('worker_changed',new Date(w.changed_at*1000).toLocaleString(lang)));
    if(w.reply_id)p.append(field('worker_reply_id',w.reply_id));
    if(receipt(r))p.append(field('worker_status_response',t(w.report_kind==='status_response'&&w.request_id===receipt(r)?'worker_status_received':'worker_status_waiting')));
@@ -541,7 +565,7 @@
  }
  function summary(r){
    const p=panel();p.append(node('h2','selected'));const g=el('div',undefined,'sv-grid'),a=el('div'),b=el('div',undefined,'sv-checks');
-   a.append(field(r.session?.supervisor_id?'id':'chat_id',r.session?.supervisor_id||r.chat_id),field('target',r.connection?.url),field('lifecycle',r.state));
+   a.append(field(r.session?.supervisor_id?'id':'chat_id',r.session?.supervisor_id||r.chat_id),field('target',r.connection?.url),field('lifecycle',t(stateLabel(r))));
    b.append(chip(r.connection?.url?'saved':'no_saved_url',r.connection?.url?'good':'warn'),chip(r.connection?.feedback_authorized?'authorized':'unauthorized',r.connection?.feedback_authorized?'good':'warn'),chip(r.connection?.binding_matches?'bound':'not_bound',r.connection?.binding_matches?'good':'warn'));
    b.append(chip(workerKey(r),workerTone(r)));g.append(a,b);p.append(g,actions(btn('details',()=>{view='details';render()},'sv-primary',busy),btn('show_receipt',()=>{view='receipt';render()},'',busy||!receipt(r)),btn('advanced',()=>advanced(r.chat_id),'',busy)));return p
  }
@@ -591,7 +615,7 @@
  function detailView(r){
    host.append(title('details_title','details_subtitle',actions(btn('back',()=>{view='list';render()},'',busy),btn('back_chat',close))));
    if(!r){host.append(node('p','empty'));return}
-   const identifiers=panel();identifiers.classList.add('sv-grid');identifiers.append(field(r.session?.supervisor_id?'id':'chat_id',r.session?.supervisor_id||r.chat_id),field('target',r.connection?.url));host.append(identifiers,workerPanel(r));
+   const identifiers=panel();identifiers.classList.add('sv-grid');identifiers.append(field(r.session?.supervisor_id?'id':'chat_id',r.session?.supervisor_id||r.chat_id),field('target',r.connection?.url));host.append(identifiers,workerPanel(r),activityPanel(r),reviewPanel(r),progressPanel(r));
    const con=r.connection||{},p=panel();p.append(node('h2','flow'));
    const steps=el('div',undefined,'sv-steps'),states=[['saved',!!con.url],['authorized',!!con.feedback_authorized],['bound',!!con.binding_matches],['ready',allowed(r)]];
    states.forEach(([k,ok],i)=>{const x=el('div',undefined,'sv-step '+(ok?'good':i===2?'warn':'neutral'));x.append(el('strong',String(i+1)),node('div',k),node('small',ok?'yes':'no'));steps.append(x)});p.append(steps);
@@ -611,7 +635,7 @@
    const banner=el('div',undefined,'sv-receipt-banner');banner.append(node('h2','receipt_title'),node('p','receipt_subtitle'));host.append(banner);
    const g=el('div',undefined,'sv-grid'),log=panel(),p=panel();p.append(node('h2','receipt'),field('receipt_id',id),field(r.session?.supervisor_id?'id':'chat_id',r.session?.supervisor_id||r.chat_id),field('target',r.connection?.url),node('p','receipt_time_unknown','sv-muted'));
    log.append(node('h2','log'));for(const [k,ok] of [['saved',!!r.connection?.url],['authorized',!!r.connection?.feedback_authorized],['bound',!!r.connection?.binding_matches],['receipt',true]]){const row=el('div',undefined,'sv-log-row');row.append(node('span',k),chip(ok?'yes':'no',ok?'good':'neutral'));log.append(row)}
-   g.append(p,log);host.append(g,workerPanel(r));
+   g.append(p,log);host.append(g,workerPanel(r),reviewPanel(r));
    const note=panel();note.append(node('h2','status_only'),node('p','request_note'));host.append(note)
  }
  function render(){

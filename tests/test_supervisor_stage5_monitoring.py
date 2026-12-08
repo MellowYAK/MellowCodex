@@ -471,3 +471,17 @@ def test_stage4_direct_busy_boundary_does_not_close_verified_local_work(tmp_path
     assert state['enabled'] and state['state']=='waiting_user'
     state=svc.evaluate(chat,remote(plan))
     assert state['state']=='done' and state['completion_record']['verified_steps']==['step1','step2']
+
+
+
+def test_stage5_workspace_projection_excludes_private_and_stale_review(tmp_path):
+    store,chats,chat,log,svc,anchor,plan,_,_=setup(tmp_path)
+    s=svc.read(chat)
+    d={'state':'awaiting_reply','user_id':'receipt','context_digest':'private-packet','owner_approval_ticket':'private-ticket','reply_text':'private-text'}
+    record={'objective_id':s['task_id'],'plan_version':s['plan_version'],'review_delivery':d}
+    s=svc._save(s,reviewer_session=record)
+    row=next(r for r in svc.list_supervisors() if r['chat_id']==chat)
+    assert row['reviewer_delivery']=={'state':'awaiting_reply','user_id':'receipt','reply_id':None,'submission_id':None}
+    assert 'completion_record' not in row and 'verified_steps' in row
+    s=svc._save(s,reviewer_session={**record,'plan_version':s['plan_version']+1})
+    assert next(r for r in svc.list_supervisors() if r['chat_id']==chat)['reviewer_delivery'] is None
