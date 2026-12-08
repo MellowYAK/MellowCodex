@@ -1722,3 +1722,9 @@ Current worker reports must match the independently observed exact idle turn. Bu
 ### RC23 - Stage 5 product integration
 
 Existing workspace presents independent worker/reviewer browser and MCP activity, distinct review delivery receipt and reply, verified steps, missing criteria and current-objective terminal evidence. List projection excludes packet contents, credentials and stale plan delivery. Existing UI actions conservatively reflect active and blocked states; server-side authority and consent unchanged. 37 localized keys in EN/HE/RU and embedded catalog parity. Initial focused run 17/18; PowerShell Unicode transport defect corrected in source and all three browser language fixtures passed; 15 monitoring tests previously passed unchanged. No live grants or messages. Final live two-chat acceptance remains Stage 6.
+
+
+### RC23 deployment checkpoint (2026-12-08)
+- Source 48efbceea73210fe176a564881b4e2e39ac6ce5e; Guard 3cc0759ebb4e439f94bd18e439adb9c2 ACTIVE_VERIFIED; candidate 08ea4ccc36fc492c9d4d17c321e4ebd7 revision 69.
+- Source 15 monitoring tests passed; corrected Unicode translations and all 3 language browser fixtures passed. Guard exact candidate UI gate 3/3 exit 0. Installed 0.32.0rc23 version and UI script SHA256 match published source; Hub and supervisor healthy.
+- Stage 5 product integration delivered: existing workspace presents worker/reviewer activity, distinct delivery and reply, verified steps, missing criteria and completion evidence; 37 localized keys per language. Existing permissions unchanged. No live two-chat exchange tested; final acceptance remains Stage 6.
