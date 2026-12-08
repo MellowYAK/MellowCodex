@@ -1,6 +1,6 @@
 # MellowCodex — Supervisor V2: לוח עבודה מרכזי לכל הצ'אטים
 
-**גרסת לוח: 47 | תאריך פתיחה: 2026-12-06 | מטרה: השלמה בפועל של מפקח ChatGPT עצמאי.**
+**גרסת לוח: 48 | תאריך פתיחה: 2026-12-06 | מטרה: השלמה בפועל של מפקח ChatGPT עצמאי.**
 
 ## 1. נקודת האמת והיקף העבודה
 
@@ -353,3 +353,5 @@ S4 / אינטגרטור: hub/app.py, hub/mcp_gateway.py, גרסאות, README, C
 ### 2026-12-08 — S4 integration ownership handoff
 
 - User explicitly assigned the remaining Supervisor V2 integration and delivery to d249ac0320ea4be9a006717ef7e24c2c. Previous S4 owner b543003a89ea4848bc5057135a3e29ca has no open Supervisor V2 write task in its recorded chat; its unrelated MellowYak read-only task remains untouched. Hub task 449db97e9cfc4482b1612fb67f8b6899 transferred from 5db94e8bc8d7471c8b7d970035f0c514 via accepted handoff d734a573e6414f4881689954bc669b54, then reviewed done rev5. Existing integration worktree E:/AI/worktrees/execution-supervisor-030, baseline f1d6ef2c8928c3c7cec54d8e45413b0fda05b58e. Scope: remaining Dec 8 reporting/observation/advisory integration, focused source isolation, release and authorized deployment; preserve protected permission routes, unrelated changes and Stage 6 historical DONE. No completion or new runtime verification claimed. Next: integrate only verified scoped changes and address remaining functional gaps.
+
+- Source isolation milestone (2026-12-08): task f13805bc74494e368caf72528f183ca3 rev9 DONE, action a8c55c15185a42888aafbfa785229164 exit 0. Fifteen exact scoped existing source/test files integrated into E:/AI/worktrees/execution-supervisor-030 at base f1d6ef2; source readback verified, only whitespace cleanup needed, git diff --check passed. Feature worktree intentionally modified and not committed; mixed active checkout and protected files unchanged. Existing reporting/preview/UI functionality transferred, not yet a completed release. Remaining: finish bounded advisory/status integration where supported; resolve exact browser observation constraints and completion rules, focused verification of integrated source, release documentation and authorized Guard deployment/live acceptance. No new runtime test or release claim.
