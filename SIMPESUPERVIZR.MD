@@ -1,3 +1,7 @@
+## 0.32.0rc38 - Stage 14 repair (2026-12-09)
+
+Stage 14 repair: the existing owner UI connects the exact MCP worker through the internal background browser and enables bounded status/continuation; first status-only reply may trigger one correlated continuation, subsequent continuation requires progress; unique matching task anchor reuse; read-only session exposes next action and delivery receipt. Existing owner gates and exact target checks retained. Focused Stage14 regression: 2 passed; compileall passed. Live browser acceptance and Guard deployment pending.
+
 ﻿# Simple Supervisor / Stage 12
 
 Goal: Simple Supervisor in existing MellowCodex, existing watcher/store, MCP and browser status reports, localized UI, build/deploy and publish to feature/supervisor-v2 with changelog.

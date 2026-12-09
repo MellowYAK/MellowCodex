@@ -657,9 +657,18 @@ async def execution_supervision_worker_connect(chat_id:str,body:SupervisorWorker
                 return {"identity_exchange":pair,"opened":False,"state":"outcome_unknown",
                         "error":type(exc).__name__,"remote_sent":False,
                         "next_action":"Inspect existing exact tab; do not replay this request."}
-        sample=(await browser.observe_linked_conversations({url})).get(url)
-        ready=bool(sample and sample.get("composer") and not any(sample.get(k) for k in
-                   ("login_required","conversation_load_error","rate_limited","overlay")))
+        # Native background creation acknowledges a target before its renderer
+        # is ready. Observe that exact URL for a bounded interval, never reopen.
+        sample=None
+        ready=False
+        for attempt in range(8 if opened else 1):
+            sample=(await browser.observe_linked_conversations({url})).get(url)
+            ready=bool(sample and sample.get("composer") and not any(sample.get(k) for k in
+                       ("login_required","conversation_load_error","rate_limited","overlay")))
+            if ready or (sample and any(sample.get(k) for k in
+                       ("login_required","conversation_load_error","rate_limited","overlay"))):
+                break
+            if attempt<7 and opened:await asyncio.sleep(.5)
         bound=False
         if ready and state.get("supervision_mode")=="simple":
             # Existing connection path, no send or feedback grant.

@@ -1,6 +1,6 @@
 # Stage 14 ? Simple Supervisor identity, connection and bounded continuation
 
-Status: DEVELOPMENT_COMPLETE ? RC37 deployed; CUSTOMER_ACCEPTANCE_PENDING. Baseline: 0.32.0rc36; branch feature/supervisor-v2; source baseline 786fbb4.
+Status: IN_PROGRESS (reopened after live acceptance failure); previous status: DEVELOPMENT_COMPLETE ? RC37 deployed; CUSTOMER_ACCEPTANCE_PENDING. Baseline: 0.32.0rc36; branch feature/supervisor-v2; source baseline 786fbb4.
 Objective: finish Stage 14 on existing Simple Supervisor, integrate, build, deploy via Guard, publish to GitHub, document actual results.
 Finish: exact MCP worker identity and browser binding; explicit objective/target-scoped continuation opt-in; idle/remaining detection; correlated deliveries and reports; deterministic simple evidence; EN/HE/RU UI and MCP settings; focused verification, Guard activation and runtime readback; commit/push. Live acceptance: first arithmetic deliverable, idle, one authorized continuation for second deliverable, observed report and stop. Never invent live evidence.
 
@@ -46,3 +46,12 @@ Human restarted Hub. Guard health returned true (supervisor_started). Resumed th
 - Prior deployment blocker resolved; previous rollback retained above as historical evidence. No permission or policy changes. No claim that public relay diagnostic was separately retested.
 - Delivered capabilities: exact worker identity and existing connection, owner-scoped continuation, idle/remaining detection, correlated reports/deliveries, arithmetic evidence, EN/HE/RU controls and read-only MCP grant projection. Code/build and mandatory tests complete.
 - Customer acceptance pending: live browser/worker two-deliverable continuation and visual UI have not been verified. No new acceptance or extra test run performed. Next action: customer acceptance using exact worker identity and owner consent; repair only if actual defect reported. No further numbered stage authorized.
+
+## 2026-12-09T15:09:04.3989356+02:00 - STARTED: Stage 14 repair
+RC37 runtime confirmed by MCP; clean branch ca55fca. User reported pull-only advisory, unassociated report and no automatic question/continuation. Existing grant and browser integration must be inspected; no permission bypass. Goal: exact worker URL, authorized background browser connection, verified idle/send/reply correlation/stop, existing UI parity, focused mandatory checks, Guard deployment and Git publication. Next: inspect owner grant, worker binding and idle dispatch paths. No source changes yet.
+
+## 2026-12-09T15:12:49.606892+02:00 - COMPLETED: targeted source changes; STARTED: focused build and validation
+RC38 candidate source: first status-only question now permits one correlated bounded continuation under existing owner grant; no-progress repeat remains blocked. Existing owner UI can enable feedback, connect exact worker through background open and then grant status/continuation; bounded readiness wait; unique matching existing anchor reuse; MCP reports next action and last delivery separately. Live acceptance not run. Next: compile, focused regression, Guard candidate and publication.
+
+## 2026-12-09T15:13:53.673694+02:00 - COMPLETED: focused validation; STARTED: source publication and Guard staging
+compileall passed; 2 Stage14 tests passed (17 deselected); git diff --check clean. Runtime remains RC37 until Guard activation. Next: publish scoped RC38 source, stage exact installed-file replacements, run mandatory Guard gate, prepare/approve/activate and verify.

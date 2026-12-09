@@ -102,7 +102,11 @@ def session_status(service, chat_id: str) -> dict:
             objective_id=state["task_id"],plan_version=state["plan_version"],revision=state["revision"],
             lifecycle_state=state["state"],provider="local",reviewer_session_id=None,
             connection_state="linked" if connection.get("url") else "connection_required",
-            simple=simple.projection(service,state),mission_contract=simple.contract(state),remote_sent=False)
+            simple=simple.projection(service,state),mission_contract=simple.contract(state),remote_sent=False,last_delivery_verified=bool(service.status_request_receipt(state)),
+            next_action=("Link the exact worker conversation." if not identity["verified"] else
+                "In the local owner UI, enable automatic status requests or bounded continuation and connect the exact worker browser."
+                if not service.status_request_grant(state) else
+                "Monitor the existing browser connection and current delivery receipt."))
     plan = service.plan(state)
     connection = BridgeTranscript(service.store).connection(chat_id)
     provider = state.get("review_provider", "local")
