@@ -237,7 +237,7 @@ class ChatGPTBridge:
                     if u.get('id') and r.get('id') and r.get('user_id')==u['id']:
                         result['worker_report']={'url':url,'bound_verified':True,'generating':False,'composer':True,
                             'user_messages':[{'id':u['id'],'text':str(u.get('text',''))}],
-                            'replies':[{'id':r['id'],'user_id':u['id'],'text':str(r.get('text',''))}]}
+                            'replies':[{'id':r['id'],'user_id':u['id'],'text':str(r.get('text','')),'code_blocks':r.get('code_blocks',[])}]}
                 return url,result
             except (Exception):
                 return url,None

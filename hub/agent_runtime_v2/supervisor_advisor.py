@@ -19,6 +19,7 @@ from .supervisor_providers import (
 
 def basis(service, chat_id):
     state=service.read(chat_id)
+    if state.get("supervision_mode")=="simple":raise Conflict("Simple uses no semantic reviewer")
     if not state.get("revision"):
         raise Conflict("Register a plan before requesting semantic review")
     plan=service.plan(state)

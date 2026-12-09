@@ -43,6 +43,7 @@ class ExternalReviewReply(BaseModel):
 
 def configure_provider(service, chat_id, revision, provider, role_prompt=""):
     state = service.read(chat_id)
+    if state.get("supervision_mode")=="simple":raise Conflict("Simple uses no independent reviewer")
     if not state.get("revision") or state["revision"] != revision:
         raise Conflict("Refresh the supervision revision before selecting a provider")
     if state.get("pending_feedback") or not state.get("enabled"):

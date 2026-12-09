@@ -88,6 +88,15 @@ def session_status(service, chat_id: str) -> dict:
     if not state.get("revision"):
         return dict(worker_chat_id=chat_id, connection_state="not_configured",
                     lifecycle_state="not_configured", revision=0)
+    from . import supervisor_simple as simple
+    if simple.is_simple(state):
+        connection=BridgeTranscript(service.store).connection(chat_id)
+        return dict(supervision_mode="simple",worker_chat_id=chat_id,worker_chat_url=connection.get("url"),
+            supervisor_id=hashlib.sha256((chat_id+":"+state["task_id"]).encode()).hexdigest()[:32],
+            objective_id=state["task_id"],plan_version=state["plan_version"],revision=state["revision"],
+            lifecycle_state=state["state"],provider="local",reviewer_session_id=None,
+            connection_state="linked" if connection.get("url") else "connection_required",
+            simple=simple.projection(service,state),mission_contract=simple.contract(state),remote_sent=False)
     plan = service.plan(state)
     connection = BridgeTranscript(service.store).connection(chat_id)
     provider = state.get("review_provider", "local")

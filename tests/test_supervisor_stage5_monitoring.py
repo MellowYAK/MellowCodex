@@ -504,3 +504,47 @@ def test_final_integration_explicit_remote_worker_needs_first_report(tmp_path):
     state=svc.observe_chat_activity(state,{URL:dict(generating=False,composer=True,user_id='human-1',reply_id='final-report',reply_user_id='human-1')})
     state=svc.evaluate(chat)
     assert state['state']=='done' and state['completion_record']['worker_reply_id']=='final-report'
+
+
+def test_simple_mission_report_and_lifecycle(tmp_path):
+    import json
+    from hub.store import Store, Conflict
+    from hub.conversations import Conversations
+    from hub.bridge_transcript import BridgeTranscript
+    from hub.agent_runtime_v2.supervisor_service import Supervisor
+    from hub.agent_runtime_v2 import supervisor_simple as simple
+    from hub.agent_runtime_v2.supervisor_sessions import session_status
+    store=Store(tmp_path/"simple.sqlite3")
+    chats=Conversations(store)
+    project=chats.project(str(tmp_path))["id"]
+    chat=chats.create(project)["id"]
+    log=BridgeTranscript(store)
+    log.append(chat,"user","user_to_chatgpt","Green site, 33 photos, animation, registration",key="mcp-message:original")
+    request=log.list(chat)[0]["id"]
+    task=chats.submit(chat,"Build website","inspect","simple-anchor")
+    svc=Supervisor(store)
+    s=svc.provision(chat,request_message_id=request,anchor_task_id=task["id"],supervision_mode="simple",deliverables=["Green site","33 photos","Animation","Registration"],user_confirmed=True)
+    assert s["poll_interval_seconds"]==15 and s["idle_seconds"]==120
+    assert session_status(svc,chat)["mission_contract"]["mission_id"]==task["id"]
+    assert svc.reporting_stage(s)=="working"
+    store.update(task["id"],state="done")
+    log.append(chat,"chatgpt","chatgpt_to_agent","Working",key="mcp-message:reply1")
+    s=simple.ingest_mcp(svc,chat,"reply1","original")
+    assert s["simple_reply"]["status"]=="prose" and s["simple_report"] is None
+    report=simple.contract(s)["example"]
+    report["mission_status"].update(status="mission_done",completed=["deliverable-1","deliverable-2"],remaining=["deliverable-3"],evidence_action_ids=["unknown"])
+    log.append(chat,"chatgpt","chatgpt_to_agent",json.dumps(report),key="mcp-message:reply2")
+    s=simple.ingest_mcp(svc,chat,"reply2","original")
+    data=simple.projection(svc,s)
+    assert data["completion_conflict"] and not data["goal_verified"]
+    assert [i["reported"] for i in data["deliverables"]]==["completed","completed","remaining","omitted"]
+    assert data["unmatched_evidence_ids"]==["unknown"]
+    assert simple.ingest_mcp(svc,chat,"reply2","original")["revision"]==s["revision"]
+    assert svc.evaluate(chat)["enabled"]
+    s=svc.read(chat);advisory=svc.pull_advisory(chat)
+    assert advisory["advisory"]["status_only"] and not advisory["continuation_authorized"]
+    assert svc.acknowledge_advisory(chat,s["revision"],advisory["advisory_id"])["acknowledged"]
+    s=svc.read(chat);s=svc.configure(chat,s["revision"],enabled=False,poll_interval_seconds=20)
+    assert not s["enabled"] and s["poll_interval_seconds"]==20
+    assert svc.provision(chat,supervision_mode="simple",user_confirmed=True)["state"]=="paused"
+    assert Supervisor(Store(store.path)).read(chat)["simple_report"]["report"]["status"]=="mission_done"

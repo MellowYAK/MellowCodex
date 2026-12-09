@@ -1,5 +1,13 @@
 ## 0.32.0rc17 - Supervisor V2 reporting and review integration (2026-12-08)
 
+## 0.32.0rc36 - Simple Supervisor (Stage 12)
+
+- Add Simple supervision alongside Advanced using the existing objective store and watcher, with deliverables, status questions, sampling and idle settings.
+- Add structured mission reports for mirrored MCP and browser replies, evidence projection, duplicate and loop indicators, and status-only advisory routing.
+- Add localized Simple workspace controls (English, Hebrew, Russian). Preserve existing execution and sharing boundaries.
+- Next: verify installed release and real cross-chat reporting; extend later stages without duplicating the supervisor.
+
+
 - Integrated the existing supervisor workspace, translated EN/HE/RU controls, report observation, receipt-bound status responses, current-evidence preview and reviewer collection without duplicate mechanisms.
 - Explicit autonomous ChatGPT handoff now waits for a current observed worker report and an independently observed, separately owner-confirmed no-findings review of the same evidence before completion. Local-only objectives keep their existing completion path.
 - Unknown browser generation is not idle. Status-only requests and reviewer sharing retain their existing explicit owner authorization; no unattended new sharing or continuation authority is introduced.
