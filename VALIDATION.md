@@ -1876,3 +1876,15 @@ Human restarted Hub. Guard health returned true (supervisor_started). Resumed th
 - Prior deployment blocker resolved; previous rollback retained above as historical evidence. No permission or policy changes. No claim that public relay diagnostic was separately retested.
 - Delivered capabilities: exact worker identity and existing connection, owner-scoped continuation, idle/remaining detection, correlated reports/deliveries, arithmetic evidence, EN/HE/RU controls and read-only MCP grant projection. Code/build and mandatory tests complete.
 - Customer acceptance pending: live browser/worker two-deliverable continuation and visual UI have not been verified. No new acceptance or extra test run performed. Next action: customer acceptance using exact worker identity and owner consent; repair only if actual defect reported. No further numbered stage authorized.
+
+## Stage 15 RC43 authorization architecture — source verified, owner bootstrap pending (2026-12-09)
+
+- Source commits: 274cfe9d36d4e80d3e986fd8b3437bc5e171e81d and 6e06e068dd63923b1884729082a8dfb467d5b784.
+- Focused source gate: 46/46 passed in 44.92s.
+- Complete Guard candidate a2bb308cf3f34c5684205f87be8f1163 revision 1: 46/46 passed in 46.85s; syntax preflight, source-integrity verification, non-empty diff and required release manifest confirmed.
+- Central OwnerBroker-backed policy separates Owner, Development, Runtime, Automation and Identity. Valid reusable policy is consumed without repeated confirmation; TTL, task scope, revocation, audit and closed action registry remain enforced.
+- Simple Supervisor authorization is independent from exact saved-conversation identity validation.
+- Installed runtime readback remains 0.32.0rc42. Its old adapter classifies candidate_stage_release and upgrade activation as protected exact Owner operations, so RC43 cannot bootstrap its new Development release policy without the authenticated owner approving this first release.
+- Exact pending action: approve candidate_stage_release for candidate a2bb308cf3f34c5684205f87be8f1163 revision 1 in OwnerBroker/MellowCodex, then approve the returned release activation if separately requested. Poll to ACTIVE_VERIFIED and confirm 0.32.0rc43 before Stage 14 live continuation.
+- Existing Stage 14 supervisor e3e0e85f3d926d996e301620d3b21959 was preserved; no replacement, guessed identity or browser message was created. Live end-to-end acceptance is not claimed.
+- Status: BLOCKED_OWNER_BOOTSTRAP. Source implementation and verification are complete; installation and customer acceptance remain pending.
