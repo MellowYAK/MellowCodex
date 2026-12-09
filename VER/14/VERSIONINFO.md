@@ -1,6 +1,6 @@
 # Stage 14 ? Simple Supervisor identity, connection and bounded continuation
 
-Status: IN_PROGRESS (reopened after live acceptance failure); previous status: DEVELOPMENT_COMPLETE ? RC37 deployed; CUSTOMER_ACCEPTANCE_PENDING. Baseline: 0.32.0rc36; branch feature/supervisor-v2; source baseline 786fbb4.
+Status: IN_PROGRESS / RC38 deployed; live customer acceptance pending; previous status: DEVELOPMENT_COMPLETE ? RC37 deployed; CUSTOMER_ACCEPTANCE_PENDING. Baseline: 0.32.0rc36; branch feature/supervisor-v2; source baseline 786fbb4.
 Objective: finish Stage 14 on existing Simple Supervisor, integrate, build, deploy via Guard, publish to GitHub, document actual results.
 Finish: exact MCP worker identity and browser binding; explicit objective/target-scoped continuation opt-in; idle/remaining detection; correlated deliveries and reports; deterministic simple evidence; EN/HE/RU UI and MCP settings; focused verification, Guard activation and runtime readback; commit/push. Live acceptance: first arithmetic deliverable, idle, one authorized continuation for second deliverable, observed report and stop. Never invent live evidence.
 
@@ -55,3 +55,10 @@ RC38 candidate source: first status-only question now permits one correlated bou
 
 ## 2026-12-09T15:13:53.673694+02:00 - COMPLETED: focused validation; STARTED: source publication and Guard staging
 compileall passed; 2 Stage14 tests passed (17 deselected); git diff --check clean. Runtime remains RC37 until Guard activation. Next: publish scoped RC38 source, stage exact installed-file replacements, run mandatory Guard gate, prepare/approve/activate and verify.
+
+## 2026-12-09T15:16:20.2443112+02:00 - STARTED: Guard activation
+RC38 source published 98c2af2e20059312042fad4f82a6c6cac5dc2f2b. Candidate 5f247e69dcec481bbaca0bca0e340978 rev89, 19/19 mandatory tests passed, receipt 8bc2ab3c5e086baf8b7e2636a70daf029cb45a8bec5caea40d697ad248653a77. Update b4f25aa1dd0449fda6d098a28fffedce manifest 4b87b93a492693872b5dc628687415fb6704881a2cd944964e63d6ae4bd04f5b approved; activation pending. Next inspect/activate exact prepared update once and verify runtime. Do not replay uncertain activation.
+
+## 2026-12-09T15:17:31.509514+02:00 - COMPLETED: RC38 deployment and runtime readback
+RC38 deployed ACTIVE_VERIFIED via Guard update b4f25aa1dd0449fda6d098a28fffedce; candidate 5f247e69dcec481bbaca0bca0e340978 rev89; mandatory 19/19 passed in 27.76s; installed hub version 0.32.0rc38, Guard healthy/supervisor_healthy/observed_healthy true. Source commit 98c2af2e20059312042fad4f82a6c6cac5dc2f2b. Live browser delivery/continuation/stop and visual UI not verified. Existing owner UI approval remains required. A unique existing matching anchor can be reused; no-task chats still require an existing task. No provider adapters added.
+Next: user opens the existing Simple Supervisor details, enables bounded continuation and confirms exact worker feedback in owner UI; observe a real question/response/continuation/stop in the original chat. If exact binding fails, inspect existing target and recorded open reservation; do not create duplicate or bypass consent. Stage 14 overall is not marked complete until remaining original requirements are resolved. Future provider adapters remain planned only.
