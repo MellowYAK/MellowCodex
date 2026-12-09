@@ -198,9 +198,11 @@ def supervision_view(chat_id):
         requests=[dict(r) for r in db.execute("SELECT id,text,created FROM bridge_messages WHERE chat_id=? AND speaker='user' ORDER BY created DESC LIMIT 20",(chat_id,)).fetchall()]
     from .agent_runtime_v2 import supervisor_simple as simple
     if simple.is_simple(state):
+        conn=app.state.bridge.transcript.connection(chat_id)
+        conn['feedback_authorized']=bool(state.get('enabled') and state.get('automatic_feedback') and conn['url'] and state.get('feedback_url')==conn['url'])
         return {'state':state,'plan':None,'requests':requests,'simple':simple.projection(service,state),
                 'semantic_review':None,'local_review_basis':None,'confirmed_external_annotation':None,
-                'connection':app.state.bridge.transcript.connection(chat_id),
+                'connection':conn,
                 'tasks':[{'id':t['id'],'goal':t['goal'],'state':t['state']} for t in service.tasks(chat_id)][-30:]}
     plan=service.plan(state).model_dump(mode='json') if state.get('revision') else None
     from .agent_runtime_v2.supervisor_advisor import review_status, confirmed_external_annotation, basis, local_review_token
@@ -590,11 +592,11 @@ class SupervisorAutonomousHandoff(BaseModel):
 
 class SupervisorWorkerConnect(BaseModel):
     request_id:str=Field(pattern=r"^[A-Za-z0-9_.:-]{8,120}$")
-    expected_url:str=Field(min_length=1,max_length=512)
+    expected_url:str|None=Field(default=None,min_length=1,max_length=512)
     user_confirmed:bool=False
 
 @app.post('/api/chats/{chat_id}/supervision/worker-connect')
-async def execution_supervision_worker_connect(chat_id:str,body:SupervisorWorkerConnect):
+async def execution_supervision_worker_connect(chat_id:str,body:SupervisorWorkerConnect,request:Request):
     """Open only the actual user-confirmed worker locator; never send."""
     from .agent_runtime_v2.supervisor_sessions import paired_identity
     from .bridge_transcript import conversation_identity
@@ -603,7 +605,17 @@ async def execution_supervision_worker_connect(chat_id:str,body:SupervisorWorker
     supervisor=bridge.supervisor
     if body.user_confirmed is not True:
         raise ValueError("Explicit user authorization to open the exact worker conversation required")
-    identity=conversation_identity(body.expected_url)
+    saved_url=bridge.transcript.remote(chat_id)
+    expected_url=body.expected_url or saved_url
+    if not expected_url:
+        return {"state":"worker_url_required","identity_exchange":paired_identity(supervisor,chat_id),"opened":False,"remote_sent":False}
+    identity=conversation_identity(expected_url)
+    reported=bridge.transcript.identity_status(chat_id)
+    if reported['report_status']=='conflict':raise Conflict('Conflicting worker identity; reconcile before opening')
+    if not saved_url and reported['candidate_url']:
+        if conversation_identity(reported['candidate_url'])!=identity:
+            raise Conflict('Worker locator differs from reported candidate')
+        _require_review_owner_ui(request)
     state=supervisor.read(chat_id)
     if not state.get("enabled") or (state.get("review_provider")!="chatgpt" and state.get("supervision_mode")!="simple"):
         raise Conflict("Current active ChatGPT worker supervision required")
@@ -621,7 +633,9 @@ async def execution_supervision_worker_connect(chat_id:str,body:SupervisorWorker
             raise Conflict("Worker and reviewer must be distinct")
         if bridge.transcript.connection(chat_id)["transport"]!="mcp":
             raise Conflict("Use the authenticated MCP worker connection")
-        bridge.transcript.bind_mcp_url(chat_id,body.expected_url)
+        if bridge.transcript.remote(chat_id)!=saved_url or bridge.transcript.identity_status(chat_id)!=reported:
+            raise Conflict('Worker identity changed; refresh before opening')
+        bridge.transcript.bind_mcp_url(chat_id,expected_url)
         url=bridge.transcript.remote(chat_id)
         pair=paired_identity(supervisor,chat_id)
         if pair["status"]=="identity_conflict":
@@ -1951,27 +1965,45 @@ class MCPObservation(BaseModel):
 class MCPConversationMessage(BaseModel):
     parent_message_id:str|None=None
     project_id:str
-    conversation_key:str
+    conversation_key:str|None=None
     message_id:str
     text:str
     speaker:Literal['user','chatgpt']
     conversation_url:str|None=None
+    local_chat_id:str|None=Field(default=None,pattern=r'^[a-f0-9]{32}$')
 
 @app.post('/api/mcp/conversation-message')
 async def mcp_conversation_message(body:MCPConversationMessage):
     if not body.message_id.strip() or not body.text.strip():raise ValueError('Message ID and text are required')
-    from .bridge_transcript import mcp_conversation_url, IDENTITY_PROMPT
-    url=mcp_conversation_url(body.conversation_key,body.conversation_url)
+    from .bridge_transcript import mcp_conversation_url, IDENTITY_PROMPT, parse_identity_report
     transcript=app.state.bridge.transcript
-    # Reject a conflicting saved URL before creating a local conversation.
-    if url:
-        linked=transcript.local(url)
-        if linked:
-            with store.connect() as db:
-                binding=db.execute('SELECT chat_id FROM external_chat_bindings WHERE conversation_key=?',(body.conversation_key.strip(),)).fetchone()
-            if not binding or binding[0]!=linked:
-                raise Conflict('Conversation URL is already bound; use the existing conversation key')
-    chat=conversations().create(body.project_id,title=body.text[:80],conversation_key=body.conversation_key)
+    report=parse_identity_report(body.text) if body.speaker=='chatgpt' else None
+    if body.local_chat_id is not None:
+        chat=conversations().get(body.local_chat_id)
+        if chat['project_id']!=body.project_id or body.speaker!='chatgpt' or body.conversation_url is not None:
+            raise Conflict('Existing assistant reply and matching project required; no URL binding')
+        with store.connect() as db:
+            binding=db.execute('SELECT conversation_key FROM external_chat_bindings WHERE chat_id=?',(chat['id'],)).fetchone()
+            parent=db.execute("SELECT id,dedupe_key FROM bridge_messages WHERE chat_id=? AND speaker='user' ORDER BY rowid DESC LIMIT 1",(chat['id'],)).fetchone()
+            prior=db.execute('SELECT text,speaker FROM bridge_messages WHERE dedupe_key=?',(chat['id']+':mcp-message:'+body.message_id,)).fetchone()
+        if (not binding or transcript.connection(chat['id'])['transport']!='mcp'
+                or (body.conversation_key is not None and binding[0]!=body.conversation_key.strip())
+                or not parent or not body.parent_message_id
+                or body.parent_message_id not in (parent[0],(parent[1] or '').removeprefix(chat['id']+':mcp-message:'))):
+            raise Conflict('Exact existing MCP chat and latest mirrored user parent required')
+        if prior and (prior[0]!=body.text or prior[1]!=body.speaker):raise Conflict('Message identity reused')
+        if report and report.get('local_chat_id') not in (None,chat['id']):raise Conflict('Identity report refers to a different local chat')
+        url=None
+    else:
+        if not body.conversation_key:raise ValueError('Initial correspondence requires a stable conversation key')
+        url=mcp_conversation_url(body.conversation_key,body.conversation_url)
+        if url:
+            linked=transcript.local(url)
+            if linked:
+                with store.connect() as db:
+                    binding=db.execute('SELECT chat_id FROM external_chat_bindings WHERE conversation_key=?',(body.conversation_key.strip(),)).fetchone()
+                if not binding or binding[0]!=linked:raise Conflict('Conversation URL is already bound; use the existing conversation key')
+        chat=conversations().create(body.project_id,title=body.text[:80],conversation_key=body.conversation_key)
     state=app.state.bridge.state
     if state.get('chat_id')==chat['id'] and (state.get('enabled') or state.get('pending_outbound_text')):
         if transcript.connection(chat['id'])['transport']!='mcp' or (url and transcript.remote(chat['id'])!=url):
@@ -1985,7 +2017,7 @@ async def mcp_conversation_message(body:MCPConversationMessage):
     supervisor=app.state.bridge.supervisor
     supervision=supervisor.read(chat['id'])
     from .agent_runtime_v2 import supervisor_simple as simple
-    if body.speaker=='chatgpt' and simple.is_simple(supervision):
+    if body.speaker=='chatgpt' and report is None and simple.is_simple(supervision):
         try:supervision=simple.ingest_mcp(supervisor,chat['id'],body.message_id,body.parent_message_id)
         except Conflict:supervision=supervisor.read(chat['id'])
     return {'mission_contract':simple.contract(supervision) if simple.is_simple(supervision) else None,
@@ -1995,6 +2027,7 @@ async def mcp_conversation_message(body:MCPConversationMessage):
             'conversation_url':transcript.remote(chat['id']),
             'conversation_identity':identity,
             'identity_prompt':IDENTITY_PROMPT if not identity['verified'] else None,
+            'identity_report_context':transcript.identity_report_context(chat['id']),
             'feedback_connection':'url_saved_not_connected' if transcript.remote(chat['id']) else 'url_required'}
 
 @app.post('/api/chats/{chat_id}/mcp-observation')

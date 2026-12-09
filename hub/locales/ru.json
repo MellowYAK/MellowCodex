@@ -532,5 +532,8 @@
   "supervision.workspace.simple_continue_prompt": "Продолжайте только оставшиеся результаты этой разрешённой задачи. Не начинайте другую работу, не меняйте права, не обходите остановку и не повторяйте неопределённые действия. При блокировке или необходимости ввода остановитесь и сообщите об этом. Укажите выполненные и оставшиеся результаты по контракту mission_status. Для вычислений покажите выражение и точный результат.",
   "supervision.workspace.simple_last_delivery": "Последнее сообщение супервизора",
   "supervision.workspace.simple_delivery_sent": "Отправлено, ожидается ответ",
-  "supervision.workspace.simple_delivery_answered": "Ответ получен"
+  "supervision.workspace.simple_delivery_answered": "Ответ получен",
+  "supervision.workspace.simple_identity_candidate_note": "Чат сообщил возможный URL. Он не подтверждён. Подтвердите только нужный чат; сообщение не отправляется.",
+  "supervision.workspace.simple_identity_confirm": "Подтвердить точный URL и подключить",
+  "supervision.workspace.simple_identity_missing": "Коннектор не предоставил URL чата. Отчёт об идентичности доступен через MCP; подключение требует подтверждённого адреса."
 }

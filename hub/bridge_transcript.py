@@ -201,6 +201,17 @@ class BridgeTranscript:
         if url and self.local(url)!=chat_id:raise ValueError('Ambiguous conversation binding')
         return identity_projection(chat_id,url,report)
 
+    def identity_report_context(self,chat_id):
+        """Existing correspondence coordinates, never provider metadata or consent."""
+        with self.store.connect() as db:
+            row=db.execute('SELECT project_id FROM chats WHERE id=?',(chat_id,)).fetchone()
+            binding=db.execute('SELECT 1 FROM external_chat_bindings WHERE chat_id=?',(chat_id,)).fetchone()
+            parent=db.execute("SELECT id FROM bridge_messages WHERE chat_id=? AND speaker='user' ORDER BY rowid DESC LIMIT 1",(chat_id,)).fetchone()
+        if not row or not binding or not parent or self.connection(chat_id)['transport']!='mcp':return None
+        return dict(project_id=row[0],local_chat_id=chat_id,parent_message_id=parent[0],
+            speaker='chatgpt',tool='sync_conversation_message',
+            instruction='Report actual observed identity or unavailable JSON with these coordinates and stable message_id; omit conversation_key and conversation_url. This is not authorization.')
+
     def favorites(self):
         with self.store.connect() as db:
             return [dict(r) for r in db.execute('SELECT c.id chat_id,c.title,p.transport,l.remote_url url FROM bridge_connection_preferences p JOIN chats c ON c.id=p.chat_id LEFT JOIN bridge_chat_links l ON l.chat_id=c.id WHERE p.favorite=1 ORDER BY c.title,c.id')]

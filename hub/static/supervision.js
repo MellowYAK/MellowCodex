@@ -619,7 +619,7 @@ function reviewPanel(r){
          revision=updated.state.revision;
        }
        if(!con.binding_matches){
-         const connected=await api(route(r.chat_id)+'/worker-connect',{request_id:'simple-'+r.chat_id+'-'+r.revision,expected_url:con.url,user_confirmed:true});
+         const connected=await api(route(r.chat_id)+'/worker-connect',{request_id:'simple-'+r.chat_id+'-'+(r.session?.objective_id||r.task_id)+'-'+(r.session?.plan_version||1),expected_url:con.url,user_confirmed:true});
          if(connected.binding_verified!==true)throw Error(t('not_bound'));
          const updated=await api(route(r.chat_id));
          if(updated.connection?.url!==con.url||!updated.connection?.feedback_authorized)throw Error(t('changed_during_observation'));
@@ -738,6 +738,17 @@ function reviewPanel(r){
    if(!r){host.append(node('p','empty'));return}
    const identifiers=panel();identifiers.classList.add('sv-grid');identifiers.append(field(r.session?.supervisor_id?'id':'chat_id',r.session?.supervisor_id||r.chat_id),field('target',r.connection?.url));host.append(identifiers);if(r.supervision_mode==='simple')host.append(simplePanel(r),workerPanel(r),activityPanel(r));else host.append(reviewerSelection(r),workerPanel(r),activityPanel(r),reviewPanel(r),progressPanel(r));
    const con=r.connection||{},p=panel();p.append(node('h2','flow'));
+   const identity=r.session?.worker_identity;
+   if(r.supervision_mode==='simple'&&!con.url&&identity?.candidate_url){
+     p.append(node('p','simple_identity_candidate_note','sv-warning'),field('target',identity.candidate_url),
+       btn('simple_identity_confirm',()=>safe(async()=>{
+         if(!confirm(t('simple_identity_confirm')+'\n'+identity.candidate_url))return;
+         await api(route(r.chat_id)+'/worker-connect',{request_id:'simple-'+r.chat_id+'-'+(r.session.objective_id||r.task_id)+'-'+(r.session.plan_version||1),expected_url:identity.candidate_url,user_confirmed:true});
+         await load();
+       }),'sv-primary',busy||!r.enabled));
+   }else if(r.supervision_mode==='simple'&&!con.url){
+     p.append(node('p','simple_identity_missing','sv-warning'));
+   }
    const steps=el('div',undefined,'sv-steps'),states=[['saved',!!con.url],['authorized',!!con.feedback_authorized],['bound',!!con.binding_matches],['ready',allowed(r)]];
    states.forEach(([k,ok],i)=>{const x=el('div',undefined,'sv-step '+(ok?'good':i===2?'warn':'neutral'));x.append(el('strong',String(i+1)),node('div',k),node('small',ok?'yes':'no'));steps.append(x)});p.append(steps);
    if(!con.binding_matches){const warning=el('div',undefined,'sv-warning'),status=con.status==='not_observed'?(observation?.status||con.status):(con.status||'not_observed');warning.append(node('h3','blocker'),el('code',status),node('p',strings['supervision.workspace.'+status]?status:'not_observed'));p.append(warning)}

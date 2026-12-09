@@ -26,15 +26,21 @@ def provision(svc,chat,current,request,task,items,poll,idle,checks,guidance):
     with svc.store.connect() as db:
         msg=db.execute("SELECT text,created FROM bridge_messages WHERE chat_id=? AND id=? AND speaker='user'",(chat,request)).fetchone()
     if not msg:raise ValueError("Original request not found")
-    if not task:
-        matches=[t["id"] for t in svc.tasks(chat) if t.get("goal")==msg[0]]
-        if len(matches)!=1:raise ValueError("Choose the existing objective task; no matching unique anchor")
-        task=matches[0]
-    bound(svc.store,chat,task)
     if current.get("revision") and msg[1]<=current["request_created"]:raise Conflict("New objective requires new request")
     items=items or [msg[0]]
     if not isinstance(items,list) or not 1<=len(items)<=40 or any(not isinstance(v,str) or not v.strip() or len(v)>16000 for v in items):raise ValueError("Invalid deliverables")
     if not isinstance(guidance,str) or len(guidance)>900:raise ValueError("Invalid guidance")
+    interval(15 if poll is None else poll,5,300)
+    interval(120 if idle is None else idle,10,3600)
+    questions(list(QUESTIONS) if checks is None else checks)
+    if not task:
+        matches=[t["id"] for t in svc.tasks(chat) if t.get("goal")==msg[0]]
+        if len(matches)>1:raise ValueError("Choose the existing objective task; multiple matching anchors")
+        if matches:task=matches[0]
+        else:
+            from ..conversations import Conversations
+            task=Conversations(svc.store).register_supervision_anchor(chat,request)
+    bound(svc.store,chat,task)
     saved=svc.plans.read_current(task)
     plan=saved[0] if saved else None
     if plan and plan.goal!=msg[0]:raise Conflict("Plan differs from request")
@@ -131,6 +137,8 @@ def ingest(svc,s,text,source,reply_id,parent_id,anchored=False,sequence=None,cod
     previous=s.get("simple_report") or {}
     stamp=time.time()
     changes={"simple_reply":{**identity,"sequence":sequence,"observed_at":stamp,"status":"unassociated" if not anchored else "structured" if report else "prose"}}
+    if report and not anchored:
+        changes["simple_unassociated_report"]={**identity,"report":report,"reason":"parent_not_correlated"}
     if report and anchored:
         history=s.get("simple_report_history") or []
         duplicate=any(e.get("source")==source and e.get("reply_id")==reply_id for e in history)

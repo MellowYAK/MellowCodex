@@ -583,5 +583,8 @@
   "supervision.workspace.simple_continue_prompt": "Continue only the remaining deliverables of this existing authorized mission. Do not start unrelated work, change permissions, override a stop or retry uncertain actions. Stop and report if blocked or user input is required. Report cumulative completed and remaining items using the supplied mission_status contract. For arithmetic, show the expression and exact result.",
   "supervision.workspace.simple_last_delivery": "Last supervisor message",
   "supervision.workspace.simple_delivery_sent": "Sent, awaiting response",
-  "supervision.workspace.simple_delivery_answered": "Response observed"
+  "supervision.workspace.simple_delivery_answered": "Response observed",
+  "supervision.workspace.simple_identity_candidate_note": "The chat reported a candidate URL. It is not verified. Confirm only if it is the intended worker; no message is sent.",
+  "supervision.workspace.simple_identity_confirm": "Confirm exact worker URL and connect",
+  "supervision.workspace.simple_identity_missing": "The connector has not supplied a worker URL. Identity reporting is available through MCP; browser connection requires a verified locator."
 }
