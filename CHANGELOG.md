@@ -1387,3 +1387,6 @@ For every release or repair, append the version, date, added features, changed b
 ### RC34 - Stage 11 existing MCP receipt integration (2026-12-09)
 - Existing supervisor workspace renders persisted MCP intent, outbound recipient acknowledgement and returned owner confirmation separately in English, Hebrew and Russian. No new transport, automatic wakeup or authorization.
 - Deployed via Guard ACTIVE_VERIFIED; runtime 0.32.0rc34. Source tests 14/14 and Guard candidate UI tests 3/3. See VALIDATION.md for remaining limitations.
+
+### RC35 - MCP confirmed-return receipt (2026-12-09)
+- Existing advisory pull/ACK carries the exact confirmed return delivery and persists a caller receipt without claiming worker identity. Gateway requires a fresh observation by the same authenticated OAuth grant. Added localized receipt state. No new transport, permission or addressed turn capability.
