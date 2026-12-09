@@ -533,7 +533,24 @@ function reviewPanel(r){
    if(d.user_id)p.append(field('review_receipt',d.user_id));
    if(d.reply_id)p.append(field('review_reply',d.reply_id));
    if(d.submission_id)p.append(field('review_submission',d.submission_id));
-   p.append(node('p','review_delivery_note','sv-muted'));return p
+   p.append(node('p','review_delivery_note','sv-muted'));
+   const m=r.session?.mcp_workflow||r.mcp_workflow;
+   if(m){
+     const box=el('div',undefined,'sv-mcp-workflow');
+     const state=value=>strings['supervision.workspace.mcp_'+value]?t('mcp_'+value):t('mcp_unknown');
+     box.append(node('h3','mcp_workflow'),field('mcp_state',state(m.state)));
+     if(m.operation_id)box.append(field('mcp_operation',m.operation_id));
+     for(const [label,d] of [['mcp_outbound',m.reviewer_delivery],['mcp_return',m.return_delivery]]){
+       if(!d)continue;
+       box.append(node('h4',label),field('mcp_state',state(d.state)));
+       if(d.delivery_id)box.append(field('mcp_delivery_id',d.delivery_id));
+       if(d.sender_chat_id)box.append(field('mcp_sender',d.sender_chat_id));
+       if(d.recipient_chat_id)box.append(field('mcp_recipient',d.recipient_chat_id));
+     }
+     if(m.state==='capability_missing')box.append(node('p','mcp_missing_context','sv-muted'));
+     box.append(node('p','mcp_boundary','sv-muted'));p.append(box);
+   }
+   return p
  }
  function progressPanel(r){
    const p=panel(),c=r.completion_record;p.classList.add('sv-progress-record');p.append(node('h2','progress_evidence'),field('progress_verified',(r.verified_steps||[]).length),field('progress_missing',r.missing_criteria_count));

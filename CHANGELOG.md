@@ -1383,3 +1383,7 @@ For every release or repair, append the version, date, added features, changed b
 - Persist bounded advisory intent against the original saved request and exact task/plan, with idempotent operation ID and conflict rejection. Include the instruction in the review preview digest.
 - Existing owner-approved RC32 invitations now carry a stable delivery record. Explicit recipient-capability ACK is separate from server receipt of a reply, owner confirmation, and worker receipt; no remote identity or execution authority is implied. Existing manual and browser flows remain.
 - Session/workspace status exposes these records and reports missing per-conversation authentication and addressed provider turns. Automatic provisioning, inbox routing and autonomous resumption are not implemented on an unverified caller context. Existing protected owner approval remains mandatory. This is a partial stage, not a completed one-message autonomous workflow.
+
+### RC34 - Stage 11 existing MCP receipt integration (2026-12-09)
+- Existing supervisor workspace renders persisted MCP intent, outbound recipient acknowledgement and returned owner confirmation separately in English, Hebrew and Russian. No new transport, automatic wakeup or authorization.
+- Validation and deployment status recorded separately in VALIDATION.md.
