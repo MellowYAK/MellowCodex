@@ -814,3 +814,73 @@ def test_simple_stage14_rc41_receive_worker_url_at_provision(tmp_path,monkeypatc
         assert linked["worker_received_url"]==url and linked["worker_chat_url"]==url
         assert linked["worker_received_url_verified"] and not linked["remote_sent"]
     asyncio.run(run())
+
+
+def test_simple_stage14_rc42_connect_only(tmp_path,monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+    import pytest
+    import hub.app as module
+    import hub.mcp_gateway as gateway
+    import hub.desktop_runtime as desktop
+    from hub.store import Store,Conflict
+    from hub.conversations import Conversations
+    from hub.bridge_transcript import BridgeTranscript
+    from hub.agent_runtime_v2.supervisor_service import Supervisor
+    store=Store(tmp_path/"rc42.sqlite3")
+    chats=Conversations(store)
+    project=chats.project(str(tmp_path))["id"]
+    chat=chats.create(project,conversation_key="chatgpt:rc42-fixture")["id"]
+    log=BridgeTranscript(store)
+    log.configure(chat,transport="mcp")
+    log.append(chat,"user","user_to_chatgpt","Connect only",key="mcp-message:original")
+    svc=Supervisor(store)
+    url="https://chatgpt.com/c/rc42-worker"
+    state=svc.provision(chat,request_message_id=log.list(chat)[0]["id"],supervision_mode="simple",
+                        expected_url=url,user_confirmed=True)
+    target="exact-tab"
+    calls=[]
+    async def inventory():
+        calls.append("inventory")
+        return {"tabs":[{"id":target,"url":url}]}
+    async def observe(urls):
+        assert urls=={url}
+        return {url:{"composer":True}}
+    async def new_tab(*args,**kwargs):
+        raise AssertionError("Existing target must be reused")
+    browser=SimpleNamespace(identity_inventory=inventory,observe_linked_conversations=observe,new_tab=new_tab)
+    inner=SimpleNamespace(browser=browser,pending=None,bound_url=None)
+    bridge=SimpleNamespace(transcript=log,supervisor=svc,state={},bridge=inner)
+    async def select(c,**kwargs):
+        assert c==chat and kwargs=={"feedback_only":True,"existing_only":True}
+        bridge.state["chat_id"]=c
+        inner.bound_url=url
+    async def read():
+        return {"url":url,"composer":True}
+    bridge.select_context=select
+    inner.read=read
+    monkeypatch.setattr(module.app.state,"bridge",bridge,raising=False)
+    monkeypatch.setattr(module,"engine",SimpleNamespace(lock=asyncio.Lock(),jobs={}))
+    monkeypatch.setattr(desktop,"open_desktop",lambda *_:{"ready":True})
+    owner=SimpleNamespace(headers={"origin":next(iter(module.ALLOWED_ORIGINS))},cookies={"hub_session":module.TOKEN})
+    mcp=SimpleNamespace(headers={"x-hub-key":"fixture"},cookies={})
+    body=module.SupervisorWorkerConnect(request_id="rc42-connect",expected_revision=state["revision"],user_confirmed=True)
+    async def local(path,data=None,timeout=15):
+        try:
+            return await module.execution_supervision_worker_connect(chat,module.SupervisorWorkerConnect(**data),mcp)
+        except Conflict as exc:
+            raise gateway.LocalStateConflict(str(exc))
+    monkeypatch.setattr(gateway,"local",local)
+    async def run():
+        result=await gateway.execution_supervisor_worker_connect(chat,"rc42-connect",expected_url=url,user_confirmed=True)
+        assert result["state"]=="owner_confirmation_required" and result["status_code"]==409
+        assert not result["remote_sent"] and not result["binding_verified"]
+        assert log.remote(chat) is None and calls==[]
+        with pytest.raises(Conflict):
+            await module.execution_supervision_worker_connect(chat,body.model_copy(update={"expected_revision":state["revision"]+1}),owner)
+        assert calls==[]
+        linked=await module.execution_supervision_worker_connect(chat,body,owner)
+        assert linked["binding_verified"] and linked["worker_browser_ready"] and linked["state"]=="observed"
+        assert not linked["opened"] and not linked["remote_sent"] and log.remote(chat)==url
+        assert not svc.read(chat)["automatic_feedback"] and not svc.status_request_grant(svc.read(chat))
+    asyncio.run(run())

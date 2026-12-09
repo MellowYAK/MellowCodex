@@ -1,3 +1,3 @@
 """Local Agent Hub."""
 
-__version__ = "0.32.0rc41"
+__version__ = "0.32.0rc42"

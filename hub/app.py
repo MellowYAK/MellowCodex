@@ -594,6 +594,7 @@ class SupervisorWorkerConnect(BaseModel):
     request_id:str=Field(pattern=r"^[A-Za-z0-9_.:-]{8,120}$")
     expected_url:str|None=Field(default=None,min_length=1,max_length=512)
     expected_target_id:str|None=Field(default=None,pattern=r"^[A-Za-z0-9_-]{1,128}$")
+    expected_revision:int|None=Field(default=None,ge=1)
     user_confirmed:bool=False
 
 @app.post('/api/chats/{chat_id}/supervision/worker-connect')
@@ -607,12 +608,12 @@ async def execution_supervision_worker_connect(chat_id:str,body:SupervisorWorker
     if body.user_confirmed is not True:
         raise ValueError("Explicit user authorization to open the exact worker conversation required")
     saved_url=bridge.transcript.remote(chat_id)
-    expected_url=body.expected_url or saved_url
-    if not expected_url:
-        return {"state":"worker_url_required","identity_exchange":paired_identity(supervisor,chat_id),"opened":False,"remote_sent":False}
-    identity=conversation_identity(expected_url)
     reported=bridge.transcript.identity_status(chat_id)
     if reported['report_status']=='conflict':raise Conflict('Conflicting worker identity; reconcile before opening')
+    expected_url=body.expected_url or saved_url or reported.get('candidate_url')
+    if not expected_url:
+        return {"state":"worker_url_required","identity_exchange":paired_identity(supervisor,chat_id),"opened":False,"binding_verified":False,"remote_sent":False}
+    identity=conversation_identity(expected_url)
     if body.expected_target_id:
         _require_review_owner_ui(request)
     if not saved_url and reported['candidate_url']:
@@ -620,11 +621,15 @@ async def execution_supervision_worker_connect(chat_id:str,body:SupervisorWorker
             raise Conflict('Worker locator differs from reported candidate')
         _require_review_owner_ui(request)
     state=supervisor.read(chat_id)
+    if body.expected_revision is not None and state.get("revision")!=body.expected_revision:
+        raise Conflict("Supervisor changed; refresh before opening")
     if not state.get("enabled") or (state.get("review_provider")!="chatgpt" and state.get("supervision_mode")!="simple"):
         raise Conflict("Current active ChatGPT worker supervision required")
     if engine.lock.locked():raise Conflict("Browser busy; no tab opened")
     async with engine.lock:
         state=supervisor.read(chat_id)
+        if body.expected_revision is not None and state.get("revision")!=body.expected_revision:
+            raise Conflict("Supervisor changed; refresh before opening")
         if (not state.get("enabled") or state.get("pending_feedback")
                 or bridge.state.get("enabled") or bridge.state.get("pending_outbound_text")
                 or getattr(bridge.bridge,"pending",None)
@@ -649,9 +654,14 @@ async def execution_supervision_worker_connect(chat_id:str,body:SupervisorWorker
             return {"identity_exchange":pair,"opened":False,"remote_sent":False}
         runtime=await asyncio.to_thread(open_desktop,"worker:"+chat_id+":"+body.request_id,False)
         if not runtime.get("ready"):
-            return {"identity_exchange":pair,"desktop":runtime,"opened":False,"remote_sent":False}
+            return {"identity_exchange":pair,"desktop":runtime,"opened":False,"binding_verified":False,
+                    "remote_sent":False,"state":"desktop_not_ready"}
         browser=bridge.bridge.browser
-        inventory=await browser.identity_inventory()
+        try:
+            inventory=await browser.identity_inventory()
+        except Exception as exc:
+            return {"identity_exchange":pair,"opened":False,"binding_verified":False,"remote_sent":False,
+                    "state":"browser_inventory_unavailable","error":type(exc).__name__}
         matches=[t for t in inventory["tabs"] if t["url"]==url]
         if body.expected_target_id and not any(t["id"]==body.expected_target_id for t in matches):
             return {"identity_exchange":pair,"opened":False,"remote_sent":False,
@@ -686,7 +696,11 @@ async def execution_supervision_worker_connect(chat_id:str,body:SupervisorWorker
         sample=None
         ready=False
         for attempt in range(8 if opened else 1):
-            sample=(await browser.observe_linked_conversations({url})).get(url)
+            try:
+                sample=(await browser.observe_linked_conversations({url})).get(url)
+            except Exception as exc:
+                return {"identity_exchange":pair,"opened":bool(opened),"binding_verified":False,"remote_sent":False,
+                        "state":"browser_observation_unavailable","error":type(exc).__name__}
             ready=bool(sample and sample.get("composer") and not any(sample.get(k) for k in
                        ("login_required","conversation_load_error","rate_limited","overlay")))
             if ready or (sample and any(sample.get(k) for k in
@@ -696,15 +710,20 @@ async def execution_supervision_worker_connect(chat_id:str,body:SupervisorWorker
         bound=False
         if ready and state.get("supervision_mode")=="simple":
             # Existing connection path, no send or feedback grant.
-            await bridge.select_context(chat_id,feedback_only=True,existing_only=True)
-            observed=await bridge.bridge.read()
+            try:
+                await bridge.select_context(chat_id,feedback_only=True,existing_only=True)
+                observed=await bridge.bridge.read()
+            except Exception as exc:
+                return {"identity_exchange":pair,"opened":bool(opened),"binding_verified":False,"remote_sent":False,
+                        "state":"browser_binding_unavailable","error":type(exc).__name__}
             bound=bool(observed.get("url")==url and observed.get("composer")
                 and bridge.state.get("chat_id")==chat_id and bridge.bridge.bound_url==url)
         return {"identity_exchange":paired_identity(supervisor,chat_id),
                 "binding_verified":bound,"worker_browser_observed":bool(sample),"worker_browser_ready":ready,
                 "opened":bool(opened),"remote_sent":False,
                 "target_id":matches[0]["id"] if matches else (opened or {}).get("opened_target_id"),
-                "state":"observed" if ready else "observation_required",
+                "state":("binding_required" if ready and state.get("supervision_mode")=="simple" and not bound else
+                         "observed" if ready else "observation_required"),
                 "execution_authorized":False}
 
 
