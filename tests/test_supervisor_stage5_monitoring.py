@@ -628,3 +628,67 @@ def test_simple_stage14_status_only_then_continuation(tmp_path, monkeypatch):
     assert simple.stage(svc,s)=="status_due"
     s["simple_report"]["source"]="mcp"
     assert simple.stage(svc,s)=="observe"  # no browser-correlated answer
+
+
+def test_simple_stage14_rc39_keyless_identity_and_anchor(tmp_path,monkeypatch):
+    import asyncio,json
+    from types import SimpleNamespace
+    import pytest
+    import hub.app as module
+    import hub.mcp_gateway as gateway
+    from hub.store import Store,Conflict
+    from hub.conversations import Conversations
+    from hub.bridge_transcript import BridgeTranscript
+    from hub.agent_runtime_v2.supervisor_service import Supervisor
+    from hub.agent_runtime_v2.supervisor_sessions import session_status
+    store=Store(tmp_path/"rc39.sqlite3")
+    chats=Conversations(store)
+    project=chats.project(str(tmp_path))["id"]
+    log=BridgeTranscript(store)
+    svc=Supervisor(store)
+    monkeypatch.setattr(module,"store",store)
+    monkeypatch.setattr(module.app.state,"bridge",SimpleNamespace(transcript=log,state={},supervisor=svc),raising=False)
+    async def local(path,data=None,**kw):
+        assert path=="/api/mcp/conversation-message"
+        return await module.mcp_conversation_message(module.MCPConversationMessage(**data))
+    monkeypatch.setattr(gateway,"local",local)
+    async def run():
+        first=await gateway.sync_conversation_message(project,"chatgpt:opaque-rc39","original","Calculate 125 * 8")
+        chat=first["chat_id"]
+        coords=first["identity_report_context"]
+        parent=coords["parent_message_id"]
+        assert coords["local_chat_id"]==chat
+        s=svc.provision(chat,request_message_id=parent,supervision_mode="simple",user_confirmed=True)
+        task=store.get(s["task_id"])
+        assert json.loads(task["result"])["execution_performed"] is False
+        assert not store.actions(task["id"])
+        assert svc.provision(chat,supervision_mode="simple",user_confirmed=True)["task_id"]==task["id"]
+        assert len(svc.tasks(chat))==1
+        assert session_status(svc,chat)["identity_resolution"]=="identity_report_required"
+        envelope={"conversation_identity":{"provider":"chatgpt","conversation_id":None,"project_id":None,
+            "conversation_url":None,"local_chat_id":None,"source":None,"available":False}}
+        kwargs=dict(project_id=project,local_chat_id=chat,parent_message_id=parent,speaker="chatgpt")
+        absent=await gateway.sync_conversation_message(**kwargs,message_id="identity-unavailable",text=json.dumps(envelope))
+        assert absent["conversation_url"] is None
+        assert session_status(svc,chat)["identity_resolution"]=="client_identity_unavailable"
+        url="https://chatgpt.com/c/actual-reported-rc39"
+        envelope["conversation_identity"].update(conversation_id="actual-reported-rc39",conversation_url=url,local_chat_id=chat,source="observed",available=True)
+        reply=await gateway.sync_conversation_message(**kwargs,message_id="identity-report",text=json.dumps(envelope))
+        assert reply["chat_id"]==chat and reply["conversation_identity"]["candidate_url"]==url
+        assert not reply["conversation_identity"]["verified"] and not log.remote(chat)
+        assert session_status(svc,chat)["identity_resolution"]=="candidate_requires_owner_confirmation"
+        assert len(chats.inventory()["chats"])==1
+        with pytest.raises(Conflict):
+            await gateway.sync_conversation_message(**kwargs,message_id="identity-bad",text=json.dumps(envelope),conversation_url=url)
+        with pytest.raises(Conflict):
+            await gateway.sync_conversation_message(**{**kwargs,"parent_message_id":"wrong"},message_id="bad-parent",text=json.dumps(envelope))
+        with pytest.raises(Conflict):
+            await module.execution_supervision_worker_connect(chat,module.SupervisorWorkerConnect(request_id="rc39-candidate",expected_url=url,user_confirmed=True),
+                SimpleNamespace(headers={"x-hub-key":"fixture"},cookies={}))
+        assert not log.remote(chat)
+        log.bind_mcp_url(chat,url)  # fixture only: independent owner-confirmed binding
+        s=svc.read(chat)
+        s=svc.configure(chat,s["revision"],automatic_feedback=True)
+        assert module.supervision_view(chat)["connection"]["feedback_authorized"]
+        assert not session_status(svc,chat)["automatic_status_requests"]
+    asyncio.run(run())

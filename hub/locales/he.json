@@ -583,5 +583,8 @@
   "supervision.workspace.simple_continue_prompt": "המשך רק את התוצרים שנותרו במשימה המאושרת הזאת. אין להתחיל עבודה אחרת, לשנות הרשאות, לעקוף עצירה או לחזור על פעולה לא ודאית. אם יש חסם או נדרש קלט, עצור ודווח. דווח על התוצרים שהושלמו ונותרו לפי חוזה mission_status. בחישוב הצג את הביטוי ואת התוצאה המדויקת.",
   "supervision.workspace.simple_last_delivery": "הודעת המפקח האחרונה",
   "supervision.workspace.simple_delivery_sent": "נשלחה, ממתינה לתשובה",
-  "supervision.workspace.simple_delivery_answered": "התשובה התקבלה"
+  "supervision.workspace.simple_delivery_answered": "התשובה התקבלה",
+  "supervision.workspace.simple_identity_candidate_note": "השיחה דיווחה על כתובת אפשרית שטרם אומתה. אשר רק אם זו השיחה המבצעת הנכונה. לא תישלח הודעה.",
+  "supervision.workspace.simple_identity_confirm": "אישור כתובת השיחה המדויקת וחיבור",
+  "supervision.workspace.simple_identity_missing": "המחבר טרם סיפק כתובת שיחה. אפשר לדווח זהות דרך MCP; חיבור הדפדפן דורש כתובת מאומתת."
 }

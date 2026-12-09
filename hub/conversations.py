@@ -243,6 +243,31 @@ CREATE TABLE IF NOT EXISTS selfdevelop_chat_modes(chat_id TEXT PRIMARY KEY,mode 
         with self.store.connect() as db:
             db.execute('UPDATE chats SET title=?,pinned=?,archived=? WHERE id=?',(title,pinned,archived,chat_id))
         return self.get(chat_id)
+    def register_supervision_anchor(self,chat_id,request_id):
+        """Record supervision registration only; no runnable job or completion evidence."""
+        idem='chat:'+chat_id+':supervision-anchor:'+request_id
+        with self.store.connect() as db:
+            db.execute('BEGIN IMMEDIATE')
+            chat=db.execute('SELECT p.path workspace FROM chats c JOIN projects p ON p.id=c.project_id WHERE c.id=?',(chat_id,)).fetchone()
+            message=db.execute("SELECT text FROM bridge_messages WHERE chat_id=? AND id=? AND speaker='user'",(chat_id,request_id)).fetchone()
+            if not chat or not message:raise ValueError('Exact saved user request required')
+            prior=db.execute('SELECT id,goal,state FROM tasks WHERE idem=?',(idem,)).fetchone()
+            if prior:
+                if prior['goal']!=message[0] or prior['state']!='done':raise Conflict('Anchor registration changed')
+                return prior['id']
+            if db.execute("SELECT 1 FROM chat_tasks c JOIN tasks t ON t.id=c.task_id WHERE c.chat_id=? AND t.state IN ('queued','running','verifying','waiting_desktop','waiting_review','waiting_user','paused')",(chat_id,)).fetchone():
+                raise Conflict('Existing active or paused task must be selected or resolved')
+            if db.execute("SELECT 1 FROM chat_tasks c JOIN actions a ON a.task_id=c.task_id WHERE c.chat_id=? AND a.state='pending'",(chat_id,)).fetchone():
+                raise Conflict('Reconcile uncertain task effects before registering supervision')
+            task_id=uuid.uuid4().hex
+            stamp=now()
+            result=json.dumps({'status':'supervision_anchor_registered','execution_performed':False,'request_message_id':request_id})
+            db.execute('INSERT INTO tasks(id,idem,revision,state,created,updated,goal,workspace,mode,result) VALUES(?,?,?,?,?,?,?,?,?,?)',(task_id,idem,1,'done',stamp,stamp,message[0],chat['workspace'],'inspect',result))
+            pos=db.execute('SELECT COALESCE(MAX(position),-1)+1 FROM chat_tasks WHERE chat_id=?',(chat_id,)).fetchone()[0]
+            db.execute('INSERT INTO chat_tasks VALUES(?,?,?)',(chat_id,task_id,pos))
+            db.execute('INSERT INTO events(task_id,revision,kind,data,at) VALUES(?,?,?,?,?)',(task_id,1,'supervision_anchor_registered',result,stamp))
+            return task_id
+
     def append_objective_report(self,chat_id,request_id,message):
         """Atomically persist one completed report turn, never a runnable job."""
         if not isinstance(request_id,str) or not 8<=len(request_id)<=100:

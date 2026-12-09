@@ -96,6 +96,10 @@ def session_status(service, chat_id: str) -> dict:
         identity=transcript.identity_status(chat_id)
         return dict(worker_identity=identity,identity_exchange=paired_identity(service,chat_id,state),
             worker_identity_prompt=IDENTITY_PROMPT if not identity["verified"] else None,
+            identity_report_context=transcript.identity_report_context(chat_id),
+            identity_resolution=("saved_locator" if identity["verified"] else
+                "candidate_requires_owner_confirmation" if identity["candidate_url"] else
+                "client_identity_unavailable" if identity["report"] is not None else "identity_report_required"),
             worker_transport=connection["transport"],automatic_status_requests=bool(service.status_request_grant(state)),automatic_continuation=bool((service.status_request_grant(state) or {}).get("continue_remaining")),
             supervision_mode="simple",worker_chat_id=chat_id,worker_chat_url=connection.get("url"),
             supervisor_id=hashlib.sha256((chat_id+":"+state["task_id"]).encode()).hexdigest()[:32],
@@ -103,7 +107,9 @@ def session_status(service, chat_id: str) -> dict:
             lifecycle_state=state["state"],provider="local",reviewer_session_id=None,
             connection_state="linked" if connection.get("url") else "connection_required",
             simple=simple.projection(service,state),mission_contract=simple.contract(state),remote_sent=False,last_delivery_verified=bool(service.status_request_receipt(state)),
-            next_action=("Link the exact worker conversation." if not identity["verified"] else
+            next_action=(("Confirm the reported exact candidate in the local owner UI." if identity["candidate_url"] else
+                "Use identity_report_context to submit actual observed identity; if unavailable, an authorized client identity source is required.")
+                if not identity["verified"] else
                 "In the local owner UI, enable automatic status requests or bounded continuation and connect the exact worker browser."
                 if not service.status_request_grant(state) else
                 "Monitor the existing browser connection and current delivery receipt."))
