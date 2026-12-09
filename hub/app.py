@@ -614,13 +614,23 @@ async def execution_supervision_worker_connect(chat_id:str,body:SupervisorWorker
     if not expected_url:
         return {"state":"worker_url_required","identity_exchange":paired_identity(supervisor,chat_id),"opened":False,"binding_verified":False,"remote_sent":False}
     identity=conversation_identity(expected_url)
-    if body.expected_target_id:
+    state=supervisor.read(chat_id)
+    from .central_authorization import Authority,authorize
+    authorization=authorize(
+        chat_id=chat_id,authority=Authority.AUTOMATION,action="simple.connect",
+        task_id=state.get("task_id",""),task_revision=state.get("revision",0),
+        target=expected_url,arguments={
+            "expected_target_id":body.expected_target_id or "",
+            "reported_candidate":bool(reported.get("candidate_url")),
+        },scope="simple_supervisor")
+    # Policy authorizes the operation. Exact identity and browser checks remain.
+    if body.expected_target_id and not authorization.allowed:
         _require_review_owner_ui(request)
     if not saved_url and reported['candidate_url']:
         if conversation_identity(reported['candidate_url'])!=identity:
             raise Conflict('Worker locator differs from reported candidate')
-        _require_review_owner_ui(request)
-    state=supervisor.read(chat_id)
+        if not authorization.allowed:
+            _require_review_owner_ui(request)
     if body.expected_revision is not None and state.get("revision")!=body.expected_revision:
         raise Conflict("Supervisor changed; refresh before opening")
     if not state.get("enabled") or (state.get("review_provider")!="chatgpt" and state.get("supervision_mode")!="simple"):
@@ -724,7 +734,8 @@ async def execution_supervision_worker_connect(chat_id:str,body:SupervisorWorker
                 "target_id":matches[0]["id"] if matches else (opened or {}).get("opened_target_id"),
                 "state":("binding_required" if ready and state.get("supervision_mode")=="simple" and not bound else
                          "observed" if ready else "observation_required"),
-                "execution_authorized":False}
+                "execution_authorized":False,
+                "authorization":authorization.public()}
 
 
 class SimpleSupervisorActivation(BaseModel):
@@ -736,15 +747,24 @@ class SimpleSupervisorActivation(BaseModel):
 
 @app.post('/api/chats/{chat_id}/supervision/simple-activate')
 async def execution_supervision_simple_activate(chat_id:str,body:SimpleSupervisorActivation,request:Request):
-    """Single existing owner-session confirmation: bind then grant, never send inline."""
-    _require_review_owner_ui(request)
+    """Bind then grant from reusable owner policy; never send inline."""
     if body.user_confirmed is not True:raise Conflict('Explicit owner confirmation required')
     bridge=app.state.bridge;svc=bridge.supervisor
     from .agent_runtime_v2 import supervisor_simple as simple
     from .bridge_transcript import conversation_identity
+    from .central_authorization import Authority,authorize
     state=svc.read(chat_id)
     if state['revision']!=body.expected_revision or not simple.is_simple(state) or not state.get('enabled'):
         raise Conflict('Current active Simple supervisor required')
+    authorization=authorize(
+        chat_id=chat_id,authority=Authority.AUTOMATION,action="simple.activate",
+        task_id=state.get("task_id",""),task_revision=state.get("revision",0),
+        target=body.expected_url,arguments={
+            "continue_remaining":body.continue_remaining,
+            "expected_target_id":body.expected_target_id or "",
+        },scope="simple_supervisor")
+    if not authorization.allowed:
+        _require_review_owner_ui(request)
     if state.get('pending_feedback'):raise Conflict('Resolve uncertain feedback before activation')
     url=bridge.transcript.remote(chat_id)
     report=bridge.transcript.identity_status(chat_id)
@@ -773,7 +793,8 @@ async def execution_supervision_simple_activate(chat_id:str,body:SimpleSuperviso
     grant=svc.status_request_grant(current)
     return {"state":"monitoring","revision":current['revision'],"connection":linked,
             "automatic_status_requests":bool(grant),"continuation_authorized":bool((grant or {}).get('continue_remaining')),
-            "activation_granted":bool(grant),"remote_sent":False}
+            "activation_granted":bool(grant),"remote_sent":False,
+            "authorization":authorization.public()}
 
 class SupervisorRemoteOwnerRequest(BaseModel):
     expected_revision:int=Field(ge=1)
@@ -936,8 +957,10 @@ async def owner_permission_status(chat_id: str = ''):
     # STATUS ONLY. MCP/agent/Guard have no permission-write API.
     from .owner_policy import BrokerReadOnly, public_status
     from .owner_broker import owner_status, owner_snapshot
+    from .central_authorization import policy_capabilities
     status = public_status(owner_snapshot(chat_id), chat_id)
-    return {**status, 'broker': owner_status()}
+    return {**status, 'broker': owner_status(),
+            'capabilities':policy_capabilities(chat_id)}
 
 
 @app.post('/api/lifecycle/shutdown')

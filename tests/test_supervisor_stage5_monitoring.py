@@ -5,7 +5,18 @@ from types import SimpleNamespace
 import pytest
 
 from hub.bridge_controller import BridgeController
+from hub.owner_policy import Snapshot
 from test_supervisor_service import setup, reviewed
+
+
+@pytest.fixture(autouse=True)
+def isolated_owner_policy(monkeypatch):
+    """Stage 14 fixtures exercise the no-persistent-policy fallback."""
+    monkeypatch.setattr("hub.owner_broker.owner_snapshot",
+                        lambda chat_id="": Snapshot())
+    monkeypatch.setattr("hub.owner_broker.authorize_action",
+                        lambda request: {"allowed":False,"reason":"fixture_safe"})
+
 
 def test_exact_command_blocker_names_authorized_correction(tmp_path):
     store,chats,chat,log,svc,anchor,plan,_,_=setup(tmp_path)
