@@ -3,7 +3,7 @@
 Stage numbers are independent of release versions. Read the numbered VERSIONINFO.md before continuing.
 
 ## Current
-- Stage 14: [checkpoint](14/VERSIONINFO.md), deployment blocked; active baseline 0.32.0rc36.
+- Stage 14: [checkpoint](14/VERSIONINFO.md), DEVELOPMENT_COMPLETE; active 0.32.0rc37.
 
 ## Historical Git evidence (not proof of live acceptance)
 - 786fbb4 Record RC36 deployment and Simple Supervisor continuation
@@ -73,3 +73,6 @@ See CHANGELOG.md, VALIDATION.md and SIMPESUPERVIZR.MD for recorded release capab
 ## RC37 ? Stage 14 checkpoint
 - Source published; compileall and 18 mandatory Guard tests passed. Full approved candidate prepared, activation blocked by independent health. RC36 active. Live acceptance pending. See [Stage 14](14/VERSIONINFO.md).
 - Historical stage 1 and 13: no explicit matching stage commit found in bounded feature-branch history; do not infer completion.
+
+## RC37 ? deployed
+- Stage 14: ACTIVE_VERIFIED; 18/18 mandatory tests passed; runtime RC37 verified by Guard and MCP. Customer acceptance pending. See [Stage 14](14/VERSIONINFO.md).
