@@ -1,6 +1,6 @@
 # Stage 14 ? Simple Supervisor identity, connection and bounded continuation
 
-Status: BLOCKED_DEPLOYMENT. Baseline: 0.32.0rc36; branch feature/supervisor-v2; source baseline 786fbb4.
+Status: DEVELOPMENT_COMPLETE ? RC37 deployed; CUSTOMER_ACCEPTANCE_PENDING. Baseline: 0.32.0rc36; branch feature/supervisor-v2; source baseline 786fbb4.
 Objective: finish Stage 14 on existing Simple Supervisor, integrate, build, deploy via Guard, publish to GitHub, document actual results.
 Finish: exact MCP worker identity and browser binding; explicit objective/target-scoped continuation opt-in; idle/remaining detection; correlated deliveries and reports; deterministic simple evidence; EN/HE/RU UI and MCP settings; focused verification, Guard activation and runtime readback; commit/push. Live acceptance: first arithmetic deliverable, idle, one authorized continuation for second deliverable, observed report and stop. Never invent live evidence.
 
@@ -35,3 +35,14 @@ Initial locale-only candidate rev87 passed 17 tests; activation update 567d40112
 2. If Guard health is verified and exact approved manifest is still current, activate that existing prepared update once with its recorded approval, then verify ACTIVE_VERIFIED and runtime RC37. Do not rebuild/retest unchanged candidate or replay the rolled-back locale update.
 3. Record deployment in VER/14/VERSIONINFO.md, VER/VERSIONINFO.md, VALIDATION, CHANGELOG, README and SIMPESUPERVIZR; commit/push. Complete original live acceptance only with exact worker identity and owner consent; do not claim success without observed delivery/report/stop.
 4. Future: improve cross-provider addressed exchange/correlation only when supported and explicitly scoped; no additional numbered stage or schedule approved.
+
+## 2026-12-09T14:36:33+02:00 ? DEVELOPMENT_COMPLETE / deployed RC37
+
+Human restarted Hub. Guard health returned true (supervisor_started). Resumed the existing approved full candidate, without rebuilding or rerunning unchanged tests.
+- Source: 42f3ee85169464615cd0cefa330ebd5bc5fa015e.
+- Candidate df45380ab58d4c93a13b1002b897426a rev88; mandatory 18/18 passed, receipt ace3e0e8735bd9bbb8e95047382e486bafaa4816454397b7e0c403668bb90201.
+- Update c7490348a2f64293bb4f1b02bae85477, manifest 5594e39e91bf52a7f7d6ac2c38aa5067c04d89f54f8897f441a8218f317bc885. Activation stage14-rc37-full-activate-after-restart-20261209 returned ACTIVE_VERIFIED.
+- Post-activation Guard: healthy=true, supervisor_healthy=true, observed_healthy=true. Installed hub/__init__.py readback 0.32.0rc37, SHA256 9933b25b95d125c0935ff08d81d48b9724869d6e8af7ea91a41e8b22404e538e. Authenticated MCP round trip independently reported runtime_version=0.32.0rc37.
+- Prior deployment blocker resolved; previous rollback retained above as historical evidence. No permission or policy changes. No claim that public relay diagnostic was separately retested.
+- Delivered capabilities: exact worker identity and existing connection, owner-scoped continuation, idle/remaining detection, correlated reports/deliveries, arithmetic evidence, EN/HE/RU controls and read-only MCP grant projection. Code/build and mandatory tests complete.
+- Customer acceptance pending: live browser/worker two-deliverable continuation and visual UI have not been verified. No new acceptance or extra test run performed. Next action: customer acceptance using exact worker identity and owner consent; repair only if actual defect reported. No further numbered stage authorized.
