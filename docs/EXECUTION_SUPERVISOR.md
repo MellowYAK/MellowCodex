@@ -297,3 +297,58 @@ The existing workspace reads the canonical session/list projection and renders o
 
 ### RC35: confirmed return receipt
 The existing advisory pull exposes the exact confirmed return delivery ID; its existing ACK persists a caller receipt and updates the same review/history. The gateway requires a fresh same-grant pull. An OAuth grant and local ID are not authenticated per-conversation identity. Provider-addressed turns and remote worker identity remain unavailable; no automatic wakeup or execution.
+
+## RC35 capability checkpoint and deferred advanced supervisor roadmap (2026-12-09)
+
+This checkpoint supersedes historical release-status statements above, but preserves the earlier design and evidence history. RC35 (0.32.0rc35) is the installed Hub/MCP baseline, Guard update 4114fc4d16574d009c64fb8d31830ed1 ACTIVE_VERIFIED, source e5fbaee498c928382798a69f7f826a3d23b2b978, deployment documentation 0e285f2c4a7c5873654e365d35216ca1ce8fb486. Source tests 17/17, exact Guard gate 11/11. The refreshed connector exposes external_mcp_ack. The installed loopback web UI was visually inspected in Hebrew; native desktop acceptance and live two-chat end-to-end acceptance remain outstanding.
+
+### Existing capability inventory
+
+| Area | Implemented capability | Evidence / limitation |
+|---|---|---|
+| Conversation persistence | Stable external conversation keys, mirrored human/assistant messages, local chat IDs, project association, saved URL and provider identity, candidate identity reports | Live sync observed; a saved URL or local ID alone does not authenticate the originating provider turn. |
+| MCP task execution | Existing direct and SelfDevelop task runners, task status, action logs, progress, evidence and review records | Local task activity is observable; it is not equivalent to external model generation. |
+| Planning | Original request binding, ordered V2 steps, dependencies, concrete acceptance predicates, final criteria, editable plan, optional local-model draft | Deterministic recorded evidence is authoritative; arbitrary prose is not completion proof. |
+| Supervisor lifecycle | Independent records, persistent revision, pause/resume/cancel/archive/restore, stale evidence rejection, stop boundaries | Existing lifecycle and authorization gates remain mandatory. |
+| Monitoring | Independent periodic local evidence watcher, idle grace, bounded feedback budgets, repeated reads, scope hints, missing criteria, documentation reminders | Timer infrastructure exists; silence alone is not a verified idle state. |
+| Activity | Local task state and exact linked browser worker/reviewer observations, generating/idle/unknown, observed turn IDs, current report | Browser observation is separate from MCP transcript mirroring. Unknown generation is not idle. |
+| Profiles | Built-in and custom advisory templates, revisioned snapshots, focus and guidance, local/ChatGPT provider choice | Profiles cannot grant permissions or change mandatory evidence. |
+| Local review | Tool-free structured semantic review and opt-in bounded automatic local annotations | Current evidence only; no execution authority. |
+| Independent review | Auto reviewer bootstrap, saved reviewer selection, exact URL/local-ID attachment, reciprocal identity projection | Actual reviewer creation observed historically; complete live exchange not established. |
+| Embedded browser | Owned desktop launch, background tabs, exact target/instance inventory, observe/select/reload/close, receipt-aware delivery | Existing browser and owner gates; no blind replay of uncertain actions. |
+| Protected sharing | Connector fingerprint, consent diagnostics, exact owner challenge, separate protected share/confirm operations | Owner authenticator enrolled, not an approval of any particular packet. |
+| MCP advisory exchange | Same-project local recipient registration, private short-lived invitation, exact review ID/digest, fetch, submit, explicit recipient ACK | Manual owner-approved route; URLs not required. Local IDs are locators, not remote identity proof. |
+| Return feedback | Confirmed advisory pull, stable advisory ID, exact return-delivery ID and same-grant caller ACK, persisted receipt/history | RC35; caller receipt is not authenticated worker identity or remote dispatch. |
+| Structured status | Existing voluntary continuation JSON, status/report correlation, owner-requested status advisory and dedicated bounded status-only grant | No automatic permission from JSON, no unsolicited MCP turn. |
+| UI | Shared supervisor workspace, list/session projections, activity, criteria, review receipts, localized English/Hebrew/Russian catalogs | Installed web panel observed; full native desktop and live delivery acceptance pending. |
+| Release | Guard exact candidate, required tests, manifest-bound approval, service health, rollback and Git history | RC35 active; do not confuse deployment verification with functional acceptance of every feature. |
+
+### Simpler status-monitor direction (proposal, not implemented by this documentation checkpoint)
+
+Preserve the advanced independent-review implementation for later development. Prefer reusing the existing monitor, transcript, task status, report parser, and status-only feedback lane rather than adding another engine. A simple monitor can retain the original natural-language mission and user-defined review criteria. It observes periodically (for example every 10–15 seconds), tracks the last observed assistant response, actual local task activity and, where available, exact browser generation/idle state. A configurable 60–120 second idle grace can identify a missing status report. Do not interpret the absence of MCP calls as idle, or interrupt an active generation. A missing or unknown observation remains unknown. A status question can be delivered only through the existing authorized exact-target status-only route at a clear idle boundary; otherwise show it locally for the user or return it on the next user-initiated MCP call.
+
+Proposed status report schema for future simple mode (not the existing continuation protocol):
+```json
+{
+  "mission_status": {
+    "mission_id": "original-task-id",
+    "status": "in_progress",
+    "completed": [],
+    "remaining": [],
+    "blockers": [],
+    "evidence_action_ids": []
+  }
+}
+```
+Status values: in_progress, mission_done, blocked, needs_input, uncertain. Normal human-readable responses may accompany the report. Validate schema, exact mission identity and freshness. A mission_done report is a self-report, not independently verified completion. Compare remaining deliverables, repeated actions and evidence against the original mission; display discrepancies. A status-only prompt can ask what is complete, what remains, whether the worker is blocked and whether it has departed from the original scope. Do not instruct a worker to disregard a stop, refusal, approval, usage limit or uncertain action. Do not send while generating, repeatedly prompt unchanged evidence, or automatically retry a failed/uncertain send. Use existing grants, bounded budgets, deduplication and stop controls. The simpler mode does not require an independent reviewer chat for routine status monitoring.
+
+### Deferred advanced work
+
+- Complete hybrid orchestration of existing MCP identity exchange, exact embedded-browser observation and authorized delivery. Do not treat the lack of a native MCP push primitive as absence of browser functionality.
+- Establish trusted per-conversation caller identity where supported, exact recipient routing, genuine two-chat review/return receipts and worker acknowledgement.
+- Preserve separate protected sharing and confirmation requirements; no authentication or authorization weakening.
+- Verify live addressed delivery with two real sessions, idle/busy/unknown transitions, stop and cancellation races, and native desktop rendering.
+- Complete the simple-monitor status schema/parser and user-facing configuration only when implementation is explicitly requested. Reuse existing code; do not duplicate timers, transport, review records or UI.
+- Keep development completion separate from customer acceptance. No claim of full Stage 11 completion or automatic cross-chat wakeup is made.
+
+This entry is documentation only; no runtime behavior, permissions, version, or deployment was changed.
