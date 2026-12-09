@@ -369,3 +369,57 @@ def test_stage10_mcp_only_recipient_without_url(tmp_path):
     assert confirmed["review"]["local_mcp_pair"]["reviewer_chat_id"]==reviewer
     assert session_status(svc,worker)["mcp_identity_exchange"]["transport"]=="mcp"
     assert not confirmed["remote_sent"] and not svc.read(worker)["automatic_feedback"]
+
+
+def test_stage11_intent_is_idempotent_and_fails_closed(tmp_path):
+    from hub.agent_runtime_v2.supervisor_sessions import session_status
+    store,chats,worker,log,svc,anchor,_,state,request=setup(tmp_path)
+    reviewed(store,anchor,"A")
+    state=svc.evaluate(worker)
+    args=dict(request_message_id=request,anchor_task_id=anchor["id"],
+              auto_reviewer=True,reviewer_instruction="Inspect model settings persistence",user_confirmed=True)
+    saved=svc.provision(worker,**args)
+    assert svc.provision(worker,**args)["revision"]==saved["revision"]
+    assert saved["reviewer_intent"]["instruction"]==args["reviewer_instruction"]
+    with pytest.raises(Conflict):
+        svc.provision(worker,**{**args,"reviewer_instruction":"Different question"})
+    view=session_status(svc,worker)["mcp_workflow"]
+    assert view["state"]=="capability_missing"
+    assert "authenticated_worker_context" in view["missing"]
+    assert not view["sharing_authorized"] and not view["continuation_authorized"]
+    assert not svc.read(worker).get("reviewer_session")
+    preview=prepare_exchange(svc,worker,saved["revision"])
+    assert args["reviewer_instruction"] in preview["prompt"]
+
+
+def test_stage11_receipt_is_not_remote_identity_or_owner_confirmation(tmp_path):
+    from hub.agent_runtime_v2.supervisor_chatgpt import approve_mcp_handoff,acknowledge_mcp_invitation,confirm_mcp_submission
+    store,chats,worker,log,svc,anchor,_,_,_=setup(tmp_path)
+    with store.connect() as db:
+        db.execute("INSERT INTO external_chat_bindings VALUES(?,?)",("receipt-worker",worker))
+    reviewer=chats.create(chats.get(worker)["project_id"],conversation_key="receipt-reviewer")["id"]
+    log.configure(reviewer,"mcp")
+    reviewed(store,anchor,"A")
+    state=svc.evaluate(worker)
+    state=configure_provider(svc,worker,state["revision"],"chatgpt")
+    preview=prepare_exchange(svc,worker,state["revision"])
+    grant=approve_mcp_handoff(svc,worker,preview["revision"],preview["review_id"],
+        preview["context_digest"],True,reviewer_chat_id=reviewer)
+    args=(svc,worker,preview["review_id"],preview["context_digest"])
+    credentials=dict(reviewer_chat_id=reviewer,invitation_token=grant["invitation_token"])
+    packet=fetch_mcp_handoff(*args,**credentials)
+    delivery=packet["delivery"]
+    assert delivery["state"]=="pending_recipient_turn" and delivery["acknowledged_at"] is None
+    with pytest.raises(Conflict):acknowledge_mcp_invitation(*args,**{**credentials,"reviewer_chat_id":worker},delivery_id=delivery["delivery_id"])
+    ack=acknowledge_mcp_invitation(*args,**credentials,delivery_id=delivery["delivery_id"])
+    assert ack["delivery"]["acknowledged_at"] and not ack["remote_identity_verified"]
+    assert acknowledge_mcp_invitation(*args,**credentials,delivery_id=delivery["delivery_id"])==ack
+    reply=json.dumps(dict(review_id=preview["review_id"],context_digest=preview["context_digest"],
+        review=dict(classification="incomplete",explanation="Second step remains open.",next_step_id="step2",evidence_action_ids=[])))
+    returned=submit_mcp_handoff(*args,reply,**credentials)
+    assert returned["return_delivery"]["state"]=="awaiting_owner_confirmation"
+    assert not svc.read(worker).get("semantic_review")
+    saved=confirm_mcp_submission(svc,worker,returned["revision"],returned["submission_id"],True)
+    assert saved["review"]["return_delivery"]["state"]=="owner_confirmed_not_worker_acknowledged"
+    assert saved["review"]["return_delivery"]["acknowledged_at"] is None
+    assert not saved["remote_sent"]

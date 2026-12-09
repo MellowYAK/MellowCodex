@@ -146,6 +146,8 @@ class ExecutionSupervisionProposal(BaseModel):
 
 
 class ExecutionSupervisionProvision(BaseModel):
+    auto_reviewer:bool=False
+    reviewer_instruction:str|None=Field(default=None,max_length=1200)
     request_message_id:str|None=None
     anchor_task_id:str|None=None
     steps:list[dict]|None=None
@@ -508,6 +510,16 @@ async def execution_supervision_external_mcp_recipient_fetch(chat_id:str,body:Su
     # additionally scopes disclosure to the exact owner-approved recipient.
     from .agent_runtime_v2.supervisor_chatgpt import fetch_mcp_handoff
     return fetch_mcp_handoff(app.state.bridge.supervisor,chat_id,**body.model_dump())
+
+
+class SupervisorMCPInvitationAck(SupervisorMCPRecipient):
+    delivery_id:str=Field(pattern=r"^[a-f0-9]{32}$")
+
+
+@app.post('/api/chats/{chat_id}/supervision/external-mcp-ack')
+async def execution_supervision_external_mcp_ack(chat_id:str,body:SupervisorMCPInvitationAck):
+    from .agent_runtime_v2.supervisor_chatgpt import acknowledge_mcp_invitation
+    return acknowledge_mcp_invitation(app.state.bridge.supervisor,chat_id,**body.model_dump())
 
 
 class SupervisorMCPReturn(SupervisorMCPRecipient):

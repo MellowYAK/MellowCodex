@@ -58,6 +58,31 @@ def paired_identity(service, chat_id, state=None):
                     "Inspect the existing identity and reviewer observation; do not create another reviewer."))
 
 
+def mcp_workflow_status(state):
+    """Project actual persisted state; never claim a live chat or owner grant."""
+    intent=state.get("reviewer_intent") or {}
+    if (intent.get("objective_id")!=state.get("task_id") or
+            intent.get("plan_version")!=state.get("plan_version")):
+        intent={}
+    pending=state.get("external_review_pending") or {}
+    grant=pending.get("mcp_handoff") or {}
+    submission=pending.get("mcp_submission") or {}
+    review=state.get("semantic_review") or {}
+    result={"auto_reviewer_requested":bool(intent),
+        "operation_id":intent.get("operation_id"),
+        "authenticated_worker_context":False,"authenticated_reviewer_context":False,
+        "provider_start_turn_supported":False,"sharing_authorized":False,
+        "continuation_authorized":False,"remote_sent":False,
+        "reviewer_delivery":grant.get("delivery") or submission.get("reviewer_delivery") or review.get("reviewer_delivery"),
+        "return_delivery":submission.get("return_delivery") or review.get("return_delivery")}
+    if intent:
+        result.update(state="capability_missing",missing=["authenticated_worker_context","authenticated_reviewer_context","addressed_provider_turn"],
+                      protected_operation_state="protected_authorization_unavailable")
+        if not state.get("enabled"):result["state"]="inactive"
+    else:result["state"]="manual_exchange"
+    return result
+
+
 def session_status(service, chat_id: str) -> dict:
     state = service.read(chat_id)
     if not state.get("revision"):
@@ -143,6 +168,7 @@ def session_status(service, chat_id: str) -> dict:
                 last_delivery_receipt=state.get("last_feedback_receipt"),
                 review_exchange=exchange,
                 mcp_identity_exchange=mcp_pair,
+                mcp_workflow=mcp_workflow_status(state),
                 connection_requirements=dict(
                     mcp_advisory_requires_url=False,
                     mcp_advisory_requires_owner_invitation=True,

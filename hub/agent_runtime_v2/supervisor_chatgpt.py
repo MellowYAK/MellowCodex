@@ -102,6 +102,11 @@ def _snapshot(service, chat_id, revision, *, include_pair=None):
         context["conversation_pair"]={
             role:{k:pair[role][k] for k in ("local_chat_id","provider","conversation_id","conversation_url")}
             for role in ("worker","reviewer")}
+    intent=state.get("reviewer_intent") or {}
+    if (intent.get("objective_id")==state["task_id"] and
+            intent.get("plan_version")==state["plan_version"] and
+            intent.get("request_message_id")==state["request_message_id"]):
+        context["reviewer_instruction"]=intent["instruction"]
     packet = prepare_review_context(context, digest, include_reply_excerpt=True)
     return state, packet, digest
 
@@ -202,6 +207,10 @@ def approve_mcp_handoff(service,chat_id,revision,review_id,context_digest,user_c
         pair=local_mcp_pair(service,chat_id,reviewer_chat_id)
         invitation_token=secrets.token_urlsafe(32)
         grant.update(pair,invitation_digest=hashlib.sha256(invitation_token.encode()).hexdigest())
+        grant["delivery"]={"delivery_id":uuid.uuid4().hex,"sender_chat_id":chat_id,
+            "recipient_chat_id":reviewer_chat_id,"transport":"mcp_owner_invitation",
+            "context_digest":context_digest,"acknowledged_at":None,
+            "proof_source":None,"state":"pending_recipient_turn"}
     if remote_owner_receipt is not None:
         binding=remote_owner_receipt.get("binding") or {}
         if (remote_owner_receipt.get("owner_verified") is not True
@@ -249,8 +258,31 @@ def fetch_mcp_handoff(service,chat_id,review_id,context_digest,*,reviewer_chat_i
             "context_digest":context_digest,
             "prompt":_exchange_prompt(state,packet,review_id),
             "identity_exchange":pair,
+            "delivery":grant.get("delivery"),
             "provider":"chatgpt","transport":"approved_mcp_pull",
             "advisory_only":True,"remote_sent":False}
+
+
+def acknowledge_mcp_invitation(service,chat_id,review_id,context_digest,reviewer_chat_id,invitation_token,delivery_id):
+    """Explicit recipient capability ACK; never a remote-account proof or wakeup."""
+    state=service.read(chat_id)
+    state,_,_,pending,grant=_current_mcp_exchange(service,chat_id,state["revision"],review_id,context_digest)
+    if grant.get("remote_owner_binding") or grant.get("expires_at",0)<=time.time():
+        raise Conflict("Current local-owner invitation required")
+    pair=_require_local_recipient(service,chat_id,grant,reviewer_chat_id,invitation_token)
+    delivery=grant.get("delivery") or {}
+    if pair is None or delivery.get("delivery_id")!=delivery_id:
+        raise Conflict("Exact recipient delivery required")
+    if delivery.get("acknowledged_at") is not None:
+        return {"revision":state["revision"],"delivery":delivery,"remote_identity_verified":False,
+                "continuation_authorized":False}
+    if pending.get("mcp_submission"):
+        raise Conflict("Inspect the existing returned review")
+    receipt={**delivery,"acknowledged_at":time.time(),"state":"recipient_acknowledged",
+             "proof_source":"owner_invitation_capability"}
+    saved=service._save(state,external_review_pending={**pending,"mcp_handoff":{**grant,"delivery":receipt}})
+    return {"revision":saved["revision"],"delivery":receipt,"remote_identity_verified":False,
+            "continuation_authorized":False}
 
 
 def _current_mcp_exchange(service, chat_id, revision, review_id, context_digest):
@@ -322,6 +354,14 @@ def submit_mcp_handoff(service, chat_id, review_id, context_digest, reply_text, 
     if pair is not None:
         submission.update(reviewer_chat_id=pair["reviewer_chat_id"],
                           local_mcp_pair=pair,recipient_invitation_validated=True)
+        delivery=grant.get("delivery")
+        if delivery:
+            submission["reviewer_delivery"]=delivery
+            submission["return_delivery"]={"delivery_id":uuid.uuid4().hex,
+                "sender_chat_id":pair["reviewer_chat_id"],"recipient_chat_id":chat_id,
+                "transport":"mcp_owner_invitation","context_digest":context_digest,
+                "submission_id":submission["submission_id"],"acknowledged_at":None,
+                "proof_source":None,"state":"awaiting_owner_confirmation"}
     if browser_receipt is not None:
         submission.update(reviewer_conversation_observed=True,
             reviewer_chat_id=browser_receipt["reviewer_chat_id"],reviewer_url=browser_receipt["reviewer_url"],
@@ -345,6 +385,8 @@ def _submission_view(state, submission):
         "reviewer_identity_verified": False,
         "identity_exchange": submission.get("local_mcp_pair"),
         "recipient_invitation_validated": submission.get("recipient_invitation_validated",False),
+        "reviewer_delivery":submission.get("reviewer_delivery"),
+        "return_delivery":submission.get("return_delivery"),
         "reviewer_conversation_observed": submission.get("reviewer_conversation_observed",False),
         "reviewer_url": submission.get("reviewer_url"),
         "reviewer_reply_id": submission.get("reviewer_reply_id"),
@@ -399,11 +441,15 @@ def confirm_mcp_submission(service, chat_id, revision, submission_id, user_confi
         if (remote_owner_receipt is not None or grant.get("reviewer_chat_id")!=pair.get("reviewer_chat_id")
                 or local_mcp_pair(service,chat_id,pair["reviewer_chat_id"])!=pair):
             raise Conflict("MCP recipient changed; inspect the existing exchange")
+    observation={k:submission[k] for k in ("reviewer_conversation_observed","reviewer_chat_id","reviewer_url","reviewer_reply_id","reviewer_user_id","share_owner_approval_ticket","local_mcp_pair","recipient_invitation_validated","reviewer_delivery","return_delivery") if k in submission}
+    if observation.get("return_delivery"):
+        observation["return_delivery"]={**observation["return_delivery"],
+            "state":"owner_confirmed_not_worker_acknowledged","owner_confirmed_at":time.time()}
     reply = ExternalReviewReply.model_validate(submission["reply"])
     return _record_review(
         service, state, packet, digest, reply, source="approved_mcp_handoff",
         submission_id=submission_id, reviewer_identity_verified=False,
-        reviewer_observation={k:submission[k] for k in ("reviewer_conversation_observed","reviewer_chat_id","reviewer_url","reviewer_reply_id","reviewer_user_id","share_owner_approval_ticket","local_mcp_pair","recipient_invitation_validated") if k in submission},
+        reviewer_observation=observation,
         owner_confirmation_ticket=remote_owner_receipt.get("ticket") if remote_owner_receipt else None)
 
 
