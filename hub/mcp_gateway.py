@@ -1250,7 +1250,7 @@ async def execution_supervisor_reviewer_create(chat_id:str,expected_revision:int
 
 @mcp.tool(annotations=WRITE)
 async def execution_supervisor_worker_connect(chat_id:str,request_id:str,expected_url:str|None=None,user_confirmed:bool=False)->dict:
-    """Link and observe the existing MCP worker in the embedded browser after explicit user authorization of its actual URL. Omit expected_url to use the saved exact locator or reported candidate; otherwise use only client-observed or human-supplied exact URL. A self-reported candidate requires local owner confirmation. If owner_confirmation_required is returned, the existing supervisor details has a connect-only confirmation button. No automatic sends are enabled. Never infer from an opaque local ID, model guess, or active unrelated tab. Reuses existing exact target, opens at most once per request, never sends, never creates a replacement reviewer or grants sharing. Inspect session status after uncertain outcome."""
+    """Link and observe the existing MCP worker in the embedded browser after explicit user authorization of its actual URL. Omit expected_url to use the saved exact locator or reported candidate; otherwise use only client-observed or human-supplied exact URL. A protected reusable Automation policy may satisfy operation authorization while exact URL and browser observation still establish identity. If policy is absent, owner_confirmation_required retains the existing connect-only local action. No automatic sends are enabled. Never infer from an opaque local ID, model guess, or active unrelated tab. Reuses existing exact target, opens at most once per request, never sends, never creates a replacement reviewer or grants sharing. Inspect session status after uncertain outcome."""
     if user_confirmed is not True:
         raise ValueError("Explicit user authorization required")
     path='/api/chats/'+ident(chat_id)+'/supervision/worker-connect'
@@ -1268,6 +1268,26 @@ async def execution_supervisor_worker_connect(chat_id:str,request_id:str,expecte
     except ValueError as exc:
         return dict(state="connection_rejected",error=str(exc),chat_id=chat_id,
                     opened=False,binding_verified=False,remote_sent=False,execution_authorized=False)
+
+
+@mcp.tool(annotations=WRITE)
+async def execution_supervision_simple_activate(
+    chat_id:str,expected_revision:int,expected_url:str,
+    expected_target_id:str|None=None,continue_remaining:bool=False,
+    user_confirmed:bool=False,
+)->dict:
+    """Atomically bind an exact Simple worker and enable its bounded automation grants.
+
+    The protected reusable Automation policy authorizes the operation; exact URL
+    and target checks still prove Identity. This never sends a message inline.
+    """
+    if user_confirmed is not True:
+        raise ValueError("Explicit user authorization required")
+    return await _reviewer_operation(
+        '/api/chats/'+ident(chat_id)+'/supervision/simple-activate',
+        dict(expected_revision=expected_revision,expected_url=expected_url,
+             expected_target_id=expected_target_id,
+             continue_remaining=continue_remaining,user_confirmed=True),90)
 
 
 @mcp.tool(annotations=WRITE)

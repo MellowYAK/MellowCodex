@@ -288,6 +288,21 @@ class SelfDevelop:
         if any(not isinstance(x,str) or not x or x.startswith(('/',chr(92)))
                or '..' in x.replace(chr(92),'/').split('/') for x in paths+tests):
             raise ValueError('Relative authorized paths required')
+        # Reuse a protected persistent maintenance policy when installed.
+        # The existing bounded GPT review remains the no-broker fallback.
+        maintenance_authorization=None
+        from ..owner_broker import owner_status
+        if owner_status().get('server_identity_verified') is True:
+            from ..central_authorization import Authority,authorize
+            maintenance_authorization=authorize(
+                chat_id=chat_id,authority=Authority.DEVELOPMENT,
+                action='maintenance.modify',task_id=task_id,
+                action_id=request_id,target=';'.join(paths),
+                arguments={'paths':paths,'tests':tests,'director_mode':director_mode},
+                risk='DESTRUCTIVE',scope='selfdevelop')
+            if not maintenance_authorization.allowed:
+                raise Conflict('Maintenance policy does not authorize this objective: '
+                               +maintenance_authorization.code)
         plan=json.dumps({'paths':paths,'tests':tests,'model':model,'max_attempts':max_attempts,
                          'director_mode':director_mode,'deploy_after_review':deploy_after_review},
                         sort_keys=True,ensure_ascii=False)
@@ -316,7 +331,9 @@ class SelfDevelop:
                            (chat_id,request_id,task_id,'repair_queued',plan,now()))
         if not old:
             self.store.event(task_id,'selfdevelop_objective_authorized',
-                             {'chat_id':chat_id,'request_id':request_id,'policy':director_mode})
+                             {'chat_id':chat_id,'request_id':request_id,'policy':director_mode,
+                              'maintenance_authorization':maintenance_authorization.public()
+                                  if maintenance_authorization else None})
         return self.objective_status(chat_id)
 
     async def recover_objective(self, chat_id, request_id, mode, reason, development,
