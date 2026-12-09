@@ -46,13 +46,14 @@ def paired_identity(service, chat_id, state=None):
                and record.get("last_user_id") and record.get("last_reply_id")
                and worker["report_status"]!="conflict"
                and reviewer["report_status"]!="conflict")
+    simple=state.get("supervision_mode")=="simple"
     status=("paired" if ready else "identity_conflict" if
             worker["report_status"]=="conflict" or (reviewer and reviewer["report_status"]=="conflict")
-            else "worker_url_required" if not worker["verified"] else "reviewer_observation_required")
+            else "worker_url_required" if not worker["verified"] else "worker_linked" if simple else "reviewer_observation_required")
     return dict(worker=worker,reviewer=reviewer,status=status,
                 objective_id=state.get("task_id"),plan_version=state.get("plan_version"),
                 paired=ready,authorization_granted=False,
-                next_action=(None if ready else
+                next_action=(None if ready or status=="worker_linked" else
                     "Supply the actual worker conversation URL through the existing MCP conversation connection; use a client-observed or user-provided URL, never the local ID or model guess."
                     if status=="worker_url_required" else
                     "Inspect the existing identity and reviewer observation; do not create another reviewer."))
@@ -90,8 +91,13 @@ def session_status(service, chat_id: str) -> dict:
                     lifecycle_state="not_configured", revision=0)
     from . import supervisor_simple as simple
     if simple.is_simple(state):
-        connection=BridgeTranscript(service.store).connection(chat_id)
-        return dict(supervision_mode="simple",worker_chat_id=chat_id,worker_chat_url=connection.get("url"),
+        transcript=BridgeTranscript(service.store)
+        connection=transcript.connection(chat_id)
+        identity=transcript.identity_status(chat_id)
+        return dict(worker_identity=identity,identity_exchange=paired_identity(service,chat_id,state),
+            worker_identity_prompt=IDENTITY_PROMPT if not identity["verified"] else None,
+            worker_transport=connection["transport"],automatic_status_requests=bool(service.status_request_grant(state)),automatic_continuation=bool((service.status_request_grant(state) or {}).get("continue_remaining")),
+            supervision_mode="simple",worker_chat_id=chat_id,worker_chat_url=connection.get("url"),
             supervisor_id=hashlib.sha256((chat_id+":"+state["task_id"]).encode()).hexdigest()[:32],
             objective_id=state["task_id"],plan_version=state["plan_version"],revision=state["revision"],
             lifecycle_state=state["state"],provider="local",reviewer_session_id=None,

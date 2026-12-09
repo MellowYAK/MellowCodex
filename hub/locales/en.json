@@ -576,5 +576,12 @@
   "supervision.workspace.simple_feedback_on": "Enable feedback binding",
   "supervision.workspace.simple_feedback_off": "Disable feedback binding",
   "supervision.workspace.simple_feedback_confirm": "Change feedback binding? Automatic status requests require separate confirmation.",
-  "supervision.workspace.simple_status_prompt": "Report actual work, open items, blockers and evidence. Status only: do not execute tools, resume work, change permissions or request another turn. Return the mission_status JSON with actual values, not the example."
+  "supervision.workspace.simple_status_prompt": "Report actual work, open items, blockers and evidence. Status only: do not execute tools, resume work, change permissions or request another turn. Return the mission_status JSON with actual values, not the example.",
+  "supervision.workspace.simple_continue_on": "Automatic continuation enabled",
+  "supervision.workspace.simple_continue_off": "Automatic continuation disabled",
+  "supervision.workspace.simple_continue_confirm": "Allow bounded continuation of the remaining deliverables of this exact mission in this exact chat? This does not authorize new tasks or permission changes.",
+  "supervision.workspace.simple_continue_prompt": "Continue only the remaining deliverables of this existing authorized mission. Do not start unrelated work, change permissions, override a stop or retry uncertain actions. Stop and report if blocked or user input is required. Report cumulative completed and remaining items using the supplied mission_status contract. For arithmetic, show the expression and exact result.",
+  "supervision.workspace.simple_last_delivery": "Last supervisor message",
+  "supervision.workspace.simple_delivery_sent": "Sent, awaiting response",
+  "supervision.workspace.simple_delivery_answered": "Response observed"
 }

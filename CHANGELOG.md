@@ -1,3 +1,10 @@
+## 0.32.0rc37 ? Stage 14 (2026-12-09)
+
+- Extend the existing Simple Supervisor with reciprocal MCP worker identity, exact existing browser binding, and explicit owner-approved objective/target-bound continuation of remaining deliverables.
+- Correlate idle worker reports and delivery receipts, display actual send/response evidence, verify explicit bounded integer multiplication results, and preserve Advanced behavior.
+- Localized EN/HE/RU controls. MCP session status exposes current grant state; enabling continuation still requires the authenticated local owner UI, not a model assertion or MCP key.
+- Add VER stage checkpoints and release index; preserve previous work and record actual validation separately. Live acceptance and Guard activation pending until observed.
+
 ## 0.32.0rc17 - Supervisor V2 reporting and review integration (2026-12-08)
 
 ## 0.32.0rc36 - Simple Supervisor (Stage 12)

@@ -548,3 +548,38 @@ def test_simple_mission_report_and_lifecycle(tmp_path):
     assert not s["enabled"] and s["poll_interval_seconds"]==20
     assert svc.provision(chat,supervision_mode="simple",user_confirmed=True)["state"]=="paused"
     assert Supervisor(Store(store.path)).read(chat)["simple_report"]["report"]["status"]=="mission_done"
+
+def test_simple_stage14_arithmetic_and_identity(tmp_path):
+    import json
+    from hub.store import Store
+    from hub.conversations import Conversations
+    from hub.bridge_transcript import BridgeTranscript
+    from hub.agent_runtime_v2.supervisor_service import Supervisor
+    from hub.agent_runtime_v2 import supervisor_simple as simple
+    from hub.agent_runtime_v2.supervisor_sessions import session_status
+    store=Store(tmp_path/"stage14.sqlite3")
+    chats=Conversations(store)
+    project=chats.project(str(tmp_path))["id"]
+    chat=chats.create(project)["id"]
+    log=BridgeTranscript(store)
+    goal="Calculate 125 * 8 and 240 * 5"
+    log.append(chat,"user","user_to_chatgpt",goal,key="mcp-message:original")
+    request=log.list(chat)[0]["id"]
+    task=chats.submit(chat,goal,"inspect","stage14-anchor")
+    svc=Supervisor(store)
+    s=svc.provision(chat,request_message_id=request,anchor_task_id=task["id"],supervision_mode="simple",deliverables=["125 * 8","240 * 5"],poll_interval_seconds=5,idle_seconds=20,user_confirmed=True)
+    store.update(task["id"],state="done")
+    url="https://chatgpt.com/c/12345678-1234-1234-1234-123456789abc"
+    log.bind_mcp_url(chat,url)
+    assert session_status(svc,chat)["worker_identity"]["verified"]
+    s=svc.configure(chat,s["revision"],automatic_feedback=True)
+    s=svc.configure_status_requests(chat,s["revision"],url,True,continue_remaining=True)
+    assert svc.status_request_grant(s)["continue_remaining"]
+    report=simple.contract(s)["example"]
+    report["mission_status"].update(completed=["deliverable-1"],remaining=["deliverable-2"])
+    text="125 * 8 = 1000\n" + json.dumps(report)
+    assert simple.arithmetic_evidence(s,text,report["mission_status"])==["deliverable-1"]
+    assert not simple.arithmetic_evidence(s,"125 * 8 = 999",report["mission_status"])
+    assert not simple.arithmetic_evidence(s,"125 * 8 = 1000.5",report["mission_status"])
+    s=svc.configure(chat,s["revision"],automatic_feedback=False)
+    assert not svc.status_request_grant(s)

@@ -576,5 +576,12 @@
   "supervision.workspace.simple_feedback_on": "אפשר חיבור משוב",
   "supervision.workspace.simple_feedback_off": "בטל חיבור משוב",
   "supervision.workspace.simple_feedback_confirm": "לשנות חיבור משוב? שאלות אוטומטיות דורשות אישור נפרד.",
-  "supervision.workspace.simple_status_prompt": "דווח על עבודה שבוצעה, תוצרים פתוחים, חסמים וראיות. סטטוס בלבד: אל תפעיל כלים, תחדש עבודה, תשנה הרשאות או תבקש תור נוסף. החזר JSON עם ערכים בפועל."
+  "supervision.workspace.simple_status_prompt": "דווח על עבודה שבוצעה, תוצרים פתוחים, חסמים וראיות. סטטוס בלבד: אל תפעיל כלים, תחדש עבודה, תשנה הרשאות או תבקש תור נוסף. החזר JSON עם ערכים בפועל.",
+  "supervision.workspace.simple_continue_on": "המשך אוטומטי פעיל",
+  "supervision.workspace.simple_continue_off": "המשך אוטומטי כבוי",
+  "supervision.workspace.simple_continue_confirm": "לאפשר המשך מוגבל של התוצרים שנותרו במשימה ובשיחה המדויקות? אין בכך הרשאה למשימות חדשות או לשינוי הרשאות.",
+  "supervision.workspace.simple_continue_prompt": "המשך רק את התוצרים שנותרו במשימה המאושרת הזאת. אין להתחיל עבודה אחרת, לשנות הרשאות, לעקוף עצירה או לחזור על פעולה לא ודאית. אם יש חסם או נדרש קלט, עצור ודווח. דווח על התוצרים שהושלמו ונותרו לפי חוזה mission_status. בחישוב הצג את הביטוי ואת התוצאה המדויקת.",
+  "supervision.workspace.simple_last_delivery": "הודעת המפקח האחרונה",
+  "supervision.workspace.simple_delivery_sent": "נשלחה, ממתינה לתשובה",
+  "supervision.workspace.simple_delivery_answered": "התשובה התקבלה"
 }
