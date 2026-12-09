@@ -1,4 +1,6 @@
-# Execution Supervisor - 0.31.0
+# Advanced Supervisor — MellowCodex
+
+**Preserved baseline: RC35 (0.32.0rc35), 2026-12-09.** Canonical capability inventory, feedback reference, implementation history and deferred roadmap. **Simple Supervisor is the next development target**, sharing the existing engine without replacing or deleting Advanced Supervisor. Historical release status below is superseded by the RC35 checkpoint.
 
 ## Guard test compatibility repair - pending owner deployment
 
@@ -298,7 +300,7 @@ The existing workspace reads the canonical session/list projection and renders o
 ### RC35: confirmed return receipt
 The existing advisory pull exposes the exact confirmed return delivery ID; its existing ACK persists a caller receipt and updates the same review/history. The gateway requires a fresh same-grant pull. An OAuth grant and local ID are not authenticated per-conversation identity. Provider-addressed turns and remote worker identity remain unavailable; no automatic wakeup or execution.
 
-## RC35 capability checkpoint and deferred advanced supervisor roadmap (2026-12-09)
+## Advanced Supervisor — RC35 capability checkpoint and deferred roadmap (2026-12-09)
 
 This checkpoint supersedes historical release-status statements above, but preserves the earlier design and evidence history. RC35 (0.32.0rc35) is the installed Hub/MCP baseline, Guard update 4114fc4d16574d009c64fb8d31830ed1 ACTIVE_VERIFIED, source e5fbaee498c928382798a69f7f826a3d23b2b978, deployment documentation 0e285f2c4a7c5873654e365d35216ca1ce8fb486. Source tests 17/17, exact Guard gate 11/11. The refreshed connector exposes external_mcp_ack. The installed loopback web UI was visually inspected in Hebrew; native desktop acceptance and live two-chat end-to-end acceptance remain outstanding.
 
@@ -323,7 +325,7 @@ This checkpoint supersedes historical release-status statements above, but prese
 | UI | Shared supervisor workspace, list/session projections, activity, criteria, review receipts, localized English/Hebrew/Russian catalogs | Installed web panel observed; full native desktop and live delivery acceptance pending. |
 | Release | Guard exact candidate, required tests, manifest-bound approval, service health, rollback and Git history | RC35 active; do not confuse deployment verification with functional acceptance of every feature. |
 
-### Simpler status-monitor direction (proposal, not implemented by this documentation checkpoint)
+## Simple Supervisor — next implementation target (proposal, not implemented)
 
 Preserve the advanced independent-review implementation for later development. Prefer reusing the existing monitor, transcript, task status, report parser, and status-only feedback lane rather than adding another engine. A simple monitor can retain the original natural-language mission and user-defined review criteria. It observes periodically (for example every 10–15 seconds), tracks the last observed assistant response, actual local task activity and, where available, exact browser generation/idle state. A configurable 60–120 second idle grace can identify a missing status report. Do not interpret the absence of MCP calls as idle, or interrupt an active generation. A missing or unknown observation remains unknown. A status question can be delivered only through the existing authorized exact-target status-only route at a clear idle boundary; otherwise show it locally for the user or return it on the next user-initiated MCP call.
 
@@ -342,7 +344,7 @@ Proposed status report schema for future simple mode (not the existing continuat
 ```
 Status values: in_progress, mission_done, blocked, needs_input, uncertain. Normal human-readable responses may accompany the report. Validate schema, exact mission identity and freshness. A mission_done report is a self-report, not independently verified completion. Compare remaining deliverables, repeated actions and evidence against the original mission; display discrepancies. A status-only prompt can ask what is complete, what remains, whether the worker is blocked and whether it has departed from the original scope. Do not instruct a worker to disregard a stop, refusal, approval, usage limit or uncertain action. Do not send while generating, repeatedly prompt unchanged evidence, or automatically retry a failed/uncertain send. Use existing grants, bounded budgets, deduplication and stop controls. The simpler mode does not require an independent reviewer chat for routine status monitoring.
 
-### Deferred advanced work
+## Advanced Supervisor — deferred work
 
 - Complete hybrid orchestration of existing MCP identity exchange, exact embedded-browser observation and authorized delivery. Do not treat the lack of a native MCP push primitive as absence of browser functionality.
 - Establish trusted per-conversation caller identity where supported, exact recipient routing, genuine two-chat review/return receipts and worker acknowledgement.
@@ -352,3 +354,55 @@ Status values: in_progress, mission_done, blocked, needs_input, uncertain. Norma
 - Keep development completion separate from customer acceptance. No claim of full Stage 11 completion or automatic cross-chat wakeup is made.
 
 This entry is documentation only; no runtime behavior, permissions, version, or deployment was changed.
+
+## Advanced Supervisor — current feedback inventory
+
+All existing modes must be retained. The source contracts were cross-checked against hub/mcp_gateway.py on the RC35 feature branch. This inventory supplements, rather than replaces, the historical capability table above.
+
+| Feedback mode | Existing interface and capability | Boundary |
+|---|---|---|
+| Transcript mirroring | sync_conversation_message: human/assistant correspondence, stable conversation key and message IDs, saved URL and local project/chat identity. | Caller-driven; no token-level generation stream. |
+| Task feedback | Existing task status, action logs, task guidance and review, tool results and available visual artifacts; direct and SelfDevelop execution records. | Local activity is not proof of remote generation or idle state. |
+| Visual feedback | visual_feedback_settings: optional visual guidance, smart/continuous policies, connected browser consultation. | Browser route requires connected signed-in tab; MCP is request/response. |
+| Conversation memory feedback | conversation_memory_feedback_settings (auto/browser/mcp), conversation_memory_review_request, conversation_memory_review_status, conversation_memory_reviews, conversation_memory_review_reply. Source-bound claims, confirmed/contradicted/unavailable verdicts, context availability, evidence and deduplicated reviews stored separately from history. | Disabled by default; no fabricated context or unsolicited MCP turn. |
+| Deterministic supervision | Independent watcher; original objective, verified/open criteria, ready steps, repeated-read evidence, scope hints, continuity reminders and completion reporting. | Recorded evidence, not execution authority. |
+| Semantic feedback | execution_supervisor_review, execution_supervisor_review_now, bounded opt-in automatic local annotations, profiles and guidance. | Tool-free reviewer; stale results rejected. |
+| Browser consultation | Existing exact-linked ChatGPT feedback lane and bounded supervisor review context. | Context projection alone does not dispatch a turn. |
+| MCP advisory pull and ACK | execution_supervisor_pull_advisory, execution_supervisor_ack_advisory: current structured status, stable advisory ID, persisted receipt and RC35 fresh same-grant observation check. | Caller acknowledgment, not remote identity proof. |
+| Scoped status | execution_supervisor_connector_identity, execution_supervisor_consent_status, execution_supervisor_authorized_status: exact saved chat/URL and protected pairing diagnostics. | Status only; no dispatch authority. |
+| Browser status feedback | Existing owner-operated exact target binding, informational status advisory and separately observed receipt; bounded opt-in automatic status-only requests (RC20). | Current grant, exact idle observation, budgets and no unresolved effect. |
+| Browser continuation feedback | Existing voluntary supervisor_status JSON (task_id, plan_version, ready_for_continuation); original goal, missing criteria and optional continuity reminders; shared reserved lane. | Existing authorization and exact idle turn; never override stop, refusal, approval or limits. |
+| Manual external review | execution_supervisor_external_preview and execution_supervisor_external_import: exact review ID, digest, classification, explanation, next-step and evidence IDs. | Human inspection/confirmation; advisory only. |
+| Official API review | execution_supervisor_external_api_review: one tool-free Responses API review with structured output. | Configured API key, explicit exact-preview disclosure and charge approval required; runtime availability not verified. |
+| Independent browser reviewer | execution_supervisor_reviewer_create (auto/saved/manual), worker_connect, reviewer_observe, remote_owner_request, reviewer_send, reviewer_collect; protected share and confirm operations; approved packet scheduler (RC21). | Actual reviewer bootstrap historically observed, full live exchange unverified. |
+| Independent MCP reviewer | execution_supervisor_external_mcp_fetch, execution_supervisor_external_mcp_ack, execution_supervisor_external_mcp_submit: same-project recipient, private capability, review/digest and delivery ID. | Owner-approved manual exchange, no native MCP push. |
+| Confirmed return | RC35 existing advisory pull/ACK persists exact return ID and caller receipt in review/history; distinguishes pending, received, owner-confirmed and caller-acknowledged. | Not authenticated remote worker receipt or automatic continuation. |
+| Connections | chatgpt_conversation_connection (PLAY/MCP), execution_supervisor_connections, connection_status, session_status, resolve_target, reciprocal identity and native browser target management. | Saved URL is not consent or live connection. |
+| Scheduling and recovery | Independent watcher, idle grace, max_no_progress, max_feedback, opt-in review/feedback, shared lane reservation, revisions, digests, stable request IDs, receipts, lifecycle and reconciliation. | No blind retry, uncertain send replay or bypass of stop. |
+
+### Existing JSON contracts to retain
+
+The current voluntary continuation protocol is `{"supervisor_status":{"task_id":"<task>","plan_version":1,"status":"ready_for_continuation"}}`. The external review protocol correlates review_id/context_digest and a structured advisory review; MCP receipts correlate exact advisory/delivery IDs. Memory review has its own source-bound verdict protocol. None of these is a completion certificate or permission grant. Simple Supervisor's proposed mission_status schema is separate and must not break existing callers.
+
+## Simple Supervisor — next build plan
+
+**Priority:** next implementation workstream. **Status:** planned, not implemented by this documentation change. Preserve RC35 Advanced Supervisor and shared feedback behavior. Do not launch a separate reviewer chat for ordinary status monitoring.
+
+1. **Mission registration:** reuse original mirrored user request, task identity and persistence; store selected Simple mode, user-defined review instructions and explicit deliverables from the original request. Preserve Advanced as an independent mode; migrate existing records compatibly.
+2. **Report contract:** reuse existing structured report intake, validation and revision handling. Define a versioned mission_status JSON with mission/task identity, status, completed, remaining, blockers and evidence IDs. Allow a normal-language answer alongside JSON. Reject malformed, stale, wrong-mission and duplicate reports; distinguish self-reported completion from verified completion.
+3. **Activity and timer:** reuse one existing watcher; proposed defaults 15-second observation interval and 120-second idle grace (configurable). Track last assistant reply, local active task, exact browser generation/idle/unknown, report freshness and last progress. MCP silence alone is unknown, not idle. No extra scheduler, busy loop or concurrent unsolicited request.
+4. **Status question:** when an exact idle boundary and current status-only authorization exist, reuse the existing feedback lane to ask the user-configured status questions, correlate the reply and parse the JSON. If the target is busy, unknown, disconnected or not authorized, wait or display the question locally for the user/next authorized MCP turn. No injection during generation.
+5. **Progress assessment:** compare the original deliverables and user-defined constraints with the latest report and recorded actions. Surface missing items, repeated work, scope drift, no-progress and blockers. Distinguish reported from verified facts; a model's mission_done alone is not proof.
+6. **Lifecycle and feedback:** reuse existing delivery receipts, deduplication, feedback budgets and pause/stop/cancel handling. Advisory feedback may identify remaining work; any actual continuation must follow the existing authorization and voluntary continuation boundaries. Do not override refusals, usage limits, approval requirements or uncertain effects.
+7. **UI integration:** add Simple/Advanced mode selection in the existing supervisor workspace, with timer, user review instructions, status, last observation/report, missing items, loop warnings and receipt history. Use EN/HE/RU translation keys, no hardcoded labels. Keep existing Advanced panels and actions available.
+8. **Delivery:** implement and integrate the complete scoped feature, run focused checks of reporting, idle/unknown handling, deduplication, stop and mode compatibility, then use the existing Guard build/deployment gate and publish source, changelog, validation and limitations to GitHub. Customer acceptance is separate.
+
+### Example mission
+
+A user asks in free text for a green football club website with 33 player images, a ball-in-goal animation and an administration panel supporting registration. The original request remains authoritative. A report listing the first three deliverables as complete and animation/admin as remaining is incomplete; the monitor displays the missing deliverables and, at an eligible idle boundary, asks for a status update using the configured questions. If a user stops the task or an approval is required, the monitor does not attempt to restart it.
+
+### Expected product outcome
+
+One original request, one worker, one lightweight local monitor, normal-language replies plus structured reports, observable progress and bounded status feedback. No extra AI reviewer is required. The advanced independent-review roadmap remains deferred for future work, not deleted or superseded. Default timer values are design proposals, not installed settings.
+
+**Documentation-only change:** no code, runtime settings, permissions, version, deployment or live feedback behavior changed.
