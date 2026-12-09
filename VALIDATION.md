@@ -1805,4 +1805,6 @@ Automatic reviewer creation before worker linking, saved reviewer selection and 
 
 ### RC34 - Existing MCP workflow UI integration (2026-12-09)
 - `python -m pytest -q tests/test_supervisor_workspace_ui.py tests/test_supervisor_remote_owner_reviewer.py`: 14 passed in 24.49s. Includes EN/HE/RU browser fixtures; no live two-chat or installed GUI acceptance.
-- Guard activation not yet performed.
+- Guard candidate ac75299b96614c449a95d10579b2a8b1 revision 83: exact published file hashes matched; mandatory multilingual workspace fixture 3/3 passed in 14.63s. Initial invalid test arguments were rejected; corrected filename and deadline used.
+- Guard update 69223bf4cde24d98a906f1f73138a6bb ACTIVE_VERIFIED; MCP runtime readback 0.32.0rc34. Source commit 09096b9c2111702c0f9fa81dac50d8dda07e6076.
+- Existing UI projection integrated; no live installed GUI inspection or two-chat delivery acceptance. Current connector catalog does not expose the new recipient ACK tool. Authenticated per-conversation context, addressed provider turns, automatic inbox and worker ACK remain outstanding. No authorization change.
