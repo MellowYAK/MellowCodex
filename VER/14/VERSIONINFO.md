@@ -77,3 +77,12 @@ RC39 source dbfe86319b8c586dd2c72f47a11318d3193fbf80 published. Candidate 58bc45
 
 ## 2026-12-09T21:08:43.041898+02:00 - RC39 deployment verified; remaining identity capability and acceptance blocker
 RC39 ACTIVE_VERIFIED via Guard update e8642a91589343d4b79abf56be3af540; candidate 58bc454d1bb342dca156ae8fe9df065f rev90; 20/20 mandatory tests passed in 40.75s. Installed version 0.32.0rc39; Guard healthy, supervisor_healthy and observed_healthy true. Source dbfe86319b8c586dd2c72f47a11318d3193fbf80. Live MCP session on original acceptance supervisor returned identity_report_required with existing-chat report coordinates; external URL still null, status requests/continuation disabled. No duplicate chat or permission change. Missing actual client identity remains unresolved; no end-to-end live acceptance. Next: existing worker submits its actual available identity via refreshed sync schema; if unavailable, an authorized client identity source is required. Owner approval for candidate and automatic send remains separate.
+
+## 2026-12-09T21:29:13.2852412+02:00 - RC40 repair started
+Live RC39: original acceptance supervisor still has no URL, no owner feedback/status grant, no send. Embedded desktop reported operational but initial CDP inventory unavailable; explicit background desktop_open restored inventory observation. Existing owner authentication is required and cannot be replaced by MCP boolean. Complete one owner-confirmed activation flow for exact saved, reported or explicitly selected existing embedded target; native inventory without renderer dependency, bind then grant, preserve stop/revision checks. Missing provider conversation identity cannot be inferred. Next implement and validate existing UI/server path, publish and deploy.
+
+## 2026-12-09T21:31:40.425804+02:00 - RC40 protected activation integrated; build and targeted verification
+Existing owner UI selects the exact existing embedded tab or confirmed candidate without copy/paste; native inventory, one owner confirmation, then verified browser binding followed by bounded status/continuation grants. No grant on failed observation. No external client identity invention or owner bypass. Next validate, publish and deploy.
+
+## 2026-12-09T21:32:18.377403+02:00 - RC40 focused verification completed; publish and deploy
+4 Stage14 tests passed, 17 deselected; compileall and diff check passed. Next publish scoped commit, Guard independent gate, activate, verify runtime and original supervisor.

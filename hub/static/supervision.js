@@ -609,24 +609,9 @@ function reviewPanel(r){
      const fresh=await api(route(r.chat_id)),con=fresh.connection||{},s=fresh.state||{};
      if(seq!==generation)return;
      if(con.url!==r.connection.url||s.revision!==r.revision)throw Error(t('changed_during_observation'));
-     let revision=s.revision;
-     if(enabled&&r.supervision_mode==='simple'){
-       if(!con.feedback_authorized){
-         if(!confirm(t('simple_feedback_confirm'))){await load();return;}
-         await api(route(r.chat_id)+'/settings',{expected_revision:revision,automatic_feedback:true});
-         const updated=await api(route(r.chat_id));
-         if(updated.connection?.url!==con.url||!updated.connection?.feedback_authorized)throw Error(t('changed_during_observation'));
-         revision=updated.state.revision;
-       }
-       if(!con.binding_matches){
-         const connected=await api(route(r.chat_id)+'/worker-connect',{request_id:'simple-'+r.chat_id+'-'+(r.session?.objective_id||r.task_id)+'-'+(r.session?.plan_version||1),expected_url:con.url,user_confirmed:true});
-         if(connected.binding_verified!==true)throw Error(t('not_bound'));
-         const updated=await api(route(r.chat_id));
-         if(updated.connection?.url!==con.url||!updated.connection?.feedback_authorized)throw Error(t('changed_during_observation'));
-         revision=updated.state.revision;
-       }
-     }
-     const result=await api(route(r.chat_id)+'/status-requests',{expected_revision:revision,expected_url:con.url,enabled,continue_remaining:continuation&&enabled,user_confirmed:true});
+     const result=enabled&&r.supervision_mode==='simple'
+       ?await api(route(r.chat_id)+'/simple-activate',{expected_revision:s.revision,expected_url:con.url,continue_remaining:continuation,user_confirmed:true})
+       :await api(route(r.chat_id)+'/status-requests',{expected_revision:s.revision,expected_url:con.url,enabled,continue_remaining:continuation&&enabled,user_confirmed:true});
      if(seq!==generation)return;
      if(result.remote_sent!==false||result.continuation_authorized!==(continuation&&enabled)||result.automatic_status_requests!==enabled)throw Error(t('pending'));
      await load();
@@ -739,15 +724,34 @@ function reviewPanel(r){
    const identifiers=panel();identifiers.classList.add('sv-grid');identifiers.append(field(r.session?.supervisor_id?'id':'chat_id',r.session?.supervisor_id||r.chat_id),field('target',r.connection?.url));host.append(identifiers);if(r.supervision_mode==='simple')host.append(simplePanel(r),workerPanel(r),activityPanel(r));else host.append(reviewerSelection(r),workerPanel(r),activityPanel(r),reviewPanel(r),progressPanel(r));
    const con=r.connection||{},p=panel();p.append(node('h2','flow'));
    const identity=r.session?.worker_identity;
-   if(r.supervision_mode==='simple'&&!con.url&&identity?.candidate_url){
-     p.append(node('p','simple_identity_candidate_note','sv-warning'),field('target',identity.candidate_url),
-       btn('simple_identity_confirm',()=>safe(async()=>{
-         if(!confirm(t('simple_identity_confirm')+'\n'+identity.candidate_url))return;
-         await api(route(r.chat_id)+'/worker-connect',{request_id:'simple-'+r.chat_id+'-'+(r.session.objective_id||r.task_id)+'-'+(r.session.plan_version||1),expected_url:identity.candidate_url,user_confirmed:true});
-         await load();
-       }),'sv-primary',busy||!r.enabled));
-   }else if(r.supervision_mode==='simple'&&!con.url){
-     p.append(node('p','simple_identity_missing','sv-warning'));
+   if(r.supervision_mode==='simple'&&!con.url){
+     const activate=async(url,tabId,continuation)=>{
+       if(!confirm(t(continuation?'simple_continue_confirm':'auto_status_confirm')+'\n'+url))return;
+       const fresh=await api(route(r.chat_id));
+       if(fresh.state?.revision!==r.revision)throw Error(t('changed_during_observation'));
+       const result=await api(route(r.chat_id)+'/simple-activate',{expected_revision:r.revision,expected_url:url,expected_target_id:tabId||null,continue_remaining:continuation,user_confirmed:true});
+       if(!result.activation_granted)throw Error(t('not_bound')+' ('+String(result.state)+')');
+       await load();
+     };
+     if(identity?.candidate_url){
+       p.append(node('p','simple_identity_candidate_note','sv-warning'),field('target',identity.candidate_url),
+         btn('auto_status_enable',()=>activate(identity.candidate_url,null,false),'',busy||!r.enabled),
+         btn('simple_continue_on',()=>activate(identity.candidate_url,null,true),'sv-primary',busy||!r.enabled));
+     }else{
+       p.append(node('p','simple_identity_missing','sv-warning'));
+       const choices=el('div');
+       p.append(btn('simple_select_worker_tab',async()=>{
+         const result=await api('/chats/'+encodeURIComponent(r.chat_id)+'/connection/tabs');
+         choices.replaceChildren();
+         const selectTab=el('select');
+         for(const item of result.items||[]){const option=el('option',(item.title||'')+' | '+item.url);option.value=item.id;selectTab.append(option)}
+         if(!selectTab.options.length){choices.append(node('p','simple_no_worker_tabs'));return;}
+         const chosen=()=>result.items.find(item=>item.id===selectTab.value);
+         choices.append(selectTab,actions(
+           btn('auto_status_enable',()=>{const item=chosen();if(item)return activate(item.url,item.id,false)}),
+           btn('simple_continue_on',()=>{const item=chosen();if(item)return activate(item.url,item.id,true)},'sv-primary')));
+       },'',busy||!r.enabled),choices);
+     }
    }
    const steps=el('div',undefined,'sv-steps'),states=[['saved',!!con.url],['authorized',!!con.feedback_authorized],['bound',!!con.binding_matches],['ready',allowed(r)]];
    states.forEach(([k,ok],i)=>{const x=el('div',undefined,'sv-step '+(ok?'good':i===2?'warn':'neutral'));x.append(el('strong',String(i+1)),node('div',k),node('small',ok?'yes':'no'));steps.append(x)});p.append(steps);

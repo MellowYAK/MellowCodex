@@ -692,3 +692,67 @@ def test_simple_stage14_rc39_keyless_identity_and_anchor(tmp_path,monkeypatch):
         assert module.supervision_view(chat)["connection"]["feedback_authorized"]
         assert not session_status(svc,chat)["automatic_status_requests"]
     asyncio.run(run())
+
+
+def test_simple_stage14_rc40_protected_activate(tmp_path,monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+    import pytest
+    import hub.app as module
+    from hub.store import Store,Conflict
+    from hub.conversations import Conversations
+    from hub.bridge_transcript import BridgeTranscript
+    from hub.agent_runtime_v2.supervisor_service import Supervisor
+    store=Store(tmp_path/"rc40.sqlite3")
+    chats=Conversations(store)
+    project=chats.project(str(tmp_path))["id"]
+    chat=chats.create(project,conversation_key="chatgpt:rc40-fixture")["id"]
+    log=BridgeTranscript(store)
+    log.configure(chat,transport="mcp")
+    log.append(chat,"user","user_to_chatgpt","Calculate two values",key="mcp-message:original")
+    svc=Supervisor(store)
+    state=svc.provision(chat,request_message_id=log.list(chat)[0]["id"],supervision_mode="simple",
+                        deliverables=["first","second"],user_confirmed=True)
+    url="https://chatgpt.com/c/rc40-exact"
+    target="exact-tab"
+    attempts=[]
+    ready=False
+    browser=SimpleNamespace()
+    async def inventory():
+        return {"tabs":[{"id":target,"url":url,"title":"Exact fixture"}]}
+    browser.identity_inventory=inventory
+    monkeypatch.setattr(module,"store",store)
+    monkeypatch.setattr(module.app.state,"bridge",SimpleNamespace(transcript=log,supervisor=svc,
+        state={},bridge=SimpleNamespace(browser=browser)),raising=False)
+    async def connect(c,body,request):
+        assert c==chat and body.expected_url==url and body.expected_target_id==target
+        attempts.append(body.request_id)
+        if not ready:return {"state":"observation_required","binding_verified":False,"remote_sent":False}
+        log.bind_mcp_url(chat,url)  # fixture for successful exact browser binding
+        return {"state":"observed","binding_verified":True,"remote_sent":False}
+    monkeypatch.setattr(module,"execution_supervision_worker_connect",connect)
+    owner=SimpleNamespace(headers={"origin":next(iter(module.ALLOWED_ORIGINS))},cookies={"hub_session":module.TOKEN})
+    untrusted=SimpleNamespace(headers={"x-hub-key":"fixture"},cookies={})
+    body=module.SimpleSupervisorActivation(expected_revision=state["revision"],expected_url=url,
+        expected_target_id=target,continue_remaining=True,user_confirmed=True)
+    async def run():
+        nonlocal ready
+        tabs=await module.chat_connection_tabs(chat)
+        assert tabs["items"]==[{"id":target,"url":url,"title":"Exact fixture"}]
+        with pytest.raises(Conflict):
+            await module.execution_supervision_simple_activate(chat,body,untrusted)
+        with pytest.raises(Conflict):
+            await module.execution_supervision_simple_activate(chat,body.model_copy(update={"expected_target_id":None}),owner)
+        with pytest.raises(Conflict):
+            await module.execution_supervision_simple_activate(chat,body.model_copy(update={"expected_revision":state["revision"]+1}),owner)
+        assert attempts==[]
+        blocked=await module.execution_supervision_simple_activate(chat,body,owner)
+        assert not blocked["activation_granted"] and not svc.status_request_grant(svc.read(chat))
+        assert not svc.read(chat)["automatic_feedback"]
+        ready=True
+        result=await module.execution_supervision_simple_activate(chat,body,owner)
+        assert result["activation_granted"] and result["automatic_status_requests"] and result["continuation_authorized"]
+        assert result["remote_sent"] is False
+        assert attempts[0]==attempts[1]
+        assert log.remote(chat)==url and svc.status_request_grant(svc.read(chat))["continue_remaining"]
+    asyncio.run(run())

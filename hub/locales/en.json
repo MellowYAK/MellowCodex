@@ -586,5 +586,7 @@
   "supervision.workspace.simple_delivery_answered": "Response observed",
   "supervision.workspace.simple_identity_candidate_note": "The chat reported a candidate URL. It is not verified. Confirm only if it is the intended worker; no message is sent.",
   "supervision.workspace.simple_identity_confirm": "Confirm exact worker URL and connect",
-  "supervision.workspace.simple_identity_missing": "The connector has not supplied a worker URL. Identity reporting is available through MCP; browser connection requires a verified locator."
+  "supervision.workspace.simple_identity_missing": "The connector has not supplied a worker URL. Identity reporting is available through MCP; browser connection requires a verified locator.",
+  "supervision.workspace.simple_select_worker_tab": "Select existing worker tab",
+  "supervision.workspace.simple_no_worker_tabs": "No existing ChatGPT conversation in the embedded browser. The connector must provide its actual URL or the owner can open the intended conversation in the embedded browser."
 }
