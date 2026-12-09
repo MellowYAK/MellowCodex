@@ -1542,6 +1542,13 @@ class Supervisor:
         if "worker_observation" in context:
             advisory["worker_observation"]=context["worker_observation"]
         advisory["semantic_review"]=semantic
+        # A confirmed return is delivered only as part of the existing pull.
+        # Keep its identity stable across ACK; the receipt is not identity proof.
+        delivery=(state.get("semantic_review") or {}).get("return_delivery") or {}
+        if semantic and delivery.get("recipient_chat_id")==chat_id and delivery.get("state") in (
+                "owner_confirmed_not_worker_acknowledged","caller_acknowledged_not_worker_verified"):
+            advisory["return_delivery"]={k:delivery[k] for k in (
+                "delivery_id","submission_id","context_digest","sender_chat_id","recipient_chat_id")}
         if advisory["goal_verified"]:
             return result
         identity={"chat_id":chat_id,"task_id":state["task_id"],
@@ -1566,7 +1573,25 @@ class Supervisor:
             return current
         receipt={"advisory_id":advisory_id,"received_at":time.time(),
                  "source":"mcp_caller_acknowledgment","remote_delivery_verified":False}
-        saved=self._save(state,mcp_advisory_receipt=receipt)
+        changes={"mcp_advisory_receipt":receipt}
+        returned=current["advisory"].get("return_delivery")
+        if returned:
+            review=state.get("semantic_review") or {}
+            delivery=review.get("return_delivery") or {}
+            history=list(state.get("external_review_history") or [])
+            if (not history or history[-1]!=review or
+                    delivery.get("delivery_id")!=returned["delivery_id"]):
+                raise Conflict("Confirmed return changed before acknowledgment")
+            if delivery.get("state")=="owner_confirmed_not_worker_acknowledged":
+                receipt.update(return_delivery_id=delivery["delivery_id"],
+                               remote_identity_verified=False)
+                updated={**review,"return_delivery":{**delivery,
+                    "state":"caller_acknowledged_not_worker_verified",
+                    "acknowledged_at":receipt["received_at"],
+                    "proof_source":"mcp_caller_acknowledgment",
+                    "remote_identity_verified":False}}
+                changes.update(semantic_review=updated,external_review_history=history[:-1]+[updated])
+        saved=self._save(state,**changes)
         return {**current,"revision":saved["revision"],"acknowledged":True,"receipt":receipt}
 
     def reserve_feedback(self,state,reply_id):

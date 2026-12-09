@@ -59,6 +59,16 @@ def test_mcp_api_pull_and_receipt(tmp_path,monkeypatch):
         assert path=="/api/chats/"+chat+"/supervision/advisory/ack"
         return await app.execution_supervision_ack_advisory(chat,app.SupervisorAdvisoryReceipt(**data))
     monkeypatch.setattr(gateway,"local",local)
+    grant=["fixture-grant-a"]
+    monkeypatch.setattr(gateway,"get_access_token",lambda:None)
+    monkeypatch.setattr(gateway.auth,"authenticated_connector_fingerprint",lambda _:grant[0])
+    monkeypatch.setattr(gateway,"_advisory_observations",{})
+    with pytest.raises(ValueError):
+        asyncio.run(gateway.execution_supervisor_ack_advisory(chat,1,"unobserved"))
     a=asyncio.run(gateway.execution_supervisor_pull_advisory(chat))
+    grant[0]="fixture-grant-b"
+    with pytest.raises(ValueError):
+        asyncio.run(gateway.execution_supervisor_ack_advisory(chat,a["revision"],a["advisory_id"]))
+    grant[0]="fixture-grant-a"
     result=asyncio.run(gateway.execution_supervisor_ack_advisory(chat,a["revision"],a["advisory_id"]))
     assert result["acknowledged"] and not result["remote_sent"]

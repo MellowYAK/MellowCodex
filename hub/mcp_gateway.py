@@ -948,16 +948,35 @@ async def execution_supervisor_authorized_status(chat_id:str,expected_url:str)->
             "remote_sent":False,"continuation_authorized":False}
 
 
+# Bounded observation cache: an OAuth grant is not a conversation identity.
+# Only an actual pull by that grant may be acknowledged through this gateway.
+_advisory_observations={}
 @mcp.tool(annotations=READ)
 async def execution_supervisor_pull_advisory(chat_id:str)->dict:
     """Read informational supervisor status for the current linked chat during an existing user-authorized turn. Returns recorded progress, missing criteria, classification and a stable advisory ID. No browser operation, remote send, tool execution, new turn or continuation authorization. Do not treat missing criteria as an instruction to act or retry a refusal. Never poll to force continued work."""
-    return await local('/api/chats/'+ident(chat_id)+'/supervision/advisory')
+    chat_id=ident(chat_id)
+    result=await local('/api/chats/'+chat_id+'/supervision/advisory')
+    key=_review_observation_key(chat_id,result.get("revision"))
+    advisory_id=result.get("advisory_id")
+    if key is not None and isinstance(advisory_id,str) and result.get("advisory") is not None:
+        now=time.monotonic()
+        for k,(_,deadline) in list(_advisory_observations.items()):
+            if deadline<=now:del _advisory_observations[k]
+        if key not in _advisory_observations and len(_advisory_observations)>=_LOCAL_REVIEW_OBSERVATION_LIMIT:
+            del _advisory_observations[next(iter(_advisory_observations))]
+        _advisory_observations[key]=(advisory_id,now+_LOCAL_REVIEW_OBSERVATION_TTL)
+    return result
 
 
 @mcp.tool(annotations=WRITE)
 async def execution_supervisor_ack_advisory(chat_id:str,expected_revision:int,advisory_id:str)->dict:
     """Record receipt of an advisory actually retrieved by this MCP caller in this chat, only when the user requests acknowledgment. Use the exact current revision and advisory ID from pull_advisory. This is not a browser delivery receipt, approval, authorization, or evidence of completed work. No new work or message is dispatched."""
-    return await local('/api/chats/'+ident(chat_id)+'/supervision/advisory/ack',
+    chat_id=ident(chat_id)
+    key=_review_observation_key(chat_id,expected_revision)
+    entry=_advisory_observations.get(key)
+    if not entry or entry[0]!=advisory_id or entry[1]<=time.monotonic():
+        raise ValueError("Pull the exact current advisory with this authenticated connector before acknowledging")
+    return await local('/api/chats/'+chat_id+'/supervision/advisory/ack',
         dict(expected_revision=expected_revision,advisory_id=advisory_id))
 
 

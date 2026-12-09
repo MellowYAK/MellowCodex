@@ -476,5 +476,6 @@
   "supervision.workspace.mcp_owner_confirmed_not_worker_acknowledged": "Владелец подтвердил; исполнитель ещё не подтвердил получение",
   "supervision.workspace.mcp_boundary": "Квитанция приглашения не подтверждает удалённую личность, не запускает чат и не разрешает выполнение.",
   "supervision.workspace.mcp_missing_context": "Аутентифицированный контекст отдельного чата и адресный запуск хода провайдером недоступны.",
-  "supervision.workspace.mcp_unknown": "Не наблюдалось"
+  "supervision.workspace.mcp_unknown": "Не наблюдалось",
+  "supervision.workspace.mcp_caller_acknowledged_not_worker_verified": "Вызывающая сторона MCP подтвердила получение; личность исполнителя не проверена"
 }

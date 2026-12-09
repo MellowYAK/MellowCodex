@@ -423,3 +423,15 @@ def test_stage11_receipt_is_not_remote_identity_or_owner_confirmation(tmp_path):
     assert saved["review"]["return_delivery"]["state"]=="owner_confirmed_not_worker_acknowledged"
     assert saved["review"]["return_delivery"]["acknowledged_at"] is None
     assert not saved["remote_sent"]
+    pulled=svc.pull_advisory(worker)
+    assert pulled["advisory"]["return_delivery"]["delivery_id"]==saved["review"]["return_delivery"]["delivery_id"]
+    with pytest.raises(Conflict):svc.acknowledge_advisory(worker,pulled["revision"],"wrong")
+    receipt=svc.acknowledge_advisory(worker,pulled["revision"],pulled["advisory_id"])
+    assert receipt["receipt"]["remote_identity_verified"] is False
+    assert receipt["receipt"]["return_delivery_id"]==saved["review"]["return_delivery"]["delivery_id"]
+    current=svc.read(worker)
+    assert current["semantic_review"]==current["external_review_history"][-1]
+    assert session_status(svc,worker)["mcp_workflow"]["return_delivery"]["state"]=="caller_acknowledged_not_worker_verified"
+    again=svc.pull_advisory(worker)
+    assert again["acknowledged"] and again["advisory_id"]==pulled["advisory_id"]
+    assert not again["continuation_authorized"]

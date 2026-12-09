@@ -294,3 +294,6 @@ Remaining Stage 11 / future work: integrate an actual trusted per-request conver
 
 ### RC34: existing MCP workflow display
 The existing workspace reads the canonical session/list projection and renders operation ID, local sender/recipient, outbound delivery and return delivery states separately. An owner-confirmed return is not a worker ACK. No new transport, permissions or automatic continuation. Authenticated per-conversation context and addressed provider turns remain unavailable.
+
+### RC35: confirmed return receipt
+The existing advisory pull exposes the exact confirmed return delivery ID; its existing ACK persists a caller receipt and updates the same review/history. The gateway requires a fresh same-grant pull. An OAuth grant and local ID are not authenticated per-conversation identity. Provider-addressed turns and remote worker identity remain unavailable; no automatic wakeup or execution.
