@@ -1,6 +1,6 @@
 # Stage 14 ? Simple Supervisor identity, connection and bounded continuation
 
-Status: IN_PROGRESS / RC38 deployed; live customer acceptance pending; previous status: DEVELOPMENT_COMPLETE ? RC37 deployed; CUSTOMER_ACCEPTANCE_PENDING. Baseline: 0.32.0rc36; branch feature/supervisor-v2; source baseline 786fbb4.
+Status: IN_PROGRESS / RC39 deployed; actual client identity and live customer acceptance pending; previous status: DEVELOPMENT_COMPLETE ? RC37 deployed; CUSTOMER_ACCEPTANCE_PENDING. Baseline: 0.32.0rc36; branch feature/supervisor-v2; source baseline 786fbb4.
 Objective: finish Stage 14 on existing Simple Supervisor, integrate, build, deploy via Guard, publish to GitHub, document actual results.
 Finish: exact MCP worker identity and browser binding; explicit objective/target-scoped continuation opt-in; idle/remaining detection; correlated deliveries and reports; deterministic simple evidence; EN/HE/RU UI and MCP settings; focused verification, Guard activation and runtime readback; commit/push. Live acceptance: first arithmetic deliverable, idle, one authorized continuation for second deliverable, observed report and stop. Never invent live evidence.
 
@@ -71,3 +71,9 @@ Keyless existing-chat assistant report, identity recovery coordinates, explicit 
 
 ## 2026-12-09T21:03:32.288401+02:00 - RC39 build verified; source publication and Guard staging
 Compileall passed; 3 focused Stage14 tests passed (17 deselected); git diff --check clean. Existing stage remains open for real client identity and autonomous browser acceptance. Next publish the scoped candidate, run the Guard mandatory gate, activate and verify.
+
+## 2026-12-09T21:07:00.5202166+02:00 - Guard activation checkpoint
+RC39 source dbfe86319b8c586dd2c72f47a11318d3193fbf80 published. Candidate 58bc454d1bb342dca156ae8fe9df065f rev90; 20/20 tests passed in 40.75s, receipt 4cb64cd95e8f29fb0a8d07cf82d930aeb2c7c44120d3d7fb39f31247594de55d. Update e8642a91589343d4b79abf56be3af540 manifest 91eb9e2ffc50a7141bff527795b51a9b8aba6e13b1ab63f8c1ccb6d2d6d6302e approved; activation pending. Next activate once and verify actual runtime. Do not replay uncertain activation.
+
+## 2026-12-09T21:08:43.041898+02:00 - RC39 deployment verified; remaining identity capability and acceptance blocker
+RC39 ACTIVE_VERIFIED via Guard update e8642a91589343d4b79abf56be3af540; candidate 58bc454d1bb342dca156ae8fe9df065f rev90; 20/20 mandatory tests passed in 40.75s. Installed version 0.32.0rc39; Guard healthy, supervisor_healthy and observed_healthy true. Source dbfe86319b8c586dd2c72f47a11318d3193fbf80. Live MCP session on original acceptance supervisor returned identity_report_required with existing-chat report coordinates; external URL still null, status requests/continuation disabled. No duplicate chat or permission change. Missing actual client identity remains unresolved; no end-to-end live acceptance. Next: existing worker submits its actual available identity via refreshed sync schema; if unavailable, an authorized client identity source is required. Owner approval for candidate and automatic send remains separate.
