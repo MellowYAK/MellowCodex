@@ -1814,3 +1814,7 @@ Automatic reviewer creation before worker linking, saved reviewer selection and 
 - Refreshed connector exposes external_mcp_ack; RC35 runtime readback confirmed. Guard candidate 37b69c7e10c64f559e69e116b5c4147a revision 84, exact published hashes, mandatory reviewer tests 11/11 in 11.74s. Update 4114fc4d16574d009c64fb8d31830ed1 ACTIVE_VERIFIED. Source e5fbaee498c928382798a69f7f826a3d23b2b978.
 - Installed loopback web UI HTTP 200, live supervisor list/session API 200, exact existing QA worker selected and Hebrew MCP panel rendered. Screenshot inspected: E:/AI/artifacts/rc35-installed-mcp-panel.jpg (6878 bytes). Initial row selection timed out; corrected read-only selection succeeded. Separate headless view, not the native desktop window; no real delivery receipt present.
 - Still pending: independent per-conversation authenticated context and provider-addressed turn API, separately owner-approved live two-chat exchange, verified worker identity, and native desktop acceptance. Current QA worker lacks URL; current development chat has no configured supervisor. Owner authenticator enrolled but no verified sharing approval. No authorization or provider capability was changed.
+
+### RC36 Simple Supervisor (Stage 12)
+
+Source compileall and 20 focused tests passed. Guard locale and runtime updates ACTIVE_VERIFIED (16 and 17 tests respectively); MCP runtime readback 0.32.0rc36. See SIMPESUPERVIZR.MD for exact IDs, limits and remaining acceptance.
