@@ -1,6 +1,6 @@
 # Stage 14 ? Simple Supervisor identity, connection and bounded continuation
 
-Status: IN_PROGRESS / RC39 deployed; actual client identity and live customer acceptance pending; previous status: DEVELOPMENT_COMPLETE ? RC37 deployed; CUSTOMER_ACCEPTANCE_PENDING. Baseline: 0.32.0rc36; branch feature/supervisor-v2; source baseline 786fbb4.
+Status: IN_PROGRESS / RC40 deployed; actual client identity, owner activation and live acceptance pending; previous status: DEVELOPMENT_COMPLETE ? RC37 deployed; CUSTOMER_ACCEPTANCE_PENDING. Baseline: 0.32.0rc36; branch feature/supervisor-v2; source baseline 786fbb4.
 Objective: finish Stage 14 on existing Simple Supervisor, integrate, build, deploy via Guard, publish to GitHub, document actual results.
 Finish: exact MCP worker identity and browser binding; explicit objective/target-scoped continuation opt-in; idle/remaining detection; correlated deliveries and reports; deterministic simple evidence; EN/HE/RU UI and MCP settings; focused verification, Guard activation and runtime readback; commit/push. Live acceptance: first arithmetic deliverable, idle, one authorized continuation for second deliverable, observed report and stop. Never invent live evidence.
 
@@ -86,3 +86,9 @@ Existing owner UI selects the exact existing embedded tab or confirmed candidate
 
 ## 2026-12-09T21:32:18.377403+02:00 - RC40 focused verification completed; publish and deploy
 4 Stage14 tests passed, 17 deselected; compileall and diff check passed. Next publish scoped commit, Guard independent gate, activate, verify runtime and original supervisor.
+
+## 2026-12-09T21:34:12.4345078+02:00 - RC40 Guard activation checkpoint
+Source 3214e5e7e87b327ca23cad2ce95b2c1cdf213f6f published; candidate 573881792ca1423fa164a36dc78a6a5f rev91, 21/21 mandatory tests passed in 29.45s, receipt 8bb8b9e2ae8400cb0c24c119e38d98d69fb2fbb187571a8cfa44e603f9b70e09. Guard update d1fd797d649241f1917275dd6ec61698 manifest 98a3aeb800107a5f026de9ae51511a2acf7fdf09b5145c6cf4574da603824774 approved; activation pending. Next activate once, verify runtime and exact original supervisor. Do not replay uncertain activation.
+
+## 2026-12-09T21:38:01.452120+02:00 - RC40 deployment verified; live blockers recorded
+RC40 deployed ACTIVE_VERIFIED via Guard update d1fd797d649241f1917275dd6ec61698; candidate 573881792ca1423fa164a36dc78a6a5f rev91; mandatory 21/21 passed in 29.45s. Installed version 0.32.0rc40; Hub and Guard health verified. Source 3214e5e7e87b327ca23cad2ce95b2c1cdf213f6f. Original acceptance supervisor preserved; URL remains null, automatic status and continuation false, remote_sent false. Owned desktop IPC operational in background; direct native CDP list probe returned 8 targets in 0.12s and verified 4 embedded tabs, but subsequent Hub supervisor connection snapshot still reported browser_unavailable. Do not claim a live binding or send. Next: existing worker supplies actual identity if client exposes it; otherwise owner selects exact already-open embedded target in existing Simple Supervisor details (no copied URL) and confirms bounded activation. Missing upstream identity and required owner confirmation are genuine blockers; do not infer target or bypass consent. If Hub inventory fails during activation, inspect its exact transport error. Stage 14 remains IN_PROGRESS.
