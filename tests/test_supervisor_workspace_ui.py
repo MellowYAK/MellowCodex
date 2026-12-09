@@ -30,6 +30,7 @@ def test_workspace_navigation_and_permission_gates(language,tmp_path):
               window.records=[{chat_id:'a',state:'paused',enabled:false,revision:7,reporting_stage:'inactive',worker_observation:{phase:'blocked',report_current:false,changed_at:1}},{chat_id:'b',state:'running',enabled:true,revision:8,reporting_stage:'review_preview',worker_observation:{phase:'report_observed',report_current:true,report_kind:'status_response',request_id:'fixture-receipt',reply_id:'fixture-status-reply'}}];
               records[1].chat_activity={worker:{chat_id:'b',remote_state:'idle',local_state:'no_active_task'},reviewer:{chat_id:'reviewer-fixture',remote_state:'generating',local_state:'no_active_task'}};
               records[1].reviewer_delivery={state:'awaiting_reply',user_id:'review-receipt-fixture'};
+              records[1].mcp_workflow={state:'capability_missing',operation_id:'fixture-operation',reviewer_delivery:{state:'recipient_acknowledged',delivery_id:'fixture-out',sender_chat_id:'b',recipient_chat_id:'reviewer-fixture'},return_delivery:{state:'owner_confirmed_not_worker_acknowledged',delivery_id:'fixture-return',sender_chat_id:'reviewer-fixture',recipient_chat_id:'b'}};
               records[1].verified_steps=['step1'];records[1].missing_criteria_count=2;
               window.cons=[{chat_id:'a',url:'https://chatgpt.com/c/fixture-a',transport:'mcp',revision:7,status:'saved_target_not_bound',binding_matches:false,feedback_authorized:false},{chat_id:'b',url:'https://chatgpt.com/c/fixture-b',transport:'mcp',revision:8,status:'bound_target_present',binding_matches:true,feedback_authorized:true,last_status_advisory_receipt:'fixture-receipt'}];
               window.api=async(path,body)=>{
@@ -79,6 +80,13 @@ def test_workspace_navigation_and_permission_gates(language,tmp_path):
             expect(host.locator(".sv-worker").get_by_text(t("workflow_review_preview"),exact=True)).to_be_visible()
             expect(host.locator('.sv-review-delivery').get_by_text(t('delivery_awaiting_reply'),exact=True)).to_be_visible()
             expect(host.locator('.sv-review-delivery').get_by_text('review-receipt-fixture',exact=True)).to_be_visible()
+            workflow=host.locator('.sv-mcp-workflow')
+            expect(workflow.get_by_text(t('mcp_capability_missing'),exact=True)).to_be_visible()
+            expect(workflow.get_by_text(t('mcp_recipient_acknowledged'),exact=True)).to_be_visible()
+            expect(workflow.get_by_text(t('mcp_owner_confirmed_not_worker_acknowledged'),exact=True)).to_be_visible()
+            expect(workflow.get_by_text('fixture-out',exact=True)).to_be_visible()
+            expect(workflow.get_by_text('fixture-return',exact=True)).to_be_visible()
+            expect(workflow.get_by_text(t('mcp_boundary'),exact=True)).to_be_visible()
             page.screenshot(path=tmp_path/"receipt.png")
             assert page.evaluate("calls.every(c=>c[1]===null)")
             host.get_by_role("button",name=t("back"),exact=True).click()
