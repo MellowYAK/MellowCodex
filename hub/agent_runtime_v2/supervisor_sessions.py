@@ -94,10 +94,16 @@ def session_status(service, chat_id: str) -> dict:
         transcript=BridgeTranscript(service.store)
         connection=transcript.connection(chat_id)
         identity=transcript.identity_status(chat_id)
+        received=state.get("simple_received_worker_url") or identity["conversation_url"] or identity["candidate_url"]
         return dict(worker_identity=identity,identity_exchange=paired_identity(service,chat_id,state),
-            worker_identity_prompt=IDENTITY_PROMPT if not identity["verified"] else None,
+            worker_received_url=received,worker_url_received=bool(received),
+            worker_received_url_verified=bool(received and identity["verified"] and identity["report_status"]!="conflict"),
+            worker_received_url_source=("saved_mcp_locator" if identity["verified"] else
+                "mcp_provision" if state.get("simple_received_worker_url") else "identity_report" if received else None),
+            worker_identity_prompt=IDENTITY_PROMPT if not identity["verified"] and not received else None,
             identity_report_context=transcript.identity_report_context(chat_id),
-            identity_resolution=("saved_locator" if identity["verified"] else
+            identity_resolution=("identity_conflict" if identity["report_status"]=="conflict" else
+                "saved_locator" if identity["verified"] else
                 "candidate_requires_owner_confirmation" if identity["candidate_url"] else
                 "client_identity_unavailable" if identity["report"] is not None else "identity_report_required"),
             worker_transport=connection["transport"],automatic_status_requests=bool(service.status_request_grant(state)),automatic_continuation=bool((service.status_request_grant(state) or {}).get("continue_remaining")),

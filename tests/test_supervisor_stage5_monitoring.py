@@ -756,3 +756,61 @@ def test_simple_stage14_rc40_protected_activate(tmp_path,monkeypatch):
         assert attempts[0]==attempts[1]
         assert log.remote(chat)==url and svc.status_request_grant(svc.read(chat))["continue_remaining"]
     asyncio.run(run())
+
+
+def test_simple_stage14_rc41_receive_worker_url_at_provision(tmp_path,monkeypatch):
+    import asyncio
+    from types import SimpleNamespace
+    import pytest
+    import hub.app as module
+    import hub.mcp_gateway as gateway
+    from hub.store import Store,Conflict
+    from hub.conversations import Conversations
+    from hub.bridge_transcript import BridgeTranscript
+    from hub.agent_runtime_v2.supervisor_service import Supervisor
+    store=Store(tmp_path/"rc41.sqlite3")
+    chats=Conversations(store)
+    project=chats.project(str(tmp_path))["id"]
+    log=BridgeTranscript(store)
+    svc=Supervisor(store)
+    monkeypatch.setattr(module,"store",store)
+    monkeypatch.setattr(module.app.state,"bridge",SimpleNamespace(transcript=log,state={},supervisor=svc),raising=False)
+    async def local(path,data=None,**kw):
+        if path=="/api/mcp/conversation-message":
+            return await module.mcp_conversation_message(module.MCPConversationMessage(**data))
+        chat=path.split("/")[3]
+        assert path.endswith("/supervision/provision")
+        return await module.execution_supervision_provision(chat,module.ExecutionSupervisionProvision(**data))
+    monkeypatch.setattr(gateway,"local",local)
+    async def run():
+        first=await gateway.sync_conversation_message(project,"chatgpt:rc41-opaque","original","Calculate a value")
+        chat=first["chat_id"]
+        parent=first["identity_report_context"]["parent_message_id"]
+        url="https://chatgpt.com/g/g-p-example/c/rc41-worker"
+        kwargs=dict(chat_id=chat,request_message_id=parent,supervision_mode="simple",user_confirmed=True)
+        result=await gateway.execution_supervisor_provision(**kwargs,expected_url=url)
+        assert result["worker_url_received"] and result["worker_received_url"]==url
+        assert result["worker_received_url_source"]=="mcp_provision"
+        assert not result["worker_received_url_verified"] and result["worker_chat_url"] is None
+        assert result["worker_identity"]["candidate_url"]==url
+        assert result["identity_exchange"]["worker"]["candidate_url"]==url
+        assert not result["automatic_status_requests"] and not result["automatic_continuation"] and not result["remote_sent"]
+        assert svc.read(chat)["simple_received_worker_url"]==url and log.remote(chat) is None
+        again=await gateway.execution_supervisor_provision(**kwargs,expected_url=url)
+        assert again["supervisor_id"]==result["supervisor_id"] and again["revision"]==result["revision"]
+        with pytest.raises(Conflict):
+            await gateway.execution_supervisor_provision(**kwargs,expected_url="https://chatgpt.com/c/another")
+        other=await gateway.sync_conversation_message(project,"chatgpt:rc41-other","original","Another task")
+        other_id=other["chat_id"]
+        log.bind_mcp_url(other_id,"https://chatgpt.com/c/linked-other")
+        with pytest.raises(Conflict):
+            await gateway.execution_supervisor_provision(**kwargs,expected_url="https://chatgpt.com/c/linked-other")
+        fresh=await module.execution_supervision_session(chat)
+        assert fresh["worker_received_url"]==url and not fresh["worker_received_url_verified"]
+        assert not log.remote(chat)
+        # Independent client metadata arrives through the original saved key.
+        await gateway.sync_conversation_message(project,"chatgpt:rc41-opaque","next","Continue",conversation_url=url)
+        linked=await module.execution_supervision_session(chat)
+        assert linked["worker_received_url"]==url and linked["worker_chat_url"]==url
+        assert linked["worker_received_url_verified"] and not linked["remote_sent"]
+    asyncio.run(run())

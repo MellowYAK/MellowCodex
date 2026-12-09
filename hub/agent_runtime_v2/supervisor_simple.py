@@ -17,9 +17,28 @@ def interval(v,lo,hi):
 def questions(v):
     if not isinstance(v,list) or not v or any(not isinstance(x,str) or x not in QUESTIONS for x in v) or len(set(v))!=len(v):raise ValueError("Invalid status questions")
     return v
-def provision(svc,chat,current,request,task,items,poll,idle,checks,guidance):
+def provision(svc,chat,current,request,task,items,poll,idle,checks,guidance,*,expected_url=None):
+    # Receive the caller's actual locator as evidence, not as a verified
+    # browser binding or permission. Reuse the canonical link if present.
+    from ..bridge_transcript import conversation_identity
+    transcript=BridgeTranscript(svc.store)
+    identity=transcript.identity_status(chat)
+    saved=identity["conversation_url"]
+    prior=current.get("simple_received_worker_url")
+    received=saved or expected_url or identity.get("candidate_url")
+    if expected_url is not None:
+        incoming=conversation_identity(expected_url)
+        other=transcript.local(expected_url)
+        if other and other!=chat:raise Conflict("Worker URL belongs to another local chat")
+        if transcript.connection(chat)["transport"]!="mcp":raise Conflict("Use the existing MCP worker conversation")
+        if identity["report_status"]=="conflict" or any(conversation_identity(v)!=incoming for v in
+                (saved,prior,identity.get("candidate_url")) if v):
+            raise Conflict("Worker identity differs from recorded locator")
     if current.get("revision") and current.get("state") not in ("done","cancelled","deleted"):
         if not is_simple(current) or (task and task!=current["task_id"]) or (request and request!=current["request_message_id"]):raise Conflict("Another objective owns this supervisor")
+        if received and not prior:
+            if current.get("pending_feedback"):raise Conflict("Reconcile uncertain feedback first")
+            return svc._save(current,simple_received_worker_url=received)
         return current
     if current.get("pending_feedback"):raise Conflict("Reconcile uncertain feedback first")
     if not request:raise ValueError("Choose original request")
@@ -56,7 +75,8 @@ def provision(svc,chat,current,request,task,items,poll,idle,checks,guidance):
         automatic_feedback=False,automatic_review=False,review_provider="local",handoff_mode="manual",
         max_no_progress=3,max_feedback=20,remind_index=False,remind_checkpoint=False,total_feedback=0,feedback_since_progress=0,
         last_activity_at=time.time(),pending_feedback=None,recommend_send=False,verified_steps=[],
-        missing_criteria=[i["id"] for i in deliverables],simple_report=None,simple_report_history=[],simple_reply=None)
+        missing_criteria=[i["id"] for i in deliverables],simple_report=None,simple_report_history=[],simple_reply=None,
+        simple_received_worker_url=received)
     return svc._register_document(chat,task,plan.version if plan else 1,current,doc)
 def configure(s,settings):
     result=dict(settings)

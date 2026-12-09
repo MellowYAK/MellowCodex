@@ -453,10 +453,10 @@ class Supervisor:
         """
         if user_confirmed is not True:
             raise ValueError("Explicit human supervision request required")
-        if expected_url is not None and resolve_target(self.store,expected_url)["chat_id"]!=chat_id:
-            raise Conflict("Selected worker conversation does not match")
         existing=self.read(chat_id)
         mode=supervision_mode or existing.get("supervision_mode","advanced")
+        if mode!="simple" and expected_url is not None and resolve_target(self.store,expected_url)["chat_id"]!=chat_id:
+            raise Conflict("Selected worker conversation does not match")
         if mode not in ("simple","advanced"):
             raise ValueError("Unknown supervision mode")
         if existing.get("revision") and existing.get("state") not in ("done","cancelled","deleted") and mode!=existing.get("supervision_mode","advanced"):
@@ -465,7 +465,7 @@ class Supervisor:
             if auto_reviewer or reviewer_instruction or review_provider not in (None,"local"):
                 raise ValueError("Simple does not use an independent reviewer")
             return simple.provision(self,chat_id,existing,request_message_id,anchor_task_id,
-                deliverables,poll_interval_seconds,idle_seconds,status_questions,guidance)
+                deliverables,poll_interval_seconds,idle_seconds,status_questions,guidance,expected_url=expected_url)
         if any(x is not None for x in (deliverables,poll_interval_seconds,idle_seconds,status_questions)):
             raise ValueError("Simple settings require Simple mode")
         if type(auto_reviewer) is not bool:
