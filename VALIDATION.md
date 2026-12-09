@@ -1822,3 +1822,20 @@ Automatic reviewer creation before worker linking, saved reviewer selection and 
 ### RC36 Simple Supervisor (Stage 12)
 
 Source compileall and 20 focused tests passed. Guard locale and runtime updates ACTIVE_VERIFIED (16 and 17 tests respectively); MCP runtime readback 0.32.0rc36. See SIMPESUPERVIZR.MD for exact IDs, limits and remaining acceptance.
+
+## 2026-12-09T14:31:05+02:00 ? deployment checkpoint: BLOCKED_DEPLOYMENT
+
+Source RC37: 42f3ee85169464615cd0cefa330ebd5bc5fa015e, published and remote HEAD verified. 29 changed files including documentation. Build: compileall passed; focused Stage14 test passed. Exact full Guard candidate revision 88 (11 runtime/test paths), candidate df45380ab58d4c93a13b1002b897426a, 18/18 tests passed in 34.97s, verified receipt ace3e0e8735bd9bbb8e95047382e486bafaa4816454397b7e0c403668bb90201. Prepared update c7490348a2f64293bb4f1b02bae85477, manifest 5594e39e91bf52a7f7d6ac2c38aa5067c04d89f54f8897f441a8218f317bc885, approved=true, not activated.
+Initial locale-only candidate rev87 passed 17 tests; activation update 567d40112779466bafd24a68c071ad86 failed health, recovery completed ROLLED_BACK. Guard still reports healthy=false / health_basis=unverified; independent public relay probe HTTP 503 while local Hub/MCP round trip works. Supported relay repair call returned INVALID_ARGUMENT, no repair success observed. Installed hub/__init__.py readback RC36. No further activation while the same health blocker remains. No Guard policy or owner authorization changes.
+
+### Implemented vs verified
+- Implemented: exact worker identity/connection, bounded continuation opt-in, idle/remaining detection, delivery/report correlation, arithmetic evidence, localized UI, read-only MCP grant state. Source checks and mandatory fixtures passed; actual end-to-end browser continuation and visual UI not verified.
+- Working baseline: RC36 local Hub/MCP responded after rollback. Guard independent health remains unverified.
+- Missing: successful RC37 activation and runtime readback; live two-deliverable acceptance with actual owner UI opt-in; no new installer/dependency upgrade requested.
+- Security: continuation authorization stays in authenticated owner UI; MCP can inspect state but cannot grant it. Do not bypass or simulate approval.
+
+### Resume exactly here
+1. Read Guard status and inspect prepared update c7490348a2f64293bb4f1b02bae85477. Resolve independent health/relay failure through supported service controls, without changing permissions or network configuration.
+2. If Guard health is verified and exact approved manifest is still current, activate that existing prepared update once with its recorded approval, then verify ACTIVE_VERIFIED and runtime RC37. Do not rebuild/retest unchanged candidate or replay the rolled-back locale update.
+3. Record deployment in VER/14/VERSIONINFO.md, VER/VERSIONINFO.md, VALIDATION, CHANGELOG, README and SIMPESUPERVIZR; commit/push. Complete original live acceptance only with exact worker identity and owner consent; do not claim success without observed delivery/report/stop.
+4. Future: improve cross-provider addressed exchange/correlation only when supported and explicitly scoped; no additional numbered stage or schedule approved.
