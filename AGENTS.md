@@ -29,6 +29,8 @@ The user authorizes publishing this project to https://github.com/MellowYAK/Mell
 
 ## VER stage continuity protocol
 
+- Read the repository-root `VERSION_CONTINUITY_PROTOCOL_HE.md` before every development task, together with `VER/VERSIONINFO.md` and the existing stage record; follow its checkpoint, evidence, publication and handoff requirements.
+
 - Before starting or resuming any numbered stage, open VER/<stage>/VERSIONINFO.md in the existing feature worktree. Create it if absent. Record the human objective, scope, finish criteria, baseline version/branch, and exact next step before changing source.
 - Update the same file after each meaningful start/completion/failure, before deployment, after deployment, and before ending a session. Record timestamps, changed paths, actual evidence, working vs unverified vs broken features, blockers and the next concrete action. Preserve prior history; never reset a stage merely because the provider/chat changed.
 - Stage numbers and release versions are independent. Keep VER/VERSIONINFO.md as a release/stage index; when a new release is made, append the version, included stages, capabilities, validation, deployment and remaining limitations. Multiple stages may share a release. Do not invent historical status.
