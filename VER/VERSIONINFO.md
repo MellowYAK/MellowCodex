@@ -1,0 +1,71 @@
+# MellowCodex release / stage index
+
+Stage numbers are independent of release versions. Read the numbered VERSIONINFO.md before continuing.
+
+## Current
+- Stage 14: [checkpoint](14/VERSIONINFO.md), in progress; active baseline 0.32.0rc36.
+
+## Historical Git evidence (not proof of live acceptance)
+- 786fbb4 Record RC36 deployment and Simple Supervisor continuation
+- 33fb1f6 Add Simple Supervisor stage 12 (0.32.0rc36)
+- 0e285f2 docs: record RC35 deployment and actual installed UI observation
+- e5fbaee RC35: integrate confirmed MCP return with existing advisory receipt
+- b6d6b41 docs: record verified RC34 activation and remaining Stage 11 limits
+- 09096b9 RC34: integrate existing MCP delivery receipts into localized supervisor workspace
+- a9df421 docs: record RC33 deployment, six Stage 11 gaps and final goal
+- 6e74802 RC33: persist Stage 11 reviewer intent and scoped delivery receipt provenance
+- 495fed8 docs: record deployed RC32 MCP-only recipient exchange
+- 4ced433 Stage 10 RC32: owner-approved recipient-bound MCP-only advisory exchange
+- 8bdd967 docs: record RC31 Stage 10 deployed identity exchange and remaining live acceptance
+- ac8832b Stage 10 RC31: preserve existing review previews during reciprocal identity exchange
+- 4114c08 docs: record Stage 9 RC30 browser lifecycle deployment
+- 916a1fc Stage 9: embedded browser lifecycle and independent conversation observation (RC30)
+- 30be994 docs: standardize release history and record RC29 active deployment
+- 180251f docs: record successful RC29 Stage 8 deployment after restart
+- f3ed72c docs: record Stage 8 RC29 source and Guard recovery blocker
+- 711ac87 Stage 8: reconcile model and browser conversation identity (RC29)
+- 81fe814 docs: record Stage 8 RC28 deployment and successful persisted association
+- ffc4dc9 Stage 8: preserve durable reviewer association and exact reconnect (RC28)
+- 3048757 Stage 8: persist final conversation identity and recover exact delivered reviewer (RC27)
+- 736cd81 docs: record Stage 8 RC26 deployment and unresolved live linking
+- 3a3728e Fix Stage 7 reviewer binding after delivered bootstrap (RC26)
+- e88c126 docs: record completed Stage 7 RC25 deployment
+- bc5fa36 Stage 7: automatic, saved and manual reviewer selection (RC25)
+- bc80ace Record RC24 deployment and live acceptance blocker
+- 513f73a Supervisor RC24: require first exact remote worker report
+- 58ff332 Record verified RC23 stage 5 deployment
+- 48efbce Supervisor RC23: integrate activity and evidence in existing workspace
+- a9913d5 Record verified RC22 stage 4 deployment
+- 31ff978 Supervisor RC22: task lifecycle and verified completion boundary
+- cb69dba Record verified RC21 stage 3 deployment
+- a1d7af3 Supervisor RC21: schedule approved exact reviewer evidence delivery
+- ec88673 Record verified RC20 stage 2 deployment
+- a81ef21 Supervisor RC20: bounded automatic status-only requests
+- 80c76bd Record verified RC19 reporting deployment
+- d788488 Supervisor RC19: integrate linked worker report intake
+- 624900a Record verified RC18 Guard deployment
+- a515d98 Supervisor RC18: observe linked chat activity independently
+- 4abfb3b Record RC17 Guard verified deployment
+- 51a45ec Integrate Supervisor V2 reporting and final review RC17
+- 6bc3642 Accept Stage 6 with real local review during active execution
+- fef5f2e Record live Stage 6 acceptance and review route repair
+- 2cf7fa6 Record Stage 6 active review deployment evidence
+- 1100506 Record Stage 6 session interface activation
+- 235eb7f Record Guard product scope and Stage 5 activation
+- 5f99609 Keep Stage 5 evidence monitoring independent of active work
+- b41cf3c Document Stage 4.6 live MCP advisory acceptance and handoff
+- 55544b9 Record Stage 4.5 Guard deployment verification
+- 934a648 Complete scoped Stage 4.4 MCP status activation
+- e628ca1 Document stage 4.3 second-session consent verification
+- 9e61c05 Record Stage 4.3 deployment and desktop launch
+- 5ccd55c Record mandatory candidate gate for Stage 4.3 activation
+- b94ae54 Record active Guard and deferred Stage 4.3 install
+- 23b856c Record Stage 4.3 code handoff and inactive runtime
+- bf7346d Document Stage 4.3 protected dispatch blocker
+- d6732cd Record restored MCP lifecycle and Stage 4.3 boundary
+- 3fa85b4 Prepare Supervisor V2 owner trust boundary and OAuth identity validation
+
+See CHANGELOG.md, VALIDATION.md and SIMPESUPERVIZR.MD for recorded release capabilities and actual deployment evidence. Historical gaps remain unknown.
+
+## RC37 candidate
+- Stage 14: source prepared; build, Guard activation and publication pending. Historical stage folders created only where Git messages explicitly identify a stage.

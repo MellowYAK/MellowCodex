@@ -600,18 +600,18 @@ function reviewPanel(r){
      await load();
    }catch(e){if(seq===generation){error=String(e.message||e);busy=false;render()}}
  }
- async function statusRequests(r){
+ async function statusRequests(r,continuation=false){
    if(busy||!r?.connection?.url)return;
-   const enabled=!r.automatic_status_requests;
-   if(!confirm(t(enabled?'auto_status_confirm':'auto_status_disable_confirm')))return;
+   const enabled=continuation?!r.automatic_continuation:!r.automatic_status_requests;
+   if(!confirm(t(enabled?(continuation?'simple_continue_confirm':'auto_status_confirm'):'auto_status_disable_confirm')))return;
    const seq=++generation;busy=true;error='';render();
    try{
      const fresh=await api(route(r.chat_id)),con=fresh.connection||{},s=fresh.state||{};
      if(seq!==generation)return;
      if(con.url!==r.connection.url||s.revision!==r.revision)throw Error(t('changed_during_observation'));
-     const result=await api(route(r.chat_id)+'/status-requests',{expected_revision:s.revision,expected_url:con.url,enabled,user_confirmed:true});
+     const result=await api(route(r.chat_id)+'/status-requests',{expected_revision:s.revision,expected_url:con.url,enabled,continue_remaining:continuation&&enabled,user_confirmed:true});
      if(seq!==generation)return;
-     if(result.remote_sent!==false||result.continuation_authorized!==false||result.automatic_status_requests!==enabled)throw Error(t('pending'));
+     if(result.remote_sent!==false||result.continuation_authorized!==(continuation&&enabled)||result.automatic_status_requests!==enabled)throw Error(t('pending'));
      await load();
    }catch(e){if(seq===generation){error=String(e.message||e);busy=false;render()}}
  }
@@ -692,6 +692,8 @@ function reviewPanel(r){
    if(d.repeated_action_ids?.length)p.append(field('simple_repeated',d.repeated_action_ids.map(x=>x.join(', ')).join('\n')));
    if(d.unmatched_evidence_ids?.length)p.append(field('simple_unmatched',d.unmatched_evidence_ids.join(', ')));
    if(d.status_receipt)p.append(field('receipt_id',d.status_receipt));
+   if(d.last_delivery)p.append(field('simple_last_delivery',d.last_delivery.text),field('observed',new Date(d.last_delivery.sent_at*1000).toLocaleString(lang)),chip(d.delivery_response?'simple_delivery_answered':'simple_delivery_sent',d.delivery_response?'good':'warn'));
+   p.append(field('chat_id',r.chat_id),field('target',r.connection?.url),chip(r.automatic_continuation?'simple_continue_on':'simple_continue_off',r.automatic_continuation?'good':'neutral'),btn(r.automatic_continuation?'simple_continue_off':'simple_continue_on',()=>statusRequests(r,true),'',busy||!r.enabled||!r.connection?.feedback_authorized||!r.connection?.binding_matches));
    const poll=el('input'),idle=el('input'),guide=el('textarea');
    poll.type=idle.type='number';poll.min=5;poll.max=300;poll.value=d.poll_interval_seconds||15;idle.min=10;idle.max=3600;idle.value=d.idle_seconds||120;guide.value=d.guidance||'';guide.maxLength=900;
    for(const [key,input] of [['simple_poll',poll],['simple_idle',idle],['simple_guidance',guide]]){const l=node('label',key);l.append(input);p.append(l)}

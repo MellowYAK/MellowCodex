@@ -213,6 +213,7 @@ class Supervisor:
             result[-1]["supervision_mode"]=state.get("supervision_mode","advanced")
             if simple.is_simple(state):result[-1]["simple"]=simple.projection(self,state)
             result[-1]["automatic_status_requests"]=bool(self.status_request_grant(state))
+            result[-1]["automatic_continuation"]=bool((self.status_request_grant(state) or {}).get("continue_remaining"))
             result[-1]["reporting_stage"]=self.reporting_stage(state)
             result[-1]["chat_activity"]=self.activity_summary(state)
             result[-1]["reviewer_delivery"]=self.workspace_reviewer_delivery(state)
@@ -598,7 +599,7 @@ class Supervisor:
                 raise Conflict("Conversation changed; disable external feedback and explicitly opt in again")
             settings["feedback_url"]=feedback_url
         if settings.get("automatic_feedback") is False:
-            settings.update(feedback_url=None,recommend_send=False,handoff_mode="manual")
+            settings.update(feedback_url=None,recommend_send=False,handoff_mode="manual",automatic_status_grant=None)
         if settings.get("enabled") is False:
             settings.update(state="paused",reason="user_stop",recommend_send=False,
                             automatic_feedback=False,feedback_url=None,handoff_mode="manual")
@@ -1061,11 +1062,13 @@ class Supervisor:
     def status_request_identity(state,url):
         identity={"task_id":state["task_id"],"plan_version":state["plan_version"],
                 "request_message_id":state["request_message_id"],"url":url}
-        if simple.is_simple(state):identity["status_questions"]=state.get("status_questions",[])
+        if simple.is_simple(state):
+            identity.update(status_questions=state.get("status_questions",[]),local_chat_id=state["chat_id"],
+                supervisor_id=hashlib.sha256((state["chat_id"]+":"+state["task_id"]).encode()).hexdigest()[:32])
         return identity
 
     def status_request_grant(self,state):
-        """Current bounded status-only consent; never continuation authority."""
+        """Current objective-bound status grant; continuation only with explicit Simple owner opt-in."""
         grant=state.get('automatic_status_grant') or {}
         chat=state['chat_id'];transcript=BridgeTranscript(self.store)
         url=transcript.remote(chat)
@@ -1078,11 +1081,12 @@ class Supervisor:
             return None
         return grant
 
-    def configure_status_requests(self,chat_id,revision,url,enabled):
+    def configure_status_requests(self,chat_id,revision,url,enabled,*,continue_remaining=False):
         """Called only by the existing authenticated owner UI confirmation route."""
         state=self.read(chat_id);transcript=BridgeTranscript(self.store)
         if state['revision']!=revision or not revision:raise Conflict('Read the current supervisor revision')
-        if type(enabled) is not bool:raise ValueError('Expected boolean')
+        if type(enabled) is not bool or type(continue_remaining) is not bool:raise ValueError('Expected boolean')
+        if continue_remaining and not simple.is_simple(state):raise Conflict('Bounded continuation is only available for Simple')
         if not enabled:return self._save(state,automatic_status_grant=None)
         if not (state.get('enabled') and state.get('automatic_feedback') and url
                 and state.get('feedback_url')==url and transcript.remote(chat_id)==url
@@ -1090,9 +1094,9 @@ class Supervisor:
                 and not state.get('pending_feedback')):
             raise Conflict('Exact enabled MCP worker and owner feedback consent required')
         existing=self.status_request_grant(state)
-        if existing:return state
+        if existing and bool(existing.get('continue_remaining'))==continue_remaining:return state
         return self._save(state,automatic_status_grant={'identity':self.status_request_identity(state,url),
-            'used':0,'limit':state['max_feedback'],'issued_at':time.time()})
+            'continue_remaining':continue_remaining,'used':0,'limit':state['max_feedback'],'issued_at':time.time()})
 
     def reserve_status_request(self,state,reply_id):
         grant=self.status_request_grant(state)
@@ -1155,7 +1159,7 @@ class Supervisor:
                 status_receipt=self.status_request_receipt(state)
                 status_response=bool(status_receipt and user.get("id")==status_receipt)
                 anchored=bool(user.get("id") and (
-                    status_response or user["id"]==state.get("last_feedback_receipt") or
+                    status_response or (simple.is_simple(state) and simple.delivery_for(self,state,user["id"])) or user["id"]==state.get("last_feedback_receipt") or
                     " ".join(str(user.get("text","")).split())==" ".join(goal.split())))
                 if aligned:
                     observation.update(remote_state="idle",phase="report_unconfirmed")

@@ -295,6 +295,19 @@ class BridgeController:
                    and any(t.get("id")==getattr(self.bridge,"tab_id",None)
                            for t in matching))
             if bound:
+                if state.get("supervision_mode")=="simple":
+                    try:
+                        page=await self.bridge.read()
+                        users=page.get("user_messages") or [];replies=page.get("replies") or []
+                        result["send_ready"]=bool(result["feedback_authorized"] and page.get("url")==url
+                            and page.get("composer") and page.get("generating") is False and users and replies
+                            and users[-1].get("id") and replies[-1].get("user_id")==users[-1]["id"]
+                            and not page.get("draft","").strip()
+                            and not any(page.get(k) for k in ("overlay","login_required","rate_limited","approval_required","policy_blocked","user_paused","conversation_load_error"))
+                            and not self.state.get("supervisor_feedback")
+                            and self.supervisor.read(chat_id)["revision"]==state["revision"])
+                    except (OSError,RuntimeError,ValueError,TimeoutError):
+                        pass
                 return dict(result,status="bound_target_present",binding_matches=True)
             return dict(result,status="ambiguous_target" if len(matching)>1
                         else "saved_target_not_bound")
@@ -444,7 +457,7 @@ class BridgeController:
                     and not self.supervisor.feedback_delivery_pending()
                     and current.get("reason") not in ("task_requires_attention","unreconciled_action","active_execution")
                     and not any(not job.done() for job in self.engine.jobs.values()))
-            if (not expected_url or not authorized() or self.state.get("pending_outbound_text")
+            if (not expected_url or not authorized() or self.state.get("supervisor_feedback") or self.state.get("pending_outbound_text")
                     or getattr(self.bridge,"pending",None)
                     or (self.transcript.session(chat_id) or {}).get("pending_outbound_text")):
                 raise Conflict("Current bound conversation or authorization unavailable")
@@ -464,7 +477,9 @@ class BridgeController:
                     or saved_session.get("last_status_advisory_reply")==reply_id):
                 raise Conflict("An advisory was already attempted for this reply; no retry")
             current=self.supervisor.read(chat_id)
-            if users[-1]["id"]==self.supervisor.status_request_receipt(current):
+            from .agent_runtime_v2 import supervisor_simple as simple
+            continuation=bool(automatic_turn is not None and simple.is_simple(current) and (self.supervisor.status_request_grant(current) or {}).get("continue_remaining"))
+            if users[-1]["id"]==self.supervisor.status_request_receipt(current) and not continuation:
                 raise Conflict("A status response is not a new work turn; no repeated status request")
             if automatic_turn is not None:
                 if (automatic_turn!=(users[-1]['id'],reply_id)
@@ -474,6 +489,7 @@ class BridgeController:
                 # An unrelated human turn is never treated as a missing report.
                 goal=current['simple_goal'] if current.get('supervision_mode')=='simple' else self.supervisor.plan(current).goal
                 if not (users[-1]['id']==current.get('last_feedback_receipt') or
+                        (continuation and simple.delivery_for(self.supervisor,current,users[-1]['id'])) or
                         ' '.join(str(users[-1].get('text','')).split())==' '.join(goal.split())):
                     raise Conflict('Status turn is not anchored to this objective')
                 reserved=self.supervisor.reserve_status_request(current,reply_id)
@@ -493,7 +509,12 @@ class BridgeController:
                      "Please acknowledge this status only and report work already performed, observed evidence IDs or files, open items and blockers. If nothing was executed, report that. Do not execute tools, resume work, change permissions or request another turn.")
             if current.get("supervision_mode")=="simple":
                 from .agent_runtime_v2.supervisor_simple import status_message
-                message=status_message(current)
+                report=(current.get("simple_report") or {}).get("report") or {}
+                entry=current.get("simple_report") or {}
+                continuation=bool(continuation and report.get("status")=="in_progress" and report.get("remaining")
+                    and not report.get("blockers") and entry.get("source")=="browser"
+                    and entry.get("reply_id")==reply_id and entry.get("basis")==self.supervisor.worker_report_basis(current))
+                message=status_message(current,continue_remaining=continuation)
             self.state["last_status_advisory_reply"]=reply_id
             self.state["last_status_advisory_receipt"]=None
             self.state["last_status_advisory_response"]=None
@@ -512,10 +533,17 @@ class BridgeController:
                 self.record_send_failure(exc)
                 raise
             self.state["last_status_advisory_receipt"]=user_id
+            if simple.is_simple(current):
+                history=list(self.state.get("simple_deliveries") or [])
+                history.append({"objective":self.supervisor.status_request_identity(current,expected_url),
+                    "receipt":user_id,"parent_reply_id":reply_id,"text":message,
+                    "continue_remaining":continuation,"completed_before":((current.get("simple_report") or {}).get("report") or {}).get("completed",[]),
+                    "sent_at":time.time()})
+                self.state["simple_deliveries"]=history[-100:]
             self.state.pop("supervisor_feedback",None)
             self.save()
             return {"chat_id":chat_id,"url":expected_url,"sent":True,"receipt":user_id,
-                    "advisory_only":True,"automatic_continuation":False}
+                    "advisory_only":not continuation,"automatic_continuation":continuation}
 
     async def listen(self,project_id,max_steps=8,initial_request=None,chat_id=None,already_locked=False):
         if self.state.get('pending_outbound_text'):

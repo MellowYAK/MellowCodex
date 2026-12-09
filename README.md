@@ -1,3 +1,10 @@
+## 0.32.0rc37 ? Stage 14 (2026-12-09)
+
+- Extend the existing Simple Supervisor with reciprocal MCP worker identity, exact existing browser binding, and explicit owner-approved objective/target-bound continuation of remaining deliverables.
+- Correlate idle worker reports and delivery receipts, display actual send/response evidence, verify explicit bounded integer multiplication results, and preserve Advanced behavior.
+- Localized EN/HE/RU controls. MCP session status exposes current grant state; enabling continuation still requires the authenticated local owner UI, not a model assertion or MCP key.
+- Add VER stage checkpoints and release index; preserve previous work and record actual validation separately. Live acceptance and Guard activation pending until observed.
+
 ## 0.32.0rc17 - Supervisor V2 reporting preview
 
 The existing Supervisor workspace now correlates worker reports with current task evidence and observed message receipts, prepares a local review preview, and collects an already authorized bound reviewer reply. Explicit autonomous ChatGPT handoff waits for the independently observed and owner-confirmed final review. The existing status-only request and evidence-sharing approval routes remain required. Unattended new status requests and review disclosure are not authorized by a generic handoff setting. RC17 installed through Guard update 4babac05cf814a45be4e053227fbf1ed (ACTIVE_VERIFIED); exact staged gate passed 10 tests, installed version 0.32.0rc17 and Hub/MCP health verified. New live two-chat acceptance remains outstanding.

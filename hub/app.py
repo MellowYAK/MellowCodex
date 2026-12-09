@@ -468,17 +468,18 @@ async def execution_supervision_feedback_bind(chat_id:str,body:SupervisorFeedbac
 
 class SupervisorStatusRequests(SupervisorFeedbackBind):
     enabled:bool
+    continue_remaining:bool=False
 
 
 @app.post('/api/chats/{chat_id}/supervision/status-requests')
 async def execution_supervision_status_requests(chat_id:str,body:SupervisorStatusRequests,request:Request):
     _require_review_owner_ui(request)
     if not body.user_confirmed:
-        raise Conflict("Explicit local confirmation of bounded status-only requests is required")
+        raise Conflict("Explicit local confirmation of bounded status requests or Simple continuation is required")
     service=app.state.bridge.supervisor
-    state=service.configure_status_requests(chat_id,body.expected_revision,body.expected_url,body.enabled)
+    state=service.configure_status_requests(chat_id,body.expected_revision,body.expected_url,body.enabled,continue_remaining=body.continue_remaining)
     return {"automatic_status_requests":bool(service.status_request_grant(state)),
-            "revision":state['revision'],"remote_sent":False,"continuation_authorized":False}
+            "revision":state['revision'],"remote_sent":False,"continuation_authorized":bool((service.status_request_grant(state) or {}).get("continue_remaining"))}
 
 
 @app.post('/api/chats/{chat_id}/supervision/status-advisory')
@@ -604,8 +605,8 @@ async def execution_supervision_worker_connect(chat_id:str,body:SupervisorWorker
         raise ValueError("Explicit user authorization to open the exact worker conversation required")
     identity=conversation_identity(body.expected_url)
     state=supervisor.read(chat_id)
-    if not state.get("enabled") or state.get("review_provider")!="chatgpt":
-        raise Conflict("Current active ChatGPT supervision required")
+    if not state.get("enabled") or (state.get("review_provider")!="chatgpt" and state.get("supervision_mode")!="simple"):
+        raise Conflict("Current active ChatGPT worker supervision required")
     if engine.lock.locked():raise Conflict("Browser busy; no tab opened")
     async with engine.lock:
         state=supervisor.read(chat_id)
@@ -659,8 +660,15 @@ async def execution_supervision_worker_connect(chat_id:str,body:SupervisorWorker
         sample=(await browser.observe_linked_conversations({url})).get(url)
         ready=bool(sample and sample.get("composer") and not any(sample.get(k) for k in
                    ("login_required","conversation_load_error","rate_limited","overlay")))
+        bound=False
+        if ready and state.get("supervision_mode")=="simple":
+            # Existing connection path, no send or feedback grant.
+            await bridge.select_context(chat_id,feedback_only=True,existing_only=True)
+            observed=await bridge.bridge.read()
+            bound=bool(observed.get("url")==url and observed.get("composer")
+                and bridge.state.get("chat_id")==chat_id and bridge.bridge.bound_url==url)
         return {"identity_exchange":paired_identity(supervisor,chat_id),
-                "worker_browser_observed":bool(sample),"worker_browser_ready":ready,
+                "binding_verified":bound,"worker_browser_observed":bool(sample),"worker_browser_ready":ready,
                 "opened":bool(opened),"remote_sent":False,
                 "target_id":matches[0]["id"] if matches else (opened or {}).get("opened_target_id"),
                 "state":"observed" if ready else "observation_required",

@@ -58,7 +58,7 @@ def configure(s,settings):
     if "simple_guidance" in result and (not isinstance(result["simple_guidance"],str) or len(result["simple_guidance"])>900):raise ValueError("Invalid guidance")
     return result
 def contract(s):
-    return {"schema_version":1,"mission_id":s["task_id"],"plan_version":s["plan_version"],"status_values":list(STATUSES),"deliverables":s["deliverables"],
+    return {"schema_version":1,"mission_id":s["task_id"],"plan_version":s["plan_version"],"local_chat_id":s["chat_id"],"original_request_id":s["request_message_id"],"supervisor_id":hashlib.sha256((s["chat_id"]+":"+s["task_id"]).encode()).hexdigest()[:32],"status_values":list(STATUSES),"deliverables":s["deliverables"],
         "example":{"mission_status":{"schema_version":1,"mission_id":s["task_id"],"plan_version":s["plan_version"],"status":"in_progress","completed":[],"remaining":[i["id"] for i in s["deliverables"]],"blockers":[],"evidence_action_ids":[]}},
         "instruction":"Reply normally; append one final JSON mission_status object after a work unit, completion or blocker. Report actual work only."}
 def parse(text,s):
@@ -90,6 +90,29 @@ def parse(text,s):
     except (ValueError,TypeError,KeyError,RecursionError):return None
 
 
+def delivery_for(svc,s,receipt):
+    transcript=BridgeTranscript(svc.store)
+    url=transcript.remote(s["chat_id"])
+    if not url or transcript.local(url)!=s["chat_id"]:return None
+    identity=svc.status_request_identity(s,url)
+    session=transcript.session(s["chat_id"]) or {}
+    return next((d for d in reversed(session.get("simple_deliveries",[]))
+        if d.get("receipt")==receipt and d.get("objective")==identity),None)
+
+def arithmetic_evidence(s,text,report):
+    # Verify only explicit, bounded integer multiplication answers in an
+    # independently observed, correlated browser reply. No eval or model.
+    results=[]
+    for item in s["deliverables"]:
+        if item["id"] not in report["completed"]:continue
+        expr=re.fullmatch(r"(?:calculate\s+|חשב\s+)?(\d{1,9})\s*(?:\*|×|x|כפול)\s*(\d{1,9})\s*[.?]?",item["text"],re.I)
+        if not expr:continue
+        a,b=map(int,expr.groups())
+        answers=re.findall(r"(?<!\d)"+str(a)+r"\s*(?:\*|×|x|כפול)\s*"+str(b)+r"\s*=\s*(\d{1,18})(?![\d.,])",text,re.I)
+        if answers and all(int(v)==a*b for v in answers):
+            results.append(item["id"])
+    return results
+
 def ingest(svc,s,text,source,reply_id,parent_id,anchored=False,sequence=None,code_blocks=None):
     if not is_simple(s) or not s.get("enabled"):return s
     identity=dict(source=source,reply_id=reply_id,parent_id=parent_id,sha256=digest(text))
@@ -105,10 +128,19 @@ def ingest(svc,s,text,source,reply_id,parent_id,anchored=False,sequence=None,cod
     stamp=time.time()
     changes={"simple_reply":{**identity,"sequence":sequence,"observed_at":stamp,"status":"unassociated" if not anchored else "structured" if report else "prose"}}
     if report and anchored:
-        if previous and ((previous.get("source")!=source and previous.get("reply_id")!=reply_id) or (previous.get("reply_id")==reply_id and previous.get("sha256")!=identity["sha256"])):
+        history=s.get("simple_report_history") or []
+        duplicate=any(e.get("source")==source and e.get("reply_id")==reply_id for e in history)
+        same_report=previous.get("report")==report
+        correlated=bool(delivery_for(svc,s,parent_id))
+        if duplicate:
+            return s
+        if previous and ((previous.get("source")!=source and not same_report and not correlated) or (previous.get("reply_id")==reply_id and previous.get("sha256")!=identity["sha256"])):
             changes["simple_unassociated_report"]={**identity,"report":report,"reason":"turn_order_unknown"}
-        elif not previous or previous.get("reply_id")!=reply_id or previous.get("sha256")!=identity["sha256"]:
-            entry={**identity,"report":report,"observed_at":stamp,"sequence":sequence,"basis":svc.worker_report_basis(s)}
+        elif same_report and previous.get("source")=="browser" and source=="mcp":
+            return s
+        else:
+            entry={**identity,"report":report,"observed_at":stamp,"sequence":sequence,"basis":svc.worker_report_basis(s),
+                "verified_deliverables":arithmetic_evidence(s,text,report) if source=="browser" else []}
             changes.update(simple_report=entry,simple_report_history=(list(s.get("simple_report_history") or [])+[entry])[-50:])
             if any((previous.get("report") or {}).get(k)!=report.get(k) for k in ("completed","remaining","evidence_action_ids")):changes["simple_last_progress_at"]=stamp
     return svc._save(s,**changes)
@@ -118,10 +150,18 @@ def ingest_mcp(svc,chat,message_id,parent_message_id):
     with svc.store.connect() as db:
         row=db.execute("SELECT rowid AS seq,* FROM bridge_messages WHERE chat_id=? AND dedupe_key=? AND speaker='chatgpt'",(chat,chat+":mcp-message:"+message_id)).fetchone()
         if not row:return s
-        parent=db.execute("SELECT id,dedupe_key FROM bridge_messages WHERE chat_id=? AND speaker='user' AND rowid<? ORDER BY rowid DESC LIMIT 1",(chat,row["seq"])).fetchone()
+        parent=db.execute("SELECT id,dedupe_key,text FROM bridge_messages WHERE chat_id=? AND speaker='user' AND rowid<? ORDER BY rowid DESC LIMIT 1",(chat,row["seq"])).fetchone()
         latest=db.execute("SELECT MAX(rowid) FROM bridge_messages WHERE chat_id=? AND speaker IN ('user','chatgpt')",(chat,)).fetchone()
     if row["created"]<s["request_created"] or row["seq"]!=latest[0]:return s
-    anchored=bool(parent and parent["id"]==s["request_message_id"] and parent_message_id and parent_message_id in (parent["id"],(parent["dedupe_key"] or "").removeprefix(chat+":mcp-message:")))
+    parent_matches=bool(parent and parent_message_id and parent_message_id in (parent["id"],(parent["dedupe_key"] or "").removeprefix(chat+":mcp-message:")))
+    anchored=bool(parent_matches and parent["id"]==s["request_message_id"])
+    if not anchored and parent_message_id:
+        # A later MCP turn must identify an actual recorded delivery, not just
+        # repeat the mission ID or claim to be a continuation.
+        receipt=svc.status_request_receipt(s)
+        delivery=delivery_for(svc,s,receipt)
+        anchored=bool(delivery and ((parent_message_id==receipt and parent and parent["id"]==s["request_message_id"])
+            or (parent_matches and parent["text"]==delivery.get("text"))))
     return ingest(svc,s,row["text"],"mcp",message_id,parent_message_id,anchored,row["seq"])
 def projection(svc,s):
     report=(s.get("simple_report") or {}).get("report") or {}
@@ -137,7 +177,9 @@ def projection(svc,s):
         plan=saved[0];now=utc(time.time())
         result=verify_plan(plan,svc.evidence(s,plan,tasks,now),at=now)
         verified={sid for sid,ok in result.steps if ok};plan_verified=result.completed
-    items=[{**i,"reported":"completed" if i["id"] in completed else "remaining" if i["id"] in remaining else "omitted","verified":bool(i.get("step_id") in verified)} for i in s["deliverables"]]
+    browser_verified={v for entry in s.get("simple_report_history",[]) if entry.get("source")=="browser"
+        for v in entry.get("verified_deliverables",[])}
+    items=[{**i,"reported":"completed" if i["id"] in completed else "remaining" if i["id"] in remaining else "omitted","verified":bool(i.get("step_id") in verified or i["id"] in browser_verified)} for i in s["deliverables"]]
     conflict=report.get("status")=="mission_done" and (any(i["reported"]!="completed" for i in items) or bool(report.get("blockers")))
     signatures={}
     for a in actions:
@@ -147,9 +189,12 @@ def projection(svc,s):
     return dict(goal=s["simple_goal"],deliverables=items,report=s.get("simple_report"),last_reply=s.get("simple_reply"),
         unassociated_report=s.get("simple_unassociated_report"),last_progress_at=s.get("simple_last_progress_at"),
         poll_interval_seconds=s["poll_interval_seconds"],idle_seconds=s["idle_seconds"],status_questions=s["status_questions"],guidance=s.get("simple_guidance",""),
-        completion_conflict=conflict,goal_verified=bool(plan_verified and items and all(i["verified"] and i["reported"]=="completed" for i in items) and report.get("status")=="mission_done" and not conflict),
+        completion_conflict=conflict,goal_verified=bool((plan_verified or not saved) and items and all(i["verified"] and i["reported"]=="completed" for i in items) and report.get("status")=="mission_done" and not conflict),
         reported_evidence_ids=[v for v in report.get("evidence_action_ids",[]) if v in action_ids],unmatched_evidence_ids=[v for v in report.get("evidence_action_ids",[]) if v not in action_ids],
-        repeated_action_ids=repeated,scope_review_required=bool(repeated),status_receipt=svc.status_request_receipt(s),contract=contract(s))
+        repeated_action_ids=repeated,scope_review_required=bool(repeated),status_receipt=svc.status_request_receipt(s),
+        last_delivery=delivery_for(svc,s,svc.status_request_receipt(s)),
+        delivery_response=(BridgeTranscript(svc.store).session(s["chat_id"]) or {}).get("last_status_advisory_response"),
+        contract=contract(s))
 def stage(svc,s):
     if not s.get("enabled"):return "verified" if s.get("state")=="done" else "inactive"
     tasks=svc.tasks(s["chat_id"])
@@ -159,23 +204,34 @@ def stage(svc,s):
     boundary=svc.worker_execution_boundary(s)
     if boundary:return boundary
     report=(s.get("simple_report") or {}).get("report") or {}
+    if report.get("status") in ("blocked","needs_input","uncertain"):return "blocked"
     if (s.get("simple_report") or {}).get("basis")==svc.worker_report_basis(s):
-        if report.get("status") in ("blocked","needs_input","uncertain"):return "blocked"
         if report.get("status")=="mission_done":return "observe"
     last=s.get("simple_reply") or {}
-    if last.get("status")=="structured" and (s.get("simple_report") or {}).get("reply_id")==last.get("reply_id") and (s.get("simple_report") or {}).get("basis")==svc.worker_report_basis(s):return "observe"
+    if last.get("status")=="structured" and not report.get("remaining") and (s.get("simple_report") or {}).get("reply_id")==last.get("reply_id") and (s.get("simple_report") or {}).get("basis")==svc.worker_report_basis(s):return "observe"
     sample=svc.current_worker_activity(s) or {};worker=svc.worker_observation(s) or {}
     if sample.get("remote_state")!="idle" or worker.get("remote_state")!="idle" or worker.get("phase")!="report_observed" or sample.get("reply_id")!=worker.get("reply_id"):return "observe"
     if time.time()-float(sample.get("changed_at") or time.time())<s["idle_seconds"]:return "observe"
     session=BridgeTranscript(svc.store).session(s["chat_id"]) or {}
-    if session.get("last_status_advisory_reply")==sample.get("reply_id") or worker.get("request_id")==svc.status_request_receipt(s):return "observe"
+    if session.get("last_status_advisory_reply")==sample.get("reply_id"):return "observe"
+    if worker.get("request_id")==svc.status_request_receipt(s):
+        grant=svc.status_request_grant(s) or {}
+        delivery=delivery_for(svc,s,worker.get("request_id")) or {}
+        if not (grant.get("continue_remaining") and delivery.get("continue_remaining")
+                and report.get("status")=="in_progress" and report.get("remaining")
+                and set(report.get("completed",[]))>set(delivery.get("completed_before",[]))):
+            return "observe"
     if svc.status_request_receipt(s) and not session.get("last_status_advisory_response"):return "awaiting_status"
     local=svc.local_activity(s,tasks,svc.recent_objective_actions(s,tasks)) or {}
     return "status_due" if local.get("idle_threshold_reached") else "observe"
 def evaluate(svc,s,now=None):
     data=projection(svc,s);phase=stage(svc,s)
     changes=dict(verified_steps=[i["id"] for i in data["deliverables"] if i["verified"]],missing_criteria=[i["id"] for i in data["deliverables"] if not i["verified"]],recommend_send=False)
-    if data["goal_verified"] and (s.get("simple_report") or {}).get("basis")==svc.worker_report_basis(s) and phase not in ("working","blocked","awaiting_status"):
+    worker=svc.worker_observation(s) or {}
+    sample=svc.current_worker_activity(s) or {}
+    browser_proof=bool(worker.get("phase")=="report_observed" and sample.get("remote_state")=="idle"
+        and sample.get("reply_id")==worker.get("reply_id") and svc.worker_report_current(s,worker))
+    if data["goal_verified"] and (svc.plans.read_current(s["task_id"]) or browser_proof) and (s.get("simple_report") or {}).get("basis")==svc.worker_report_basis(s) and phase not in ("working","blocked","awaiting_status"):
         changes.update(enabled=False,state="done",reason="original_goal_verified",completion_record=svc.completion_snapshot(s,svc.worker_observation(s),changes["verified_steps"]))
     else:changes.update(state="working" if phase=="working" else "waiting_user" if phase=="blocked" else "monitoring",reason="active_execution" if phase=="working" else "task_requires_attention" if phase=="blocked" else "simple_monitoring")
     return svc._save(s,**changes) if any(s.get(k)!=v for k,v in changes.items()) else s
@@ -186,9 +242,10 @@ def pull(svc,s,result):
     advisory=dict(classification="simple_status",goal_verified=False,mission_contract=data["contract"],status_questions=s["status_questions"],remaining_acceptance=[i["id"] for i in data["deliverables"] if i["reported"]!="completed"],status_only=True)
     aid=digest([s["chat_id"],s["task_id"],s["plan_version"],advisory]);receipt=s.get("mcp_advisory_receipt") or {}
     return {**result,"advisory":advisory,"advisory_id":aid,"acknowledged":receipt.get("advisory_id")==aid,"receipt":receipt if receipt.get("advisory_id")==aid else None}
-def status_message(s):
+def status_message(s,continue_remaining=False):
     from pathlib import Path
     catalog=json.loads((Path(__file__).resolve().parents[1]/"locales"/"en.json").read_text(encoding="utf-8"))
     topics=[catalog["supervision.workspace.simple_question_"+key] for key in s["status_questions"]]
-    return (catalog["supervision.workspace.simple_status_prompt"]+"\n"+"\n".join(topics)
-        +"\n"+json.dumps({"deliverables":s["deliverables"],"report_example":contract(s)["example"]},ensure_ascii=False))
+    prompt=catalog["supervision.workspace.simple_continue_prompt"] if continue_remaining else catalog["supervision.workspace.simple_status_prompt"]
+    return (prompt+"\n"+"\n".join(topics)
+        +"\n"+json.dumps({"deliverables":s["deliverables"],"current_report":(s.get("simple_report") or {}).get("report"),"report_example":contract(s)["example"]},ensure_ascii=False))
