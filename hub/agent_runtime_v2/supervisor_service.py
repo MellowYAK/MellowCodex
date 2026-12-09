@@ -213,6 +213,8 @@ class Supervisor:
             result[-1]["reporting_stage"]=self.reporting_stage(state)
             result[-1]["chat_activity"]=self.activity_summary(state)
             result[-1]["reviewer_delivery"]=self.workspace_reviewer_delivery(state)
+            from .supervisor_sessions import mcp_workflow_status
+            result[-1]["mcp_workflow"]=mcp_workflow_status(state)
             completion=state.get('completion_record') or {}
             if (state.get('state')=='done' and not state.get('enabled')
                     and completion.get('task_id')==state['task_id']
@@ -433,7 +435,8 @@ class Supervisor:
     def provision(self,chat_id,*,request_message_id=None,anchor_task_id=None,
                   steps=None,completion=None,constraints=None,template_ids=None,
                   guidance="",focus=None,verification_emphasis=None,
-                  review_provider=None,expected_url=None,user_confirmed=False):
+                  review_provider=None,expected_url=None,user_confirmed=False,
+                  auto_reviewer=False,reviewer_instruction=None):
         """Reuse an existing objective, or register one through the existing gate.
 
         A caller may resolve the local chat using its authenticated connection;
@@ -443,7 +446,26 @@ class Supervisor:
             raise ValueError("Explicit human supervision request required")
         if expected_url is not None and resolve_target(self.store,expected_url)["chat_id"]!=chat_id:
             raise Conflict("Selected worker conversation does not match")
+        if type(auto_reviewer) is not bool:
+            raise ValueError("Expected boolean auto_reviewer")
+        if reviewer_instruction is not None and not auto_reviewer:
+            raise ValueError("Reviewer instruction requires an explicit auto_reviewer request")
+        if auto_reviewer:
+            if (not request_message_id or not anchor_task_id or
+                    not isinstance(reviewer_instruction,str) or not reviewer_instruction.strip()
+                    or len(reviewer_instruction)>1200 or review_provider not in (None,"chatgpt")):
+                raise ValueError("Select the original human request, task and bounded reviewer instruction")
+            bound(self.store,chat_id,anchor_task_id)
+            with self.store.connect() as db:
+                original=db.execute("SELECT 1 FROM bridge_messages WHERE chat_id=? AND id=? AND speaker='user'",
+                    (chat_id,request_message_id)).fetchone()
+            if not original:raise Conflict("Original human request is not bound to this worker")
+            review_provider="chatgpt"
         current=self.read(chat_id)
+        if auto_reviewer and current.get("revision") and current.get("state") not in ("done","cancelled","deleted"):
+            if current.get("request_message_id")!=request_message_id or current.get("task_id")!=anchor_task_id:
+                raise Conflict("Reviewer intent must refer to the current original objective")
+            return self.record_reviewer_intent(current,reviewer_instruction)
         if current.get("revision") and current.get("state") not in ("done","cancelled","deleted"):
             if anchor_task_id and current["task_id"]!=anchor_task_id:
                 raise Conflict("Another objective already owns this supervisor")
@@ -470,11 +492,37 @@ class Supervisor:
             return current
         if not (request_message_id and anchor_task_id and steps and completion):
             raise ValueError("A saved original request, task and concrete acceptance plan are required")
-        return self.register_proposal(chat_id,request_message_id,anchor_task_id,
+        registered=self.register_proposal(chat_id,request_message_id,anchor_task_id,
             steps,completion,constraints=constraints,user_confirmed=True,
             template_ids=template_ids,guidance=guidance,focus=focus,
             verification_emphasis=verification_emphasis,
             review_provider=review_provider or "local",expected_url=expected_url)
+        return self.record_reviewer_intent(registered,reviewer_instruction) if auto_reviewer else registered
+
+    def record_reviewer_intent(self,state,instruction):
+        """Persist requested advisory scope, not proof of identity or approval.
+
+        The current ChatGPT MCP adapter authenticates a connector grant, not
+        an individual request conversation. Do not reserve a remote effect
+        or create a reviewer on that basis. CAS preserves idempotence.
+        """
+        if not state.get("enabled") or state.get("pending_feedback"):
+            raise Conflict("Paused or uncertain supervision cannot be provisioned")
+        key=hashlib.sha256(json.dumps([state["chat_id"],state["task_id"],
+            state["plan_version"],state["request_message_id"],"reviewer_intent"],
+            separators=(",",":")).encode()).hexdigest()
+        intent=dict(operation_id=key,objective_id=state["task_id"],
+            plan_version=state["plan_version"],request_message_id=state["request_message_id"],
+            instruction=instruction.strip())
+        previous=state.get("reviewer_intent")
+        if previous:
+            if previous!=intent:raise Conflict("Reviewer intent differs; preserve original objective and review scope")
+            return state
+        pending=state.get("external_review_pending") or {}
+        if pending.get("mcp_handoff") or pending.get("mcp_submission") or state.get("reviewer_session"):
+            raise Conflict("Existing reviewer exchange must be reconciled before changing its scope")
+        return self._save(state,reviewer_intent=intent,review_provider="chatgpt",
+            automatic_review=False,external_review_pending=None,semantic_review=None)
 
     def apply_profile(self,chat_id,revision,*,template_ids=None,guidance="",focus=None,
                       verification_emphasis=None,review_provider=None,user_confirmed=False):

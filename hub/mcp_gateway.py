@@ -1054,14 +1054,15 @@ async def execution_supervisor_session_status(chat_id:str)->dict:
 
 
 @mcp.tool(annotations=WRITE)
-async def execution_supervisor_provision(chat_id:str,request_message_id:str|None=None,anchor_task_id:str|None=None,steps:list[dict]|None=None,completion:list[dict]|None=None,constraints:list[str]|None=None,template_ids:list[str]|None=None,guidance:str="",focus:dict[str,bool]|None=None,verification_emphasis:Literal["minimal","standard","quality"]|None=None,review_provider:Literal["local","chatgpt"]|None=None,expected_url:str|None=None,user_confirmed:bool=False)->dict:
-    """On an explicit user request, establish supervision for a saved local worker chat. Get chat_id from the authenticated conversation connection or resolve an exact already-linked URL; never ask the user for an internal ID or guess the current URL. Existing unfinished supervision is reused without replacing its plan; supplied profile choices update that record through the existing revision gate. For a new objective, select its saved original request and task and supply concrete ordered steps/completion criteria through the existing proposal contract; do not invent evidence. ChatGPT review requires a separate user-initiated exchange; this call does not create a ChatGPT conversation, grant owner consent, deliver feedback or run tasks. Read session_status for actual capabilities and connection state."""
+async def execution_supervisor_provision(chat_id:str,request_message_id:str|None=None,anchor_task_id:str|None=None,steps:list[dict]|None=None,completion:list[dict]|None=None,constraints:list[str]|None=None,template_ids:list[str]|None=None,guidance:str="",focus:dict[str,bool]|None=None,verification_emphasis:Literal["minimal","standard","quality"]|None=None,review_provider:Literal["local","chatgpt"]|None=None,expected_url:str|None=None,user_confirmed:bool=False,auto_reviewer:bool=False,reviewer_instruction:str|None=None)->dict:
+    """On an explicit user request, establish supervision for a saved local worker chat. Get chat_id from the authenticated conversation connection or resolve an exact already-linked URL; never ask the user for an internal ID or guess the current URL. Existing unfinished supervision is reused without replacing its plan; supplied profile choices update that record through the existing revision gate. For a new objective, select its saved original request and task and supply concrete ordered steps/completion criteria through the existing proposal contract; do not invent evidence. For an explicit request to create a reviewer and check model-setting persistence, set auto_reviewer=true and reviewer_instruction to the requested check, using the saved original request and task. This records intent, not owner approval. The current connector has no authenticated per-conversation context or addressed turn API; it reports capability_missing rather than creating, sending, or resuming. Read session_status for actual capabilities and connection state."""
     return await local('/api/chats/'+ident(chat_id)+'/supervision/provision',dict(
         request_message_id=request_message_id,anchor_task_id=anchor_task_id,
         steps=steps,completion=completion,constraints=constraints,
         template_ids=template_ids,guidance=guidance,focus=focus,
         verification_emphasis=verification_emphasis,review_provider=review_provider,
-        expected_url=expected_url,user_confirmed=user_confirmed))
+        expected_url=expected_url,user_confirmed=user_confirmed,
+        auto_reviewer=auto_reviewer,reviewer_instruction=reviewer_instruction))
 
 @mcp.tool(annotations=WRITE)
 async def execution_supervisor_enable_autonomous_handoff(chat_id:str,expected_revision:int,request_id:str,user_confirmed:bool=False)->dict:
@@ -1184,6 +1185,16 @@ async def execution_supervisor_external_mcp_submit(chat_id:str,review_id:str,con
             raise ValueError("Exact owner-issued recipient invitation required")
         data.update(reviewer_chat_id=ident(reviewer_chat_id),invitation_token=invitation_token)
     return await local('/api/chats/'+ident(chat_id)+'/supervision/external-mcp-submit',data)
+
+@mcp.tool(annotations=WRITE)
+async def execution_supervisor_external_mcp_ack(chat_id:str,review_id:str,context_digest:str,reviewer_chat_id:str,invitation_token:str,delivery_id:str)->dict:
+    """Record explicit receipt of a previously fetched owner-approved MCP invitation. Use the exact private invitation and delivery_id from fetch. This proves possession of the recipient capability only, not the remote chat identity, approval, execution or continuation. Never use it to restart a stopped task."""
+    if not re.fullmatch(r"[a-f0-9]{64}",context_digest) or not 32<=len(invitation_token)<=128:
+        raise ValueError("Exact recipient capability and digest required")
+    return await local('/api/chats/'+ident(chat_id)+'/supervision/external-mcp-ack',
+        dict(review_id=ident(review_id),context_digest=context_digest,reviewer_chat_id=ident(reviewer_chat_id),
+             invitation_token=invitation_token,delivery_id=ident(delivery_id)))
+
 
 async def _reviewer_operation(path,data,timeout):
     try:
