@@ -472,7 +472,7 @@ class BridgeController:
                     raise Conflict('Status turn changed or report no longer due')
                 # Only a turn anchored to this objective may be queried automatically.
                 # An unrelated human turn is never treated as a missing report.
-                goal=self.supervisor.plan(current).goal
+                goal=current['simple_goal'] if current.get('supervision_mode')=='simple' else self.supervisor.plan(current).goal
                 if not (users[-1]['id']==current.get('last_feedback_receipt') or
                         ' '.join(str(users[-1].get('text','')).split())==' '.join(goal.split())):
                     raise Conflict('Status turn is not anchored to this objective')
@@ -491,6 +491,9 @@ class BridgeController:
                      "Verified steps: "+ids(verified)+"\n"
                      "Open criteria: "+ids(missing)+"\n"
                      "Please acknowledge this status only and report work already performed, observed evidence IDs or files, open items and blockers. If nothing was executed, report that. Do not execute tools, resume work, change permissions or request another turn.")
+            if current.get("supervision_mode")=="simple":
+                from .agent_runtime_v2.supervisor_simple import status_message
+                message=status_message(current)
             self.state["last_status_advisory_reply"]=reply_id
             self.state["last_status_advisory_receipt"]=None
             self.state["last_status_advisory_response"]=None
@@ -944,6 +947,19 @@ class BridgeController:
         # must not hide another chat's progress; a stale CAS in one chat must
         # not starve the others. Remote delivery remains a separate lane.
         active_chats=self.supervisor.active()
+        clock=time.monotonic()
+        sampled=getattr(self,"_simple_sampled",{})
+        self._simple_sampled=sampled
+        for chat in list(sampled):
+            if chat not in active_chats:sampled.pop(chat,None)
+        due=[]
+        for chat in active_chats:
+            snapshot=self.supervisor.read(chat)
+            if snapshot.get("supervision_mode")=="simple":
+                if clock-sampled.get(chat,-1e12)<snapshot["poll_interval_seconds"]:continue
+                sampled[chat]=clock
+            due.append(chat)
+        active_chats=due
         # Independent observation uses the existing connected browser only.
         # Keep its status separate from receipt/report and send authorization.
         observer=getattr(self.bridge,'observe_linked_activity',None)

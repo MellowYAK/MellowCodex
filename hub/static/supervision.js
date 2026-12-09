@@ -619,7 +619,7 @@ function reviewPanel(r){
    const p=panel();p.append(node('h2','selected'));const g=el('div',undefined,'sv-grid'),a=el('div'),b=el('div',undefined,'sv-checks');
    a.append(field(r.session?.supervisor_id?'id':'chat_id',r.session?.supervisor_id||r.chat_id),field('target',r.connection?.url),field('lifecycle',t(stateLabel(r))));
    b.append(chip(r.connection?.url?'saved':'no_saved_url',r.connection?.url?'good':'warn'),chip(r.connection?.feedback_authorized?'authorized':'unauthorized',r.connection?.feedback_authorized?'good':'warn'),chip(r.connection?.binding_matches?'bound':'not_bound',r.connection?.binding_matches?'good':'warn'));
-   b.append(chip(workerKey(r),workerTone(r)));g.append(a,b);p.append(g,actions(btn('details',()=>{view='details';render()},'sv-primary',busy),btn('show_receipt',()=>{view='receipt';render()},'',busy||!receipt(r)),btn('advanced',()=>advanced(r.chat_id),'',busy)));return p
+   b.append(chip(workerKey(r),workerTone(r)));g.append(a,b);p.append(g,actions(btn('details',()=>{view='details';render()},'sv-primary',busy),btn('show_receipt',()=>{view='receipt';render()},'',busy||!receipt(r)),btn('advanced',()=>advanced(r.chat_id),'',busy||r.supervision_mode==='simple')));return p
  }
 
  function listView(){
@@ -653,6 +653,56 @@ function reviewPanel(r){
    }
    paintRows();
  }
+
+ async function simpleCreate(id){
+   if(!id)return;
+   const data=await api(route(id)),p=panel(),request=el('select'),task=el('select'),deliver=el('textarea'),guide=el('textarea'),poll=el('input'),idle=el('input');
+   host.replaceChildren();host.append(title('simple_mode','simple_description',actions(btn('back',()=>{view='new';render()}))));
+   for(const r of data.requests||[]){const o=el('option',r.text.slice(0,240));o.value=r.id;request.append(o)}
+   for(const r of data.tasks||[]){const o=el('option',r.goal.slice(0,240));o.value=r.id;task.append(o)}
+   const label=(key,input)=>{const l=node('label',key);l.append(input);return l};
+   poll.type=idle.type='number';poll.min=5;poll.max=300;poll.value=15;idle.min=10;idle.max=3600;idle.value=120;
+   deliver.placeholder=t('simple_deliverable_hint');guide.maxLength=900;
+   p.append(label('simple_original',request),label('simple_task',task),label('simple_deliverables',deliver),label('simple_guidance',guide),label('simple_poll',poll),label('simple_idle',idle));
+   const checks=questionInputs(p,['completion','remaining','blockers','evidence','scope','loops']);
+   p.append(btn('new',()=>safe(async()=>{
+     if(!request.value||!task.value)return;
+     await api(route(id)+'/provision',{supervision_mode:'simple',request_message_id:request.value,anchor_task_id:task.value,deliverables:deliver.value.split(/\r?\n/).map(v=>v.trim()).filter(Boolean),guidance:guide.value,poll_interval_seconds:Number(poll.value),idle_seconds:Number(idle.value),status_questions:checks(),user_confirmed:true});
+     chosen=id;view='details';await load()
+   }),'sv-primary',!request.options.length||!task.options.length));host.append(p)
+ }
+ function questionInputs(p,values){
+   const inputs=[];p.append(node('h3','simple_questions'));
+   for(const k of ['completion','remaining','blockers','evidence','scope','loops']){
+     const l=node('label','simple_question_'+k),i=el('input');i.type='checkbox';i.checked=values.includes(k);l.prepend(i);p.append(l);inputs.push([k,i])
+   }
+   return ()=>inputs.filter(([k,i])=>i.checked).map(([k])=>k)
+ }
+ function simplePanel(r){
+   const d=r.simple||r.session?.simple||{},p=panel(),report=d.report?.report||{};
+   p.append(node('h2','simple_mode'),field('simple_original',d.goal),field('simple_report',report.status?t('simple_status_'+report.status):t('simple_no_report')));
+   if(d.last_reply)p.append(field('simple_last_reply',new Date(d.last_reply.observed_at*1000).toLocaleString(lang)),field('simple_reply_kind',t('simple_reply_'+d.last_reply.status)));
+   if(d.report)p.append(field('simple_last_report',new Date(d.report.observed_at*1000).toLocaleString(lang)));
+   if(d.last_progress_at)p.append(field('simple_progress',new Date(d.last_progress_at*1000).toLocaleString(lang)));
+   p.append(node('h3','simple_deliverables'));
+   for(const item of d.deliverables||[]){const row=el('div',undefined,'sv-log-row');row.append(el('span',item.text),chip('simple_item_'+item.reported,item.reported==='completed'?'good':'warn'),chip(item.verified?'simple_verified':'simple_unverified',item.verified?'good':'neutral'));p.append(row)}
+   if(d.completion_conflict)p.append(node('p','simple_conflict','sv-warning'));
+   if(d.unassociated_report)p.append(node('p','simple_unassociated','sv-warning'));
+   if(report.blockers?.length)p.append(field('blocker',report.blockers.join('\n')));
+   if(d.repeated_action_ids?.length)p.append(field('simple_repeated',d.repeated_action_ids.map(x=>x.join(', ')).join('\n')));
+   if(d.unmatched_evidence_ids?.length)p.append(field('simple_unmatched',d.unmatched_evidence_ids.join(', ')));
+   if(d.status_receipt)p.append(field('receipt_id',d.status_receipt));
+   const poll=el('input'),idle=el('input'),guide=el('textarea');
+   poll.type=idle.type='number';poll.min=5;poll.max=300;poll.value=d.poll_interval_seconds||15;idle.min=10;idle.max=3600;idle.value=d.idle_seconds||120;guide.value=d.guidance||'';guide.maxLength=900;
+   for(const [key,input] of [['simple_poll',poll],['simple_idle',idle],['simple_guidance',guide]]){const l=node('label',key);l.append(input);p.append(l)}
+   const checks=questionInputs(p,d.status_questions||[]);
+   p.append(actions(btn('simple_save',()=>safe(async()=>{await api(route(r.chat_id)+'/settings',{expected_revision:r.revision,poll_interval_seconds:Number(poll.value),idle_seconds:Number(idle.value),simple_guidance:guide.value,status_questions:checks()});await load()}),'sv-primary',busy||['done','cancelled','deleted'].includes(r.state)),
+     btn(r.enabled?'simple_pause':'simple_resume',()=>safe(async()=>{await api(route(r.chat_id)+'/lifecycle',{expected_revision:r.revision,operation:r.enabled?'pause':'resume',user_confirmed:true});await load()}),'',busy||['done','cancelled','deleted'].includes(r.state)),
+     btn('simple_stop',()=>safe(async()=>{if(!confirm(t('simple_stop_confirm')))return;await api(route(r.chat_id)+'/lifecycle',{expected_revision:r.revision,operation:'cancel',user_confirmed:true});await load()}),'',busy||['done','cancelled','deleted'].includes(r.state)),
+     btn(r.connection?.feedback_authorized?'simple_feedback_off':'simple_feedback_on',()=>safe(async()=>{if(!confirm(t('simple_feedback_confirm')))return;await api(route(r.chat_id)+'/settings',{expected_revision:r.revision,automatic_feedback:!r.connection?.feedback_authorized});await load()}),'',busy||!r.enabled||!r.connection?.url)));
+   return p
+ }
+
  function newView(){
    host.append(title('new','choose_chat',actions(btn('back',()=>{view='list';render()}),btn('back_chat',close))));
    const p=panel(),choose=el('select'),label=node('label','choose_chat');label.append(choose);
@@ -660,14 +710,14 @@ function reviewPanel(r){
    for(const chat of available){const option=el('option',chat.title||chat.id);option.value=chat.id;choose.append(option)}
    if(available.some(c=>c.id===selected))choose.value=selected;
    choose.disabled=!available.length;
-   p.append(label,actions(btn('new',()=>advanced(choose.value),'sv-primary',busy||!available.length)));
+   p.append(label,actions(btn('simple_mode',()=>safe(()=>simpleCreate(choose.value)),'sv-primary',busy||!available.length),btn('advanced',()=>advanced(choose.value),'',busy||!available.length)));
    if(!available.length)p.append(node('p','empty'));
    host.append(p)
  }
  function detailView(r){
    host.append(title('details_title','details_subtitle',actions(btn('back',()=>{view='list';render()},'',busy),btn('back_chat',close))));
    if(!r){host.append(node('p','empty'));return}
-   const identifiers=panel();identifiers.classList.add('sv-grid');identifiers.append(field(r.session?.supervisor_id?'id':'chat_id',r.session?.supervisor_id||r.chat_id),field('target',r.connection?.url));host.append(identifiers,reviewerSelection(r),workerPanel(r),activityPanel(r),reviewPanel(r),progressPanel(r));
+   const identifiers=panel();identifiers.classList.add('sv-grid');identifiers.append(field(r.session?.supervisor_id?'id':'chat_id',r.session?.supervisor_id||r.chat_id),field('target',r.connection?.url));host.append(identifiers);if(r.supervision_mode==='simple')host.append(simplePanel(r),workerPanel(r),activityPanel(r));else host.append(reviewerSelection(r),workerPanel(r),activityPanel(r),reviewPanel(r),progressPanel(r));
    const con=r.connection||{},p=panel();p.append(node('h2','flow'));
    const steps=el('div',undefined,'sv-steps'),states=[['saved',!!con.url],['authorized',!!con.feedback_authorized],['bound',!!con.binding_matches],['ready',allowed(r)]];
    states.forEach(([k,ok],i)=>{const x=el('div',undefined,'sv-step '+(ok?'good':i===2?'warn':'neutral'));x.append(el('strong',String(i+1)),node('div',k),node('small',ok?'yes':'no'));steps.append(x)});p.append(steps);
@@ -677,7 +727,7 @@ function reviewPanel(r){
    p.append(chip(r.automatic_status_requests?'auto_status_on':'auto_status_off',r.automatic_status_requests?'good':'neutral'),
      btn(r.automatic_status_requests?'auto_status_disable':'auto_status_enable',()=>statusRequests(r),'',busy||!con.url||(!r.automatic_status_requests&&(!r.enabled||con.transport!=='mcp'||!con.feedback_authorized))),node('p','auto_status_note','sv-muted'));host.append(p);
    const bottom=el('div',undefined,'sv-grid'),log=panel(),help=panel();log.append(node('h2','log'));states.forEach(([k,ok])=>{const row=el('div',undefined,'sv-log-row');row.append(node('span',k),chip(ok?'yes':'no',ok?'good':'neutral'));log.append(row)});log.append(field('observed',observation?.observed_at?new Date(observation.observed_at*1000).toLocaleString(lang):null));
-   help.append(node('h2','next'),node('p',!con.binding_matches?'next_open':'request_note'),node('p','next_owner'),btn('advanced',()=>advanced(r.chat_id),'',busy),btn('show_receipt',()=>{view='receipt';render()},'',busy||!receipt(r)));bottom.append(log,help);host.append(bottom)
+   help.append(node('h2','next'),node('p',!con.binding_matches?'next_open':'request_note'),node('p','next_owner'),btn('advanced',()=>advanced(r.chat_id),'',busy||r.supervision_mode==='simple'),btn('show_receipt',()=>{view='receipt';render()},'',busy||!receipt(r)));bottom.append(log,help);host.append(bottom)
  }
 
  function receiptView(r){

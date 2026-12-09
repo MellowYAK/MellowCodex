@@ -146,6 +146,11 @@ class ExecutionSupervisionProposal(BaseModel):
 
 
 class ExecutionSupervisionProvision(BaseModel):
+    supervision_mode:Literal["simple","advanced"]|None=None
+    deliverables:list[str]|None=None
+    poll_interval_seconds:int|None=Field(default=None,ge=5,le=300)
+    idle_seconds:int|None=Field(default=None,ge=10,le=3600)
+    status_questions:list[str]|None=None
     auto_reviewer:bool=False
     reviewer_instruction:str|None=Field(default=None,max_length=1200)
     request_message_id:str|None=None
@@ -170,6 +175,9 @@ class ExecutionSupervisionReview(BaseModel):
     expected_basis:str|None=Field(default=None,pattern=r"^[a-f0-9]{64}$")
 
 class ExecutionSupervisionSettings(BaseModel):
+    poll_interval_seconds:int|None=Field(default=None,ge=5,le=300)
+    status_questions:list[str]|None=None
+    simple_guidance:str|None=Field(default=None,max_length=900)
     expected_revision:int=Field(ge=1)
     enabled:bool|None=None
     automatic_feedback:bool|None=None
@@ -188,6 +196,12 @@ def supervision_view(chat_id):
     # No browser input, external messages, or task execution from a status read.
     with store.connect() as db:
         requests=[dict(r) for r in db.execute("SELECT id,text,created FROM bridge_messages WHERE chat_id=? AND speaker='user' ORDER BY created DESC LIMIT 20",(chat_id,)).fetchall()]
+    from .agent_runtime_v2 import supervisor_simple as simple
+    if simple.is_simple(state):
+        return {'state':state,'plan':None,'requests':requests,'simple':simple.projection(service,state),
+                'semantic_review':None,'local_review_basis':None,'confirmed_external_annotation':None,
+                'connection':app.state.bridge.transcript.connection(chat_id),
+                'tasks':[{'id':t['id'],'goal':t['goal'],'state':t['state']} for t in service.tasks(chat_id)][-30:]}
     plan=service.plan(state).model_dump(mode='json') if state.get('revision') else None
     from .agent_runtime_v2.supervisor_advisor import review_status, confirmed_external_annotation, basis, local_review_token
     from .store import Conflict
@@ -1918,6 +1932,7 @@ class MCPObservation(BaseModel):
     payload:dict
 
 class MCPConversationMessage(BaseModel):
+    parent_message_id:str|None=None
     project_id:str
     conversation_key:str
     message_id:str
@@ -1952,7 +1967,12 @@ async def mcp_conversation_message(body:MCPConversationMessage):
     from . import __version__
     supervisor=app.state.bridge.supervisor
     supervision=supervisor.read(chat['id'])
-    return {'chat_id':chat['id'],'recorded':True,'continue_in_this_chat':True,
+    from .agent_runtime_v2 import supervisor_simple as simple
+    if body.speaker=='chatgpt' and simple.is_simple(supervision):
+        try:supervision=simple.ingest_mcp(supervisor,chat['id'],body.message_id,body.parent_message_id)
+        except Conflict:supervision=supervisor.read(chat['id'])
+    return {'mission_contract':simple.contract(supervision) if simple.is_simple(supervision) else None,
+            'chat_id':chat['id'],'recorded':True,'continue_in_this_chat':True,
             'runtime_version':__version__,
             'identity_exchange':paired_identity(supervisor,chat['id'],supervision) if supervision.get('revision') else None,
             'conversation_url':transcript.remote(chat['id']),

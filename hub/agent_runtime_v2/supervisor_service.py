@@ -21,6 +21,7 @@ from ..store import Conflict
 from ..task_lifecycle import bound
 from ..bridge_transcript import BridgeTranscript, mcp_conversation_url
 from ..progress_guard import stalled_reads
+from . import supervisor_simple as simple
 
 
 def utc(t):
@@ -209,6 +210,8 @@ class Supervisor:
                 "reason":data.get("reason"),"pending_feedback":bool(data.get("pending_feedback")),
                 "automatic_feedback":bool(data.get("automatic_feedback"))})
             state=self.read(row["chat_id"])
+            result[-1]["supervision_mode"]=state.get("supervision_mode","advanced")
+            if simple.is_simple(state):result[-1]["simple"]=simple.projection(self,state)
             result[-1]["automatic_status_requests"]=bool(self.status_request_grant(state))
             result[-1]["reporting_stage"]=self.reporting_stage(state)
             result[-1]["chat_activity"]=self.activity_summary(state)
@@ -254,7 +257,7 @@ class Supervisor:
                 raise Conflict("Only a user-deleted supervision can be restored")
             if state.get("pending_feedback"):
                 raise Conflict("Reconcile uncertain feedback before restoring")
-            self.plan(state)
+            if not simple.is_simple(state):self.plan(state)
             return self._save(state,state="paused",enabled=False,reason="user_restored",
                 recommend_send=False,automatic_feedback=False,automatic_review=False,
                 feedback_url=None,external_review_pending=None,semantic_review=None,
@@ -285,6 +288,7 @@ class Supervisor:
             raise Conflict("Read the current supervisor revision")
         if state.get("state") in ("done","cancelled","deleted") or state.get("pending_feedback"):
             raise Conflict("Closed objective or uncertain feedback cannot be edited")
+        if simple.is_simple(state):raise Conflict("Simple deliverables are fixed at registration")
         previous=self.plan(state)
         plan=TaskPlan.model_validate(plan_data)
         if (plan.task_id!=previous.task_id or plan.version!=previous.version+1
@@ -364,6 +368,9 @@ class Supervisor:
                       last_feedback_at=None,last_activity_at=time.time(),reply_signature=None,
                       progress_signature=None,pending_feedback=None,verified_steps=[],missing_criteria=[],
                       reason="objective_registered",guidance="",last_feedback_receipt=None)
+        return self._register_document(chat_id,plan.task_id,plan.version,current,settings)
+
+    def _register_document(self,chat_id,task_id,version,current,settings):
         if current["revision"]:
             self.plans.append_event("supervision-archived-"+current["task_id"]+"-"+str(current["revision"]),
                 current["task_id"],current["plan_version"],"supervision.archived",current)
@@ -371,11 +378,11 @@ class Supervisor:
             db.execute("BEGIN IMMEDIATE")
             if current["revision"]:
                 cur=db.execute("UPDATE execution_supervision SET task_id=?,plan_version=?,revision=revision+1,document=? WHERE chat_id=? AND revision=?",
-                    (plan.task_id,plan.version,json.dumps(settings,ensure_ascii=False),chat_id,current["revision"]))
+                    (task_id,version,json.dumps(settings,ensure_ascii=False),chat_id,current["revision"]))
                 if cur.rowcount!=1:raise Conflict("Supervisor changed during registration")
             else:
                 db.execute("INSERT INTO execution_supervision VALUES(?,?,?,?,?)",
-                           (chat_id,plan.task_id,plan.version,1,json.dumps(settings,ensure_ascii=False)))
+                           (chat_id,task_id,version,1,json.dumps(settings,ensure_ascii=False)))
         return self.read(chat_id)
 
     def register_proposal(self,chat_id,request_message_id,anchor_task_id,steps,completion,*,constraints=None,user_confirmed=False,
@@ -436,7 +443,8 @@ class Supervisor:
                   steps=None,completion=None,constraints=None,template_ids=None,
                   guidance="",focus=None,verification_emphasis=None,
                   review_provider=None,expected_url=None,user_confirmed=False,
-                  auto_reviewer=False,reviewer_instruction=None):
+                  auto_reviewer=False,reviewer_instruction=None,supervision_mode=None,
+                  deliverables=None,poll_interval_seconds=None,idle_seconds=None,status_questions=None):
         """Reuse an existing objective, or register one through the existing gate.
 
         A caller may resolve the local chat using its authenticated connection;
@@ -446,6 +454,19 @@ class Supervisor:
             raise ValueError("Explicit human supervision request required")
         if expected_url is not None and resolve_target(self.store,expected_url)["chat_id"]!=chat_id:
             raise Conflict("Selected worker conversation does not match")
+        existing=self.read(chat_id)
+        mode=supervision_mode or existing.get("supervision_mode","advanced")
+        if mode not in ("simple","advanced"):
+            raise ValueError("Unknown supervision mode")
+        if existing.get("revision") and existing.get("state") not in ("done","cancelled","deleted") and mode!=existing.get("supervision_mode","advanced"):
+            raise Conflict("Cannot switch an active objective's supervision mode")
+        if mode=="simple":
+            if auto_reviewer or reviewer_instruction or review_provider not in (None,"local"):
+                raise ValueError("Simple does not use an independent reviewer")
+            return simple.provision(self,chat_id,existing,request_message_id,anchor_task_id,
+                deliverables,poll_interval_seconds,idle_seconds,status_questions,guidance)
+        if any(x is not None for x in (deliverables,poll_interval_seconds,idle_seconds,status_questions)):
+            raise ValueError("Simple settings require Simple mode")
         if type(auto_reviewer) is not bool:
             raise ValueError("Expected boolean auto_reviewer")
         if reviewer_instruction is not None and not auto_reviewer:
@@ -533,6 +554,7 @@ class Supervisor:
             raise Conflict("Read the current supervisor revision")
         if state.get("state") in ("done","cancelled","deleted") or state.get("pending_feedback"):
             raise Conflict("Closed or uncertain supervision cannot be reconfigured")
+        if simple.is_simple(state):raise Conflict("Advanced review profiles are not used in Simple mode")
         profile=self.profiles.compile(template_ids,guidance,focus,verification_emphasis)
         changes=dict(supervision_profile=profile,semantic_review=None,semantic_review_attempt=None,
                      external_review_pending=None,review_context=None)
@@ -553,13 +575,18 @@ class Supervisor:
             raise Conflict("Closed supervision cannot be configured; register a new objective")
         if state.get("state")=="done" and settings.get("enabled") is True:
             raise Conflict("Verified objective is complete")
+        if "automatic_status_grant" in settings:raise ValueError("Use protected status consent")
+        if simple.is_simple(state):
+            settings=simple.configure(state,settings)
         allowed={"enabled","automatic_feedback","idle_seconds","max_no_progress","max_feedback",
                  "remind_index","remind_checkpoint","automatic_review"}
+        if simple.is_simple(state):
+            allowed.update(("poll_interval_seconds","status_questions","simple_guidance","automatic_status_grant"))
         if set(settings)-allowed:raise ValueError("Unknown supervision setting")
         for name,lo,hi in (("idle_seconds",10,3600),("max_no_progress",1,10),("max_feedback",1,100)):
             if name in settings and (type(settings[name]) is not int or not lo<=settings[name]<=hi):
                 raise ValueError("Invalid "+name)
-        for key in set(settings)-{"idle_seconds","max_no_progress","max_feedback"}:
+        for key in set(settings)-{"idle_seconds","max_no_progress","max_feedback","poll_interval_seconds","status_questions","simple_guidance","automatic_status_grant"}:
             if type(settings[key]) is not bool:raise ValueError("Expected boolean "+key)
         if settings.get("automatic_review") is True and state.get("review_provider","local")!="local":
             raise ValueError("Select local review before enabling automatic local inference")
@@ -593,6 +620,7 @@ class Supervisor:
             raise Conflict("An active unfinished supervisor is required")
         if state.get("pending_feedback"):
             raise Conflict("Reconcile uncertain feedback before enabling handoff")
+        if simple.is_simple(state):raise Conflict("Simple is status-only; no autonomous handoff")
         transcript=BridgeTranscript(self.store);url=transcript.remote(chat_id)
         linked=bool(mcp_conversation_url("",url) and transcript.local(url)==chat_id
                     and transcript.connection(chat_id)['transport']=='mcp')
@@ -795,6 +823,9 @@ class Supervisor:
                 ('idle','generating','waiting_response','blocked'))
 
     def worker_report_current(self,state,worker,tasks=None):
+        if simple.is_simple(state):
+            report=state.get("simple_report") or {}
+            return bool(worker and report.get("reply_id")==worker.get("reply_id") and report.get("basis")==self.worker_report_basis(state,tasks))
         if not (worker and worker["phase"]=="report_observed"
                 and (worker.get("report_identity") or {}).get("basis")
                 ==self.worker_report_basis(state,tasks)):
@@ -959,6 +990,7 @@ class Supervisor:
 
     def reporting_stage(self,state):
         """Read-only workflow hint, not authorization or live idle proof."""
+        if simple.is_simple(state):return simple.stage(self,state)
         if not state.get("enabled"):
             return "verified" if state.get("state")=="done" else "inactive"
         tasks=self.tasks(state["chat_id"])
@@ -1027,8 +1059,10 @@ class Supervisor:
 
     @staticmethod
     def status_request_identity(state,url):
-        return {"task_id":state["task_id"],"plan_version":state["plan_version"],
+        identity={"task_id":state["task_id"],"plan_version":state["plan_version"],
                 "request_message_id":state["request_message_id"],"url":url}
+        if simple.is_simple(state):identity["status_questions"]=state.get("status_questions",[])
+        return identity
 
     def status_request_grant(self,state):
         """Current bounded status-only consent; never continuation authority."""
@@ -1117,7 +1151,7 @@ class Supervisor:
                 reply=replies[-1] if replies else {}
                 aligned=bool(user.get("id") and reply.get("id")
                     and reply.get("user_id")==user["id"])
-                goal=self.plan(state).goal
+                goal=state["simple_goal"] if simple.is_simple(state) else self.plan(state).goal
                 status_receipt=self.status_request_receipt(state)
                 status_response=bool(status_receipt and user.get("id")==status_receipt)
                 anchored=bool(user.get("id") and (
@@ -1140,6 +1174,8 @@ class Supervisor:
                             "reply_id":reply["id"],"request_id":user["id"],
                             "source":"bound_browser","automatic_send_eligible":False,
                             "excerpt":sanitize(reply["text"][:4000])})
+        if simple.is_simple(state) and observation.get("remote_state")=="idle" and aligned and isinstance(reply.get("text"),str):
+            state=simple.ingest(self,state,reply["text"],"browser",reply["id"],user["id"],anchored=anchored,code_blocks=reply.get("code_blocks"))
         if previous and {k:v for k,v in previous.items() if k!="changed_at"}==observation:
             return state
         observation["changed_at"]=time.time()
@@ -1294,6 +1330,7 @@ class Supervisor:
     def evaluate(self,chat_id,remote=None,now=None):
         state=self.read(chat_id)
         if not state["revision"] or not state["enabled"]:return state
+        if simple.is_simple(state):return simple.evaluate(self,state,now)
         plan=self.plan(state)
         bound(self.store,chat_id,plan.task_id)
         now=time.time() if now is None else now
@@ -1449,7 +1486,7 @@ class Supervisor:
     def feedback_review_packet(self,chat_id,source_task_id=None,*,include_semantic=False):
         """Existing director feedback receives bounded evidence, never authority."""
         state=self.read(chat_id)
-        if not state.get("enabled"):
+        if not state.get("enabled") or simple.is_simple(state):
             return None
         plan=self.plan(state)
         bound(self.store,chat_id,plan.task_id)
@@ -1492,6 +1529,7 @@ class Supervisor:
                 "task_id":state.get("task_id"),"plan_version":state.get("plan_version"),
                 "lifecycle":state["state"],"remote_sent":False,
                 "continuation_authorized":False,"advisory":None}
+        if simple.is_simple(state):return simple.pull(self,state,result)
         result["reporting_stage"]=self.reporting_stage(state)
         result["chat_activity"]=self.activity_summary(state)
         worker=self.worker_summary(state)

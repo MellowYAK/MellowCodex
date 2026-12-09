@@ -142,7 +142,7 @@ def test_workspace_navigation_and_permission_gates(language,tmp_path):
             expect(editor).to_be_hidden()
             host.get_by_role("button",name=t("new"),exact=True).click()
             expect(host.locator("select")).to_have_value("c")
-            host.get_by_role("button",name=t("new"),exact=True).click()
+            host.get_by_role("button",name=t("advanced"),exact=True).click()
             expect(editor).to_be_visible()
             expect(editor.get_by_role("button",name=locale["supervision.editor.189"],exact=True)).to_be_visible()
             assert page.evaluate("calls.filter(c=>c[1]!==null).length")==1
