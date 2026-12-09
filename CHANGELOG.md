@@ -1390,3 +1390,4 @@ For every release or repair, append the version, date, added features, changed b
 
 ### RC35 - MCP confirmed-return receipt (2026-12-09)
 - Existing advisory pull/ACK carries the exact confirmed return delivery and persists a caller receipt without claiming worker identity. Gateway requires a fresh observation by the same authenticated OAuth grant. Added localized receipt state. No new transport, permission or addressed turn capability.
+- Guard ACTIVE_VERIFIED; runtime 0.32.0rc35. Source tests 17/17, Guard 11/11. Installed web UI visual panel observed; native desktop and live two-chat acceptance pending. See VALIDATION.md.
