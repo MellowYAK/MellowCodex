@@ -1,3 +1,7 @@
+## 0.32.0rc38 - Stage 14 repair (2026-12-09)
+
+Stage 14 repair: the existing owner UI connects the exact MCP worker through the internal background browser and enables bounded status/continuation; first status-only reply may trigger one correlated continuation, subsequent continuation requires progress; unique matching task anchor reuse; read-only session exposes next action and delivery receipt. Existing owner gates and exact target checks retained. Focused Stage14 regression: 2 passed; compileall passed. Live browser acceptance and Guard deployment pending.
+
 ## RC37 Stage 14 development checkpoint
 
 Source integration prepared. Prior timed-out run wrote source and test but had no final test result. Compileall passed; focused Stage14 test 1 passed (17 deselected); Guard gate pending. Live acceptance not yet verified.

@@ -609,7 +609,24 @@ function reviewPanel(r){
      const fresh=await api(route(r.chat_id)),con=fresh.connection||{},s=fresh.state||{};
      if(seq!==generation)return;
      if(con.url!==r.connection.url||s.revision!==r.revision)throw Error(t('changed_during_observation'));
-     const result=await api(route(r.chat_id)+'/status-requests',{expected_revision:s.revision,expected_url:con.url,enabled,continue_remaining:continuation&&enabled,user_confirmed:true});
+     let revision=s.revision;
+     if(enabled&&r.supervision_mode==='simple'){
+       if(!con.feedback_authorized){
+         if(!confirm(t('simple_feedback_confirm'))){await load();return;}
+         await api(route(r.chat_id)+'/settings',{expected_revision:revision,automatic_feedback:true});
+         const updated=await api(route(r.chat_id));
+         if(updated.connection?.url!==con.url||!updated.connection?.feedback_authorized)throw Error(t('changed_during_observation'));
+         revision=updated.state.revision;
+       }
+       if(!con.binding_matches){
+         const connected=await api(route(r.chat_id)+'/worker-connect',{request_id:'simple-'+r.chat_id+'-'+r.revision,expected_url:con.url,user_confirmed:true});
+         if(connected.binding_verified!==true)throw Error(t('not_bound'));
+         const updated=await api(route(r.chat_id));
+         if(updated.connection?.url!==con.url||!updated.connection?.feedback_authorized)throw Error(t('changed_during_observation'));
+         revision=updated.state.revision;
+       }
+     }
+     const result=await api(route(r.chat_id)+'/status-requests',{expected_revision:revision,expected_url:con.url,enabled,continue_remaining:continuation&&enabled,user_confirmed:true});
      if(seq!==generation)return;
      if(result.remote_sent!==false||result.continuation_authorized!==(continuation&&enabled)||result.automatic_status_requests!==enabled)throw Error(t('pending'));
      await load();
@@ -666,10 +683,10 @@ function reviewPanel(r){
    p.append(label('simple_original',request),label('simple_task',task),label('simple_deliverables',deliver),label('simple_guidance',guide),label('simple_poll',poll),label('simple_idle',idle));
    const checks=questionInputs(p,['completion','remaining','blockers','evidence','scope','loops']);
    p.append(btn('new',()=>safe(async()=>{
-     if(!request.value||!task.value)return;
-     await api(route(id)+'/provision',{supervision_mode:'simple',request_message_id:request.value,anchor_task_id:task.value,deliverables:deliver.value.split(/\r?\n/).map(v=>v.trim()).filter(Boolean),guidance:guide.value,poll_interval_seconds:Number(poll.value),idle_seconds:Number(idle.value),status_questions:checks(),user_confirmed:true});
+     if(!request.value)return;
+     await api(route(id)+'/provision',{supervision_mode:'simple',request_message_id:request.value,anchor_task_id:task.value||null,deliverables:deliver.value.split(/\r?\n/).map(v=>v.trim()).filter(Boolean),guidance:guide.value,poll_interval_seconds:Number(poll.value),idle_seconds:Number(idle.value),status_questions:checks(),user_confirmed:true});
      chosen=id;view='details';await load()
-   }),'sv-primary',!request.options.length||!task.options.length));host.append(p)
+   }),'sv-primary',!request.options.length));host.append(p)
  }
  function questionInputs(p,values){
    const inputs=[];p.append(node('h3','simple_questions'));
@@ -693,7 +710,7 @@ function reviewPanel(r){
    if(d.unmatched_evidence_ids?.length)p.append(field('simple_unmatched',d.unmatched_evidence_ids.join(', ')));
    if(d.status_receipt)p.append(field('receipt_id',d.status_receipt));
    if(d.last_delivery)p.append(field('simple_last_delivery',d.last_delivery.text),field('observed',new Date(d.last_delivery.sent_at*1000).toLocaleString(lang)),chip(d.delivery_response?'simple_delivery_answered':'simple_delivery_sent',d.delivery_response?'good':'warn'));
-   p.append(field('chat_id',r.chat_id),field('target',r.connection?.url),chip(r.automatic_continuation?'simple_continue_on':'simple_continue_off',r.automatic_continuation?'good':'neutral'),btn(r.automatic_continuation?'simple_continue_off':'simple_continue_on',()=>statusRequests(r,true),'',busy||!r.enabled||!r.connection?.feedback_authorized||!r.connection?.binding_matches));
+   p.append(field('chat_id',r.chat_id),field('target',r.connection?.url),chip(r.automatic_continuation?'simple_continue_on':'simple_continue_off',r.automatic_continuation?'good':'neutral'),btn(r.automatic_continuation?'simple_continue_off':'simple_continue_on',()=>statusRequests(r,true),'',busy||!r.enabled||!r.connection?.url||r.connection?.transport!=='mcp'));
    const poll=el('input'),idle=el('input'),guide=el('textarea');
    poll.type=idle.type='number';poll.min=5;poll.max=300;poll.value=d.poll_interval_seconds||15;idle.min=10;idle.max=3600;idle.value=d.idle_seconds||120;guide.value=d.guidance||'';guide.maxLength=900;
    for(const [key,input] of [['simple_poll',poll],['simple_idle',idle],['simple_guidance',guide]]){const l=node('label',key);l.append(input);p.append(l)}
@@ -727,7 +744,7 @@ function reviewPanel(r){
    if(r.pending_feedback)p.append(node('p','pending','sv-warning'));
    p.append(actions(btn('bind',()=>ownerAction('feedback-bind',r),'sv-primary',busy||!r.enabled||con.transport!=='mcp'||!con.url||r.pending_feedback),btn('refresh',()=>load(),'',busy),btn('send',()=>ownerAction('status-advisory',r),'sv-primary',busy||!!error||!allowed(r))),node('p','request_note','sv-muted'));
    p.append(chip(r.automatic_status_requests?'auto_status_on':'auto_status_off',r.automatic_status_requests?'good':'neutral'),
-     btn(r.automatic_status_requests?'auto_status_disable':'auto_status_enable',()=>statusRequests(r),'',busy||!con.url||(!r.automatic_status_requests&&(!r.enabled||con.transport!=='mcp'||!con.feedback_authorized))),node('p','auto_status_note','sv-muted'));host.append(p);
+     btn(r.automatic_status_requests?'auto_status_disable':'auto_status_enable',()=>statusRequests(r),'',busy||!con.url||(!r.automatic_status_requests&&(!r.enabled||con.transport!=='mcp'||(r.supervision_mode!=='simple'&&!con.feedback_authorized)))),node('p','auto_status_note','sv-muted'));host.append(p);
    const bottom=el('div',undefined,'sv-grid'),log=panel(),help=panel();log.append(node('h2','log'));states.forEach(([k,ok])=>{const row=el('div',undefined,'sv-log-row');row.append(node('span',k),chip(ok?'yes':'no',ok?'good':'neutral'));log.append(row)});log.append(field('observed',observation?.observed_at?new Date(observation.observed_at*1000).toLocaleString(lang):null));
    help.append(node('h2','next'),node('p',!con.binding_matches?'next_open':'request_note'),node('p','next_owner'),btn('advanced',()=>advanced(r.chat_id),'',busy||r.supervision_mode==='simple'),btn('show_receipt',()=>{view='receipt';render()},'',busy||!receipt(r)));bottom.append(log,help);host.append(bottom)
  }

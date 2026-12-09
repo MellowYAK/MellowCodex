@@ -583,3 +583,48 @@ def test_simple_stage14_arithmetic_and_identity(tmp_path):
     assert not simple.arithmetic_evidence(s,"125 * 8 = 1000.5",report["mission_status"])
     s=svc.configure(chat,s["revision"],automatic_feedback=False)
     assert not svc.status_request_grant(s)
+
+
+def test_simple_stage14_status_only_then_continuation(tmp_path, monkeypatch):
+    import time
+    from hub.store import Store
+    from hub.conversations import Conversations
+    from hub.bridge_transcript import BridgeTranscript
+    from hub.agent_runtime_v2.supervisor_service import Supervisor
+    from hub.agent_runtime_v2 import supervisor_simple as simple
+    store=Store(tmp_path/"stage14-transition.sqlite3")
+    chats=Conversations(store)
+    chat=chats.create(chats.project(str(tmp_path))["id"])["id"]
+    log=BridgeTranscript(store)
+    goal="Calculate 125 * 8 and 240 * 5"
+    log.append(chat,"user","user_to_chatgpt",goal,key="mcp-message:original")
+    task=chats.submit(chat,goal,"inspect","stage14-transition-anchor")
+    svc=Supervisor(store)
+    s=svc.provision(chat,request_message_id=log.list(chat)[0]["id"],supervision_mode="simple",
+        deliverables=["125 * 8","240 * 5"],idle_seconds=10,user_confirmed=True)
+    assert s["task_id"]==task["id"]
+    store.update(task["id"],state="done")
+    url="https://chatgpt.com/c/12345678-1234-1234-1234-123456789abc"
+    log.bind_mcp_url(chat,url)
+    s=svc.configure(chat,s["revision"],automatic_feedback=True)
+    s=svc.configure_status_requests(chat,s["revision"],url,True,continue_remaining=True)
+    identity=svc.status_request_identity(s,url)
+    delivery={"objective":identity,"receipt":"question","continue_remaining":False,"completed_before":["deliverable-1"]}
+    session={"chat_id":chat,"last_status_advisory_objective":identity,"last_status_advisory_receipt":"question",
+        "last_status_advisory_reply":"initial","last_status_advisory_response":"answer","simple_deliveries":[delivery]}
+    log.save_session(session)
+    report=simple.contract(s)["example"]["mission_status"]
+    report.update(completed=["deliverable-1"],remaining=["deliverable-2"])
+    s={**s,"simple_report":{"report":report,"source":"browser","reply_id":"answer","basis":svc.worker_report_basis(s)}}
+    monkeypatch.setattr(svc,"current_worker_activity",lambda _:{"remote_state":"idle","reply_id":"answer","changed_at":time.time()-30})
+    monkeypatch.setattr(svc,"worker_observation",lambda _:{"remote_state":"idle","phase":"report_observed","reply_id":"answer","request_id":"question"})
+    monkeypatch.setattr(svc,"local_activity",lambda *a,**k:{"idle_threshold_reached":True})
+    assert simple.stage(svc,s)=="status_due"
+    delivery["continue_remaining"]=True
+    log.save_session(session)
+    assert simple.stage(svc,s)=="observe"  # no progress after continuation
+    delivery["completed_before"]=[]
+    log.save_session(session)
+    assert simple.stage(svc,s)=="status_due"
+    s["simple_report"]["source"]="mcp"
+    assert simple.stage(svc,s)=="observe"  # no browser-correlated answer

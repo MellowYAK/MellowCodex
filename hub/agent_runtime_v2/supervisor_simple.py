@@ -22,11 +22,15 @@ def provision(svc,chat,current,request,task,items,poll,idle,checks,guidance):
         if not is_simple(current) or (task and task!=current["task_id"]) or (request and request!=current["request_message_id"]):raise Conflict("Another objective owns this supervisor")
         return current
     if current.get("pending_feedback"):raise Conflict("Reconcile uncertain feedback first")
-    if not request or not task:raise ValueError("Choose original request and anchor task")
-    bound(svc.store,chat,task)
+    if not request:raise ValueError("Choose original request")
     with svc.store.connect() as db:
         msg=db.execute("SELECT text,created FROM bridge_messages WHERE chat_id=? AND id=? AND speaker='user'",(chat,request)).fetchone()
     if not msg:raise ValueError("Original request not found")
+    if not task:
+        matches=[t["id"] for t in svc.tasks(chat) if t.get("goal")==msg[0]]
+        if len(matches)!=1:raise ValueError("Choose the existing objective task; no matching unique anchor")
+        task=matches[0]
+    bound(svc.store,chat,task)
     if current.get("revision") and msg[1]<=current["request_created"]:raise Conflict("New objective requires new request")
     items=items or [msg[0]]
     if not isinstance(items,list) or not 1<=len(items)<=40 or any(not isinstance(v,str) or not v.strip() or len(v)>16000 for v in items):raise ValueError("Invalid deliverables")
@@ -217,9 +221,17 @@ def stage(svc,s):
     if worker.get("request_id")==svc.status_request_receipt(s):
         grant=svc.status_request_grant(s) or {}
         delivery=delivery_for(svc,s,worker.get("request_id")) or {}
-        if not (grant.get("continue_remaining") and delivery.get("continue_remaining")
+        entry=s.get("simple_report") or {}
+        # A first status-only answer can authorize the next bounded work turn
+        # under the existing owner continuation grant. Subsequent work turns
+        # require actual reported progress; never loop on an unchanged answer.
+        if not (grant.get("continue_remaining") and delivery
                 and report.get("status")=="in_progress" and report.get("remaining")
-                and set(report.get("completed",[]))>set(delivery.get("completed_before",[]))):
+                and not report.get("blockers") and entry.get("source")=="browser"
+                and entry.get("reply_id")==worker.get("reply_id")
+                and entry.get("basis")==svc.worker_report_basis(s)
+                and (not delivery.get("continue_remaining")
+                     or set(report.get("completed",[]))>set(delivery.get("completed_before",[])))):
             return "observe"
     if svc.status_request_receipt(s) and not session.get("last_status_advisory_response"):return "awaiting_status"
     local=svc.local_activity(s,tasks,svc.recent_objective_actions(s,tasks)) or {}

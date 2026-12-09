@@ -511,7 +511,10 @@ class BridgeController:
                 from .agent_runtime_v2.supervisor_simple import status_message
                 report=(current.get("simple_report") or {}).get("report") or {}
                 entry=current.get("simple_report") or {}
-                continuation=bool(continuation and report.get("status")=="in_progress" and report.get("remaining")
+                # First ask for status; only a correlated response to a
+                # delivered supervisor question may trigger bounded continuation.
+                continuation=bool(continuation and simple.delivery_for(self.supervisor,current,users[-1]["id"])
+                    and report.get("status")=="in_progress" and report.get("remaining")
                     and not report.get("blockers") and entry.get("source")=="browser"
                     and entry.get("reply_id")==reply_id and entry.get("basis")==self.supervisor.worker_report_basis(current))
                 message=status_message(current,continue_remaining=continuation)
