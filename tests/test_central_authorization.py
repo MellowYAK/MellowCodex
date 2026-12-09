@@ -1,4 +1,7 @@
+from types import SimpleNamespace
+
 from hub.central_authorization import Authority, authorize, policy_capabilities
+from hub.owner_policy_adapter import check_native_action
 from hub.owner_policy import Snapshot, Tier
 
 
@@ -73,20 +76,71 @@ def test_owner_and_protected_actions_cannot_self_expand(monkeypatch):
         authority=Authority.OWNER,
         action="policy.set",
     )
-    install = authorize(
-        chat_id="a" * 32,
-        authority=Authority.DEVELOPMENT,
-        action="maintenance.install",
-    )
     unknown = authorize(
         chat_id="a" * 32,
         authority=Authority.AUTOMATION,
         action="arbitrary",
     )
     assert not owner.allowed and owner.owner_control_required
-    assert not install.allowed and install.owner_control_required
     assert not unknown.allowed and unknown.code == "unknown_action"
 
+
+
+def test_maintenance_install_is_reusable_under_full_policy(monkeypatch):
+    calls = []
+    monkeypatch.setattr("hub.owner_broker.owner_snapshot",
+                        lambda chat_id="": snapshot())
+    monkeypatch.setattr(
+        "hub.owner_broker.authorize_action",
+        lambda request: calls.append(request) or {
+            "allowed": True,
+            "policy_revision": 7,
+            "server_identity_verified": True,
+        },
+    )
+    decision = authorize(
+        chat_id="a" * 32,
+        authority=Authority.DEVELOPMENT,
+        action="maintenance.install",
+        task_id="b" * 32,
+        action_id="c" * 32,
+        target="release-1",
+    )
+    assert decision.allowed and decision.reusable
+    assert calls[0]["operation"] == "authority.development.maintenance.install"
+
+
+def test_release_operations_route_through_development_policy(monkeypatch):
+    calls = []
+    monkeypatch.setattr(
+        "hub.central_authorization.authorize",
+        lambda **kwargs: calls.append(kwargs) or SimpleNamespace(
+            allowed=True,
+            code="allowed",
+            policy_revision=7,
+            tier="full",
+        ),
+    )
+    spec = {"function": {"parameters": {"type": "object"}}}
+    task = {
+        "id": "b" * 32,
+        "revision": 3,
+        "chat_id": "a" * 32,
+        "mode": "code",
+    }
+    result = check_native_action(
+        task,
+        "candidate_stage_release",
+        {"candidate_id": "candidate-1"},
+        spec,
+        action_id="c" * 32,
+        context_store=None,
+        allowed_tools={"candidate_stage_release"},
+    )
+    assert result is None
+    assert calls[0]["authority"] is Authority.DEVELOPMENT
+    assert calls[0]["action"] == "maintenance.integrate"
+    assert calls[0]["action_id"] == "c" * 32
 
 def test_status_projects_domains_without_mutation(monkeypatch):
     monkeypatch.setattr("hub.owner_broker.owner_snapshot",

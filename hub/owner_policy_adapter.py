@@ -53,6 +53,14 @@ PROTECTED = frozenset((
     "extension_register", "tools_enable",
 ))
 
+# Release operations remain protected at the native-tool boundary, but their
+# execution decision belongs to the owner's reusable Development policy.
+MAINTENANCE_ACTIONS = {
+    "candidate_stage_release": "maintenance.integrate",
+    "upgrade_activate": "maintenance.install",
+    "upgrade_recover": "maintenance.install",
+}
+
 
 def classify(name: str, arguments: dict) -> tuple[Risk, bool]:
     if name=='action_routes':
@@ -106,6 +114,31 @@ def check_native_action(task: dict, name: str, arguments: dict, spec: dict,
         version_hash=schema_hash, schema_hash=schema_hash,
         risk=risk, approved_descriptor=reviewed, scope=str(task.get("mode", "")),
         may_elevate=False)
+    maintenance_action = MAINTENANCE_ACTIONS.get(name)
+    if maintenance_action:
+        from .central_authorization import Authority, authorize
+        authority_decision = authorize(
+            chat_id=operation.chat_id,
+            authority=Authority.DEVELOPMENT,
+            action=maintenance_action,
+            task_id=operation.task_id,
+            task_revision=operation.task_revision,
+            action_id=operation.action_id,
+            target=operation.target,
+            arguments=arguments,
+            risk=operation.risk.name,
+            scope=operation.scope,
+        )
+        if authority_decision.allowed:
+            return None
+        return {
+            "error": "Maintenance authorization required: " + authority_decision.code,
+            "failure_kind": authority_decision.code,
+            "owner_policy_revision": authority_decision.policy_revision,
+            "effective_tier": authority_decision.tier,
+            "input_sent": False,
+            "effect_started": False,
+        }
     # This untrusted Hub must NOT interpret an in-process bearer or bool as
     # owner approval. Missing or unauthenticated broker falls back to Safe.
     from .owner_broker import owner_snapshot, authorize_action

@@ -50,7 +50,6 @@ PROTECTED = frozenset({
     (Authority.OWNER, "policy.set"),
     (Authority.OWNER, "policy.revoke"),
     (Authority.OWNER, "broker.install"),
-    (Authority.DEVELOPMENT, "maintenance.install"),
 })
 
 
