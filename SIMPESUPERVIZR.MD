@@ -47,3 +47,14 @@ Version metadata and changelog updated. Focused pytest exit: 0. Next: fix any fa
 
 ## Source ready 2026-12-09T12:26:46.9861189+02:00
 Compileall passed; 20 focused supervisor monitoring/workspace tests passed. Deployment still pending Guard. Next: stage exact RC36 runtime files, mandatory Guard check, activate, verify version and update this file.
+
+## Deployment checkpoint 2026-12-09T12:29:42.9273722+02:00
+Source published 33fb1f632f9b53aa7f20301b8e4a9e18a228067e; 20 tests passed. Guard exact patch call returned INVALID_ARGUMENT, no activation observed. Next: inspect supported candidate staging limits and retry only via Guard.
+
+## Deployment completed / 0.32.0rc36
+
+Source commit: 33fb1f632f9b53aa7f20301b8e4a9e18a228067e (published feature/supervisor-v2).
+Implemented: Simple mode on existing supervisor record and watcher; original request and deliverables, configurable polling/idle and questions, strict mission_status JSON, correlated MCP/browser report intake, reported vs verified evidence, repeated-action indicators, status-only advisories, localized workspace EN/HE/RU. Advanced remains supported. No new execution authority or independent reviewer in Simple.
+Build: compileall passed; 20 source monitoring/workspace tests passed. Guard has a 12-file bound; first exact candidate 590aaf5820e540f4964ca7d02ee9be30 revision 85 (3 locales, 16 tests passed), update 336b52c052224c35b73c90b946ec6b4d ACTIVE_VERIFIED. Second exact candidate 8f6c52a887ef4798b62883261c2b22c2 revision 86 (11 runtime files and one test, 17 tests passed), update 816d07995105429d96d6c369e6a52548 ACTIVE_VERIFIED. MCP readback confirmed runtime_version 0.32.0rc36. Initial oversized staging and 90-second test request rejected; corrected using supported limits. No Guard policy change.
+Development release deployed; customer acceptance pending. Native desktop visual acceptance and actual independent live cross-chat report exchange not verified. Installed Hub/MCP runtime updated; no new installer or dependency upgrade. Source pyproject and workspace UI test changes published, not part of installed runtime patch.
+Next: resume from this deployed baseline, not RC35. User acceptance of Simple setup/report/status flow; address concrete defects if reported. Later stages: live cross-chat exchange and addressed provider turn only through supported existing transport and authorization, improve report correlation and evidence as required. Do not repeat completed build or deployment.
