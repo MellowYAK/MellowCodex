@@ -586,5 +586,7 @@
   "supervision.workspace.simple_delivery_answered": "התשובה התקבלה",
   "supervision.workspace.simple_identity_candidate_note": "השיחה דיווחה על כתובת אפשרית שטרם אומתה. אשר רק אם זו השיחה המבצעת הנכונה. לא תישלח הודעה.",
   "supervision.workspace.simple_identity_confirm": "אישור כתובת השיחה המדויקת וחיבור",
-  "supervision.workspace.simple_identity_missing": "המחבר טרם סיפק כתובת שיחה. אפשר לדווח זהות דרך MCP; חיבור הדפדפן דורש כתובת מאומתת."
+  "supervision.workspace.simple_identity_missing": "המחבר טרם סיפק כתובת שיחה. אפשר לדווח זהות דרך MCP; חיבור הדפדפן דורש כתובת מאומתת.",
+  "supervision.workspace.simple_select_worker_tab": "בחירת לשונית השיחה הקיימת",
+  "supervision.workspace.simple_no_worker_tabs": "לא נמצאה שיחת ChatGPT קיימת בדפדפן הפנימי. המחבר צריך לספק כתובת אמיתית, או שהבעלים יכול לפתוח את השיחה הנכונה בדפדפן הפנימי."
 }

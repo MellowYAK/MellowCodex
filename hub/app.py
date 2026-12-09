@@ -593,6 +593,7 @@ class SupervisorAutonomousHandoff(BaseModel):
 class SupervisorWorkerConnect(BaseModel):
     request_id:str=Field(pattern=r"^[A-Za-z0-9_.:-]{8,120}$")
     expected_url:str|None=Field(default=None,min_length=1,max_length=512)
+    expected_target_id:str|None=Field(default=None,pattern=r"^[A-Za-z0-9_-]{1,128}$")
     user_confirmed:bool=False
 
 @app.post('/api/chats/{chat_id}/supervision/worker-connect')
@@ -612,6 +613,8 @@ async def execution_supervision_worker_connect(chat_id:str,body:SupervisorWorker
     identity=conversation_identity(expected_url)
     reported=bridge.transcript.identity_status(chat_id)
     if reported['report_status']=='conflict':raise Conflict('Conflicting worker identity; reconcile before opening')
+    if body.expected_target_id:
+        _require_review_owner_ui(request)
     if not saved_url and reported['candidate_url']:
         if conversation_identity(reported['candidate_url'])!=identity:
             raise Conflict('Worker locator differs from reported candidate')
@@ -635,6 +638,10 @@ async def execution_supervision_worker_connect(chat_id:str,body:SupervisorWorker
             raise Conflict("Use the authenticated MCP worker connection")
         if bridge.transcript.remote(chat_id)!=saved_url or bridge.transcript.identity_status(chat_id)!=reported:
             raise Conflict('Worker identity changed; refresh before opening')
+        if body.expected_target_id:
+            from .bridge_transcript import selected_conversation_url
+            selected_conversation_url(await bridge.bridge.browser.identity_inventory(),
+                                      body.expected_target_id,expected_url)
         bridge.transcript.bind_mcp_url(chat_id,expected_url)
         url=bridge.transcript.remote(chat_id)
         pair=paired_identity(supervisor,chat_id)
@@ -646,6 +653,9 @@ async def execution_supervision_worker_connect(chat_id:str,body:SupervisorWorker
         browser=bridge.bridge.browser
         inventory=await browser.identity_inventory()
         matches=[t for t in inventory["tabs"] if t["url"]==url]
+        if body.expected_target_id and not any(t["id"]==body.expected_target_id for t in matches):
+            return {"identity_exchange":pair,"opened":False,"remote_sent":False,
+                    "binding_verified":False,"state":"selected_target_changed"}
         if len(matches)>1:
             raise Conflict("Multiple exact worker tabs; select the intended tab")
         # Reserve the request durably before opening. A timeout or restart must
@@ -697,6 +707,54 @@ async def execution_supervision_worker_connect(chat_id:str,body:SupervisorWorker
                 "state":"observed" if ready else "observation_required",
                 "execution_authorized":False}
 
+
+class SimpleSupervisorActivation(BaseModel):
+    expected_revision:int=Field(ge=1)
+    expected_url:str=Field(min_length=1,max_length=512)
+    expected_target_id:str|None=Field(default=None,pattern=r"^[A-Za-z0-9_-]{1,128}$")
+    continue_remaining:bool=False
+    user_confirmed:bool=False
+
+@app.post('/api/chats/{chat_id}/supervision/simple-activate')
+async def execution_supervision_simple_activate(chat_id:str,body:SimpleSupervisorActivation,request:Request):
+    """Single existing owner-session confirmation: bind then grant, never send inline."""
+    _require_review_owner_ui(request)
+    if body.user_confirmed is not True:raise Conflict('Explicit owner confirmation required')
+    bridge=app.state.bridge;svc=bridge.supervisor
+    from .agent_runtime_v2 import supervisor_simple as simple
+    from .bridge_transcript import conversation_identity
+    state=svc.read(chat_id)
+    if state['revision']!=body.expected_revision or not simple.is_simple(state) or not state.get('enabled'):
+        raise Conflict('Current active Simple supervisor required')
+    if state.get('pending_feedback'):raise Conflict('Resolve uncertain feedback before activation')
+    url=bridge.transcript.remote(chat_id)
+    report=bridge.transcript.identity_status(chat_id)
+    if report['report_status']=='conflict':raise Conflict('Resolve identity conflict before activation')
+    if url and url!=body.expected_url:raise Conflict('Saved target changed')
+    if not url and not body.expected_target_id and report.get('candidate_url')!=body.expected_url:
+        raise Conflict('Select the actual existing worker tab or confirm its reported candidate')
+    conversation_identity(body.expected_url)
+    # A stable objective-scoped reservation prevents uncertain open replay.
+    import hashlib
+    op='simple-'+hashlib.sha256((chat_id+':'+state['task_id']+':'+str(state['plan_version'])+':'+body.expected_url).encode()).hexdigest()
+    linked=await execution_supervision_worker_connect(chat_id,SupervisorWorkerConnect(
+        request_id=op,expected_url=body.expected_url,expected_target_id=body.expected_target_id,
+        user_confirmed=True),request)
+    if not linked.get('binding_verified'):
+        return {"state":linked.get('state','connection_required'),"connection":linked,
+                "automatic_status_requests":False,"continuation_authorized":False,"remote_sent":False,
+                "activation_granted":False}
+    current=svc.read(chat_id)
+    if current['revision']!=body.expected_revision or not current.get('enabled') or bridge.transcript.remote(chat_id)!=body.expected_url:
+        raise Conflict('Supervisor changed during connection; refresh before granting')
+    if not current.get('automatic_feedback'):
+        current=svc.configure(chat_id,current['revision'],automatic_feedback=True)
+    current=svc.configure_status_requests(chat_id,current['revision'],body.expected_url,True,
+                                         continue_remaining=body.continue_remaining)
+    grant=svc.status_request_grant(current)
+    return {"state":"monitoring","revision":current['revision'],"connection":linked,
+            "automatic_status_requests":bool(grant),"continuation_authorized":bool((grant or {}).get('continue_remaining')),
+            "activation_granted":bool(grant),"remote_sent":False}
 
 class SupervisorRemoteOwnerRequest(BaseModel):
     expected_revision:int=Field(ge=1)
@@ -1864,7 +1922,7 @@ async def chat_connection_tabs(chat_id:str):
     from .bridge_transcript import existing_conversation_tabs
     bridge=app.state.bridge
     bridge.transcript.connection(chat_id)
-    return {"items":existing_conversation_tabs(await bridge.bridge.browser.tabs()),
+    return {"items":existing_conversation_tabs(await bridge.bridge.browser.identity_inventory()),
             "read_only":True,"connected":False}
 
 

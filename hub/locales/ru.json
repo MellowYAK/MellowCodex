@@ -535,5 +535,7 @@
   "supervision.workspace.simple_delivery_answered": "Ответ получен",
   "supervision.workspace.simple_identity_candidate_note": "Чат сообщил возможный URL. Он не подтверждён. Подтвердите только нужный чат; сообщение не отправляется.",
   "supervision.workspace.simple_identity_confirm": "Подтвердить точный URL и подключить",
-  "supervision.workspace.simple_identity_missing": "Коннектор не предоставил URL чата. Отчёт об идентичности доступен через MCP; подключение требует подтверждённого адреса."
+  "supervision.workspace.simple_identity_missing": "Коннектор не предоставил URL чата. Отчёт об идентичности доступен через MCP; подключение требует подтверждённого адреса.",
+  "supervision.workspace.simple_select_worker_tab": "Выбрать существующую вкладку",
+  "supervision.workspace.simple_no_worker_tabs": "Нет открытого чата ChatGPT во встроенном браузере. Коннектор должен предоставить точный URL, либо владелец может открыть нужный чат во встроенном браузере."
 }
