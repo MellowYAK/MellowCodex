@@ -196,10 +196,27 @@ class BridgeTranscript:
         # Only assistant replies with the exact JSON envelope are considered.
         with self.store.connect() as db:
             rows=db.execute("SELECT text FROM bridge_messages WHERE chat_id=? AND speaker='chatgpt' AND direction='chatgpt_to_agent' AND status='received' AND text LIKE '%conversation_identity%' ORDER BY created DESC LIMIT 20",(chat_id,)).fetchall()
+            supervisor=db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='execution_supervision'").fetchone()
+            record=db.execute("SELECT document FROM execution_supervision WHERE chat_id=?",(chat_id,)).fetchone() if supervisor else None
         report=next((parsed for row in rows if (parsed:=parse_identity_report(row[0])) is not None),None)
         url=self.remote(chat_id)
         if url and self.local(url)!=chat_id:raise ValueError('Ambiguous conversation binding')
-        return identity_projection(chat_id,url,report)
+        result=identity_projection(chat_id,url,report)
+        # Provision accepts a URL before it is linked. Keep that evidence
+        # in the existing supervisor record and project it through the same
+        # candidate/owner verification gate, never the canonical link.
+        state=json.loads(record[0]) if record else {}
+        received=state.get('simple_received_worker_url') if state.get('supervision_mode')=='simple' else None
+        if received:
+            ident=conversation_identity(received)
+            linked=self.local(received)
+            if (result['report_status']=='conflict' or (linked and linked!=chat_id)
+                    or (url and conversation_identity(url)!=ident)
+                    or (report and report.get('available') and report['conversation_id']!=ident)):
+                result.update(report_status='conflict',candidate_url=None)
+            elif not url:
+                result.update(report_status='reported_only',candidate_url=received)
+        return result
 
     def identity_report_context(self,chat_id):
         """Existing correspondence coordinates, never provider metadata or consent."""
