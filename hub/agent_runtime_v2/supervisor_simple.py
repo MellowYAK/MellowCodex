@@ -1,6 +1,7 @@
 """Simple-mode policy using the existing supervisor record and watcher."""
 import hashlib
 import json
+import os
 import re
 import time
 from ..store import Conflict
@@ -195,10 +196,107 @@ def ingest_mcp(svc,chat,message_id,parent_message_id):
         anchored=bool(delivery and ((parent_message_id==receipt and parent and parent["id"]==s["request_message_id"])
             or (parent_matches and parent["text"]==delivery.get("text"))))
     return ingest(svc,s,row["text"],"mcp",message_id,parent_message_id,anchored,row["seq"])
+
+def _known_folder(name):
+    """Resolve only explicit known-folder aliases, not arbitrary locations."""
+    if os.name!="nt":
+        from pathlib import Path
+        return str(Path.home()/name)
+    try:
+        import ctypes
+        import uuid
+        folder_ids={"Desktop":"b4bfcc3a-db2c-424c-b029-7fe99a87c641",
+                    "Documents":"fdd39ad0-238f-46af-adb4-6c85480369c7"}
+        guid=(ctypes.c_ubyte*16).from_buffer_copy(uuid.UUID(folder_ids[name]).bytes_le)
+        pointer=ctypes.c_wchar_p()
+        fn=ctypes.windll.shell32.SHGetKnownFolderPath
+        fn.argtypes=[ctypes.c_void_p,ctypes.c_uint32,ctypes.c_void_p,ctypes.POINTER(ctypes.c_wchar_p)]
+        fn.restype=ctypes.c_long
+        try:
+            if fn(ctypes.byref(guid),0,None,ctypes.byref(pointer))!=0:return None
+            return pointer.value
+        finally:
+            if pointer:ctypes.windll.ole32.CoTaskMemFree(ctypes.cast(pointer,ctypes.c_void_p))
+    except (OSError,AttributeError,ValueError,KeyError):return None
+
+
+def _exact_path(value):
+    if not isinstance(value,str) or not value or "\x00" in value:return None
+    parts=re.split(r"[\\/]",value)
+    if any(p in (".","..") for p in parts):return None
+    if parts[0] in ("Desktop","Documents") and len(parts)>1:
+        if any(not p or ":" in p for p in parts[1:]):return None
+        base=_known_folder(parts[0])
+        if not base:return None
+        value=os.path.join(base,*parts[1:])
+    if not os.path.isabs(value):return None
+    return os.path.normcase(os.path.normpath(value))
+
+
+def _file_predicate(text):
+    """Explicit bounded grammar only; arbitrary prose is never a verifier."""
+    prefix=r"(?:[A-Za-z0-9_-]{1,32}: )?(.+?) exists and "
+    suffix=r"; independently read from disk\.?"
+    exact=re.fullmatch(prefix+r"exact text is (.+)"+suffix,text)
+    if exact:
+        path=_exact_path(exact[1])
+        return (path,"text",exact[2]) if path else None
+    fields=re.fullmatch(prefix+r"parses as JSON with (.+)"+suffix,text)
+    if fields:
+        path=_exact_path(fields[1]); expected={}
+        for pair in fields[2].split(" and "):
+            match=re.fullmatch(r"([A-Za-z_][A-Za-z0-9_]{0,63})=([A-Za-z0-9_.-]{1,256})",pair)
+            if not match or match[1] in expected:return None
+            expected[match[1]]=match[2]
+        if path and expected:return path,"json",expected
+    return None
+
+
+def _readback_matches(action,predicate):
+    if action.get("tool")!="read_file":return False
+    path,kind,expected=predicate
+    result=action.get("result") or {}
+    args=action.get("args") or action.get("arguments") or {}
+    if _exact_path(args.get("path"))!=path or _exact_path(result.get("path"))!=path:return False
+    content=result.get("content")
+    if (not isinstance(content,str) or result.get("offset")!=0 or
+            "next_offset" not in result or result["next_offset"] is not None or
+            result.get("total_characters")!=len(content) or
+            result.get("sha256")!=hashlib.sha256(content.encode("utf-8")).hexdigest()):
+        return False
+    if kind=="text":return content==expected
+    def unique(items):
+        data={}
+        for key,value in items:
+            if key in data:raise ValueError("Duplicate JSON key")
+            data[key]=value
+        return data
+    try:obj=json.loads(content,object_pairs_hook=unique)
+    except (ValueError,TypeError,RecursionError):return False
+    return isinstance(obj,dict) and all(obj.get(k)==v for k,v in expected.items())
+
+
+def local_readback_evidence(svc,s,report,tasks,action_ids):
+    """Only approved exact readbacks already recorded in this objective."""
+    reported=set(report.get("evidence_action_ids",[])) & action_ids
+    if not reported:return {}
+    records=[action for _,action,_ in svc.reviewed_actions(tasks) if action["id"] in reported]
+    verified={};used=set()
+    for item in s["deliverables"]:
+        if item["id"] not in report.get("completed",[]):continue
+        predicate=_file_predicate(item["text"])
+        if not predicate:continue
+        matches=[a for a in records if a["id"] not in used and _readback_matches(a,predicate)]
+        if matches:
+            action=matches[-1];verified[item["id"]]=action["id"];used.add(action["id"])
+    return verified
+
+
 def projection(svc,s):
     report=(s.get("simple_report") or {}).get("report") or {}
     completed=set(report.get("completed",[]));remaining=set(report.get("remaining",[]))
-    tasks=[t for t in svc.tasks(s["chat_id"]) if t["id"]==s["task_id"]]
+    tasks=svc.tasks(s["chat_id"])
+    anchor_tasks=[t for t in tasks if t["id"]==s["task_id"]]
     actions=svc.recent_objective_actions(s,tasks)
     action_ids={a["id"] for a in actions if a["state"]=="complete" and isinstance(a.get("result"),dict) and not a["result"].get("error") and a["result"].get("exit_code",0)==0}
     verified=set();plan_verified=False
@@ -207,11 +305,12 @@ def projection(svc,s):
         from .supervisor_service import utc
         from .verifier import verify_plan
         plan=saved[0];now=utc(time.time())
-        result=verify_plan(plan,svc.evidence(s,plan,tasks,now),at=now)
+        result=verify_plan(plan,svc.evidence(s,plan,anchor_tasks,now),at=now)
         verified={sid for sid,ok in result.steps if ok};plan_verified=result.completed
     browser_verified={v for entry in s.get("simple_report_history",[]) if entry.get("source")=="browser"
         for v in entry.get("verified_deliverables",[])}
-    items=[{**i,"reported":"completed" if i["id"] in completed else "remaining" if i["id"] in remaining else "omitted","verified":bool(i.get("step_id") in verified or i["id"] in browser_verified)} for i in s["deliverables"]]
+    readbacks=local_readback_evidence(svc,s,report,tasks,action_ids) if not saved else {}
+    items=[{**i,"reported":"completed" if i["id"] in completed else "remaining" if i["id"] in remaining else "omitted","verified":bool(i.get("step_id") in verified or i["id"] in browser_verified or i["id"] in readbacks)} for i in s["deliverables"]]
     conflict=report.get("status")=="mission_done" and (any(i["reported"]!="completed" for i in items) or bool(report.get("blockers")))
     signatures={}
     for a in actions:
@@ -222,6 +321,8 @@ def projection(svc,s):
         unassociated_report=s.get("simple_unassociated_report"),last_progress_at=s.get("simple_last_progress_at"),
         poll_interval_seconds=s["poll_interval_seconds"],idle_seconds=s["idle_seconds"],status_questions=s["status_questions"],guidance=s.get("simple_guidance",""),
         completion_conflict=conflict,goal_verified=bool((plan_verified or not saved) and items and all(i["verified"] and i["reported"]=="completed" for i in items) and report.get("status")=="mission_done" and not conflict),
+        local_readback_evidence=readbacks,
+        local_readback_proof=bool(items and len(readbacks)==len(items) and (s.get("simple_report") or {}).get("source")=="mcp"),
         reported_evidence_ids=[v for v in report.get("evidence_action_ids",[]) if v in action_ids],unmatched_evidence_ids=[v for v in report.get("evidence_action_ids",[]) if v not in action_ids],
         repeated_action_ids=repeated,scope_review_required=bool(repeated),status_receipt=svc.status_request_receipt(s),
         last_delivery=delivery_for(svc,s,svc.status_request_receipt(s)),
@@ -271,7 +372,10 @@ def evaluate(svc,s,now=None):
     sample=svc.current_worker_activity(s) or {}
     browser_proof=bool(worker.get("phase")=="report_observed" and sample.get("remote_state")=="idle"
         and sample.get("reply_id")==worker.get("reply_id") and svc.worker_report_current(s,worker))
-    if data["goal_verified"] and (svc.plans.read_current(s["task_id"]) or browser_proof) and (s.get("simple_report") or {}).get("basis")==svc.worker_report_basis(s) and phase not in ("working","blocked","awaiting_status"):
+    # Exact reviewed local proof can conclude a local-only mission. A mission
+    # requiring browser reporting retains its existing observation gate.
+    local_proof=data["local_readback_proof"] and not svc.worker_report_required(s,worker)
+    if data["goal_verified"] and (svc.plans.read_current(s["task_id"]) or browser_proof or local_proof) and (s.get("simple_report") or {}).get("basis")==svc.worker_report_basis(s) and phase not in ("working","blocked","awaiting_status"):
         changes.update(enabled=False,state="done",reason="original_goal_verified",completion_record=svc.completion_snapshot(s,svc.worker_observation(s),changes["verified_steps"]))
     else:changes.update(state="working" if phase=="working" else "waiting_user" if phase=="blocked" else "monitoring",reason="active_execution" if phase=="working" else "task_requires_attention" if phase=="blocked" else "simple_monitoring")
     return svc._save(s,**changes) if any(s.get(k)!=v for k,v in changes.items()) else s

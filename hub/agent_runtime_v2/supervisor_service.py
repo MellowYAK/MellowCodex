@@ -649,12 +649,8 @@ class Supervisor:
                             (chat_id,)).fetchall()
         return [self.store.get(r[0]) for r in rows]
 
-    def evidence(self,state,plan,tasks,now):
-        """Re-evaluate immutable recorded facts, not the model's summaries.
-
-        A review and exact tool result are required; shell exit alone is not
-        enough. Never issue tools, read arbitrary files or synthesize effects.
-        """
+    def reviewed_actions(self,tasks):
+        """Completed, successfully reviewed actions from the supplied task scope."""
         records=[]
         for task in tasks:
             if task["state"]!="done":continue
@@ -671,6 +667,12 @@ class Supervisor:
                 payload=action.get("result")
                 if action["state"]!="complete" or not isinstance(payload,dict) or payload.get("error") or payload.get("exit_code",0)!=0:continue
                 records.append((task,action,review))
+
+        return records
+
+    def evidence(self,state,plan,tasks,now):
+        """Re-evaluate immutable recorded facts, never model summaries."""
+        records=self.reviewed_actions(tasks)
 
         def matches(record,criterion):
             task,action,_=record
