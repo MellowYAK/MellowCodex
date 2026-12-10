@@ -51,10 +51,13 @@ def paired_identity(service, chat_id, state=None):
             worker["report_status"]=="conflict" or (reviewer and reviewer["report_status"]=="conflict")
             else "worker_url_required" if not worker["verified"] else "worker_linked" if simple else "reviewer_observation_required")
     return dict(worker=worker,reviewer=reviewer,status=status,
+                worker_mcp_session_correlated=bool(worker.get("mcp_session_correlated")),
                 objective_id=state.get("task_id"),plan_version=state.get("plan_version"),
                 paired=ready,authorization_granted=False,
                 next_action=(None if ready or status=="worker_linked" else
-                    "Supply the actual worker conversation URL through the existing MCP conversation connection; use a client-observed or user-provided URL, never the local ID or model guess."
+                    ("MCP correspondence is correlated; the real private URL is unavailable and is required only for browser feedback."
+                     if simple and worker.get("mcp_session_correlated") else
+                     "Supply the actual worker conversation URL through the existing MCP conversation connection; use a client-observed or user-provided URL, never the local ID or model guess.")
                     if status=="worker_url_required" else
                     "Inspect the existing identity and reviewer observation; do not create another reviewer."))
 
@@ -98,6 +101,7 @@ def session_status(service, chat_id: str) -> dict:
         received_verified=bool(received and received==identity["conversation_url"] and
                                identity["verified"] and identity["report_status"]!="conflict")
         return dict(worker_identity=identity,identity_exchange=paired_identity(service,chat_id,state),
+            worker_mcp_session_correlated=bool(identity.get("mcp_session_correlated")),
             worker_received_url=received,worker_url_received=bool(received),
             worker_received_url_verified=received_verified,
             worker_received_url_source=("saved_mcp_locator" if received_verified else
@@ -117,7 +121,9 @@ def session_status(service, chat_id: str) -> dict:
             connection_state="linked" if connection.get("url") else "connection_required",
             simple=simple.projection(service,state),mission_contract=simple.contract(state),remote_sent=False,last_delivery_verified=bool(service.status_request_receipt(state)),
             next_action=(("Confirm the reported exact candidate in the local owner UI." if identity["candidate_url"] else
-                "Use identity_report_context to submit actual observed identity; if unavailable, an authorized client identity source is required.")
+                ("MCP correspondence is correlated without a URL; a verified private URL is still required for browser feedback."
+                 if identity.get("mcp_session_correlated") else
+                 "Use identity_report_context to submit actual observed identity; if unavailable, an authorized client identity source is required."))
                 if not identity["verified"] else
                 "In the local owner UI, enable automatic status requests or bounded continuation and connect the exact worker browser."
                 if not service.status_request_grant(state) else

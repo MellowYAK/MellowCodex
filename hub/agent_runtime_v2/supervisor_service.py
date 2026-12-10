@@ -751,6 +751,27 @@ class Supervisor:
                     actions.append(action)
         return actions[-60:]
 
+    def reported_objective_actions(self,state,reported_ids,observed_at):
+        """Resolve bounded explicit report IDs independently of recent activity."""
+        if (not isinstance(reported_ids,list) or not 1<=len(reported_ids)<=80
+                or any(not isinstance(v,str) or not v or len(v)>1000 for v in reported_ids)
+                or type(observed_at) not in (int,float) or observed_at<state["request_created"]):
+            return []
+        placeholders=",".join("?" for _ in reported_ids)
+        with self.store.connect() as db:
+            rows=db.execute("SELECT a.* FROM actions a JOIN chat_tasks ct ON ct.task_id=a.task_id "
+                            "WHERE ct.chat_id=? AND a.id IN ("+placeholders+") ORDER BY a.created",
+                            (state["chat_id"],*reported_ids)).fetchall()
+        records=[]
+        for row in rows:
+            try:
+                created=datetime.fromisoformat(row["created"]).timestamp()
+                if not state["request_created"]<=created<=observed_at:continue
+                records.append({**dict(row),"args":json.loads(row["args"]),
+                                "result":json.loads(row["result"]) if row["result"] else None})
+            except (ValueError,TypeError,KeyError,OverflowError):continue
+        return records
+
     @staticmethod
     def action_summary(action):
         """Observed tool result facts, never a completion claim or raw output."""
