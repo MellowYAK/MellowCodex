@@ -298,7 +298,11 @@ def projection(svc,s):
     tasks=svc.tasks(s["chat_id"])
     anchor_tasks=[t for t in tasks if t["id"]==s["task_id"]]
     actions=svc.recent_objective_actions(s,tasks)
-    action_ids={a["id"] for a in actions if a["state"]=="complete" and isinstance(a.get("result"),dict) and not a["result"].get("error") and a["result"].get("exit_code",0)==0}
+    # Explicit historical evidence must not age out with recent activity.
+    reported_actions=svc.reported_objective_actions(s,report.get("evidence_action_ids",[]),
+                                                   (s.get("simple_report") or {}).get("observed_at"))
+    action_ids={a["id"] for a in reported_actions if a["state"]=="complete" and isinstance(a.get("result"),dict) and not a["result"].get("error") and a["result"].get("exit_code",0)==0}
+    evidence_task_ids={a["task_id"] for a in reported_actions}
     verified=set();plan_verified=False
     saved=svc.plans.read_current(s["task_id"])
     if saved and saved[0].version==s["plan_version"] and saved[0].goal==s["simple_goal"]:
@@ -309,7 +313,7 @@ def projection(svc,s):
         verified={sid for sid,ok in result.steps if ok};plan_verified=result.completed
     browser_verified={v for entry in s.get("simple_report_history",[]) if entry.get("source")=="browser"
         for v in entry.get("verified_deliverables",[])}
-    readbacks=local_readback_evidence(svc,s,report,tasks,action_ids) if not saved else {}
+    readbacks=local_readback_evidence(svc,s,report,[t for t in tasks if t["id"] in evidence_task_ids],action_ids) if not saved else {}
     items=[{**i,"reported":"completed" if i["id"] in completed else "remaining" if i["id"] in remaining else "omitted","verified":bool(i.get("step_id") in verified or i["id"] in browser_verified or i["id"] in readbacks)} for i in s["deliverables"]]
     conflict=report.get("status")=="mission_done" and (any(i["reported"]!="completed" for i in items) or bool(report.get("blockers")))
     signatures={}

@@ -2071,6 +2071,8 @@ class MCPConversationMessage(BaseModel):
     speaker:Literal['user','chatgpt']
     conversation_url:str|None=None
     local_chat_id:str|None=Field(default=None,pattern=r'^[a-f0-9]{32}$')
+    # Internal gateway-derived correlation, never exposed as an MCP tool argument.
+    mcp_session_key:str|None=Field(default=None,pattern=r'^[a-f0-9]{64}$')
 
 @app.post('/api/mcp/conversation-message')
 async def mcp_conversation_message(body:MCPConversationMessage):
@@ -2093,17 +2095,21 @@ async def mcp_conversation_message(body:MCPConversationMessage):
             raise Conflict('Exact existing MCP chat and latest mirrored user parent required')
         if prior and (prior[0]!=body.text or prior[1]!=body.speaker):raise Conflict('Message identity reused')
         if report and report.get('local_chat_id') not in (None,chat['id']):raise Conflict('Identity report refers to a different local chat')
+        if body.mcp_session_key:
+            correlated=conversations().create(body.project_id,conversation_key=binding[0],mcp_session_key=body.mcp_session_key)
+            if correlated['id']!=chat['id']:raise Conflict('MCP reply session differs from exact local chat')
         url=None
     else:
-        if not body.conversation_key:raise ValueError('Initial correspondence requires a stable conversation key')
-        url=mcp_conversation_url(body.conversation_key,body.conversation_url)
-        if url:
+        if not body.conversation_key and not body.mcp_session_key:raise ValueError('Initial correspondence requires a stable conversation key or authenticated MCP session correlation')
+        url=mcp_conversation_url(body.conversation_key or '',body.conversation_url)
+        if url and not body.mcp_session_key:
             linked=transcript.local(url)
             if linked:
                 with store.connect() as db:
                     binding=db.execute('SELECT chat_id FROM external_chat_bindings WHERE conversation_key=?',(body.conversation_key.strip(),)).fetchone()
                 if not binding or binding[0]!=linked:raise Conflict('Conversation URL is already bound; use the existing conversation key')
-        chat=conversations().create(body.project_id,title=body.text[:80],conversation_key=body.conversation_key)
+        chat=conversations().create(body.project_id,title=body.text[:80],conversation_key=body.conversation_key,
+                                    mcp_session_key=body.mcp_session_key,mcp_url=url if body.mcp_session_key else None)
     state=app.state.bridge.state
     if state.get('chat_id')==chat['id'] and (state.get('enabled') or state.get('pending_outbound_text')):
         if transcript.connection(chat['id'])['transport']!='mcp' or (url and transcript.remote(chat['id'])!=url):
@@ -2126,6 +2132,12 @@ async def mcp_conversation_message(body:MCPConversationMessage):
             'identity_exchange':paired_identity(supervisor,chat['id'],supervision) if supervision.get('revision') else None,
             'conversation_url':transcript.remote(chat['id']),
             'conversation_identity':identity,
+            'mcp_session_correlation':{
+                'metadata_received':bool(body.mcp_session_key),
+                'bound':identity['mcp_session_correlated'],
+                'current_request_matched':bool(body.mcp_session_key and identity['mcp_session_correlated']),
+                'canonical_url_available':bool(transcript.remote(chat['id'])),
+                'authorization_granted':False},
             'identity_prompt':IDENTITY_PROMPT if not identity['verified'] else None,
             'identity_report_context':transcript.identity_report_context(chat['id']),
             'feedback_connection':'url_saved_not_connected' if transcript.remote(chat['id']) else 'url_required'}

@@ -14,6 +14,7 @@ CREATE TABLE IF NOT EXISTS project_notes(project_id TEXT PRIMARY KEY,notes TEXT 
 CREATE TABLE IF NOT EXISTS chat_tasks(chat_id TEXT NOT NULL,task_id TEXT UNIQUE NOT NULL,position INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS chat_tasks_order ON chat_tasks(chat_id,position);
 CREATE TABLE IF NOT EXISTS external_chat_bindings(conversation_key TEXT PRIMARY KEY,chat_id TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS external_mcp_session_bindings(session_key TEXT PRIMARY KEY,chat_id TEXT NOT NULL UNIQUE);
 CREATE TABLE IF NOT EXISTS selfdevelop_chat_modes(chat_id TEXT PRIMARY KEY,mode TEXT NOT NULL CHECK(mode IN ('selfdevelop','normal')),revision INTEGER NOT NULL);
  CREATE TABLE IF NOT EXISTS selfdevelop_mode_audit(chat_id TEXT NOT NULL,request_id TEXT NOT NULL,from_mode TEXT NOT NULL,to_mode TEXT NOT NULL,from_revision INTEGER NOT NULL,to_revision INTEGER NOT NULL,reason TEXT NOT NULL,at TEXT NOT NULL,PRIMARY KEY(chat_id,request_id));
  CREATE INDEX IF NOT EXISTS actions_task_state ON actions(task_id,state);''')
@@ -178,23 +179,42 @@ CREATE TABLE IF NOT EXISTS selfdevelop_chat_modes(chat_id TEXT PRIMARY KEY,mode 
         if active_task_id:self.store.event(active_task_id,'project_binding_changed',{'project':project,'effective':'next_task'})
         return {'chat_id':chat_id,'project':project,'effective':'next_task','history_preserved':True}
 
-    def create(self,project_id,title='New chat',conversation_key=None):
+    def create(self,project_id,title='New chat',conversation_key=None,*,mcp_session_key=None,mcp_url=None):
+        """Reuse canonical chat; MCP correlation is not consent or URL evidence."""
         if conversation_key is not None:
             conversation_key=conversation_key.strip()
-            if not 8<=len(conversation_key)<=512:raise ValueError('Use a stable external conversation key of 8–512 characters')
+            if not 8<=len(conversation_key)<=512:raise ValueError('Use a stable external conversation key of 8?512 characters')
+        if mcp_session_key is not None and (not isinstance(mcp_session_key,str) or len(mcp_session_key)!=64 or any(c not in '0123456789abcdef' for c in mcp_session_key)):
+            raise ValueError('Invalid internal MCP correlation digest')
+        if mcp_url is not None and not mcp_session_key:raise ValueError('Correlation digest required')
         with self.store.connect() as db:
             db.execute('BEGIN IMMEDIATE')
             if not db.execute('SELECT 1 FROM projects WHERE id=?',(project_id,)).fetchone():raise KeyError('Project not found')
             bound=db.execute('SELECT chat_id FROM external_chat_bindings WHERE conversation_key=?',(conversation_key,)).fetchone() if conversation_key else None
-            if bound:
-                chat_id=bound['chat_id']
+            session=db.execute('SELECT chat_id FROM external_mcp_session_bindings WHERE session_key=?',(mcp_session_key,)).fetchone() if mcp_session_key else None
+            if session and bound and session['chat_id']!=bound['chat_id']:raise Conflict('MCP session conflicts with existing conversation key')
+            selected=session or bound
+            chat_id=selected['chat_id'] if selected else None
+            if selected:
                 current=db.execute('SELECT project_id FROM chats WHERE id=?',(chat_id,)).fetchone()
                 if not current or current['project_id']!=project_id:raise Conflict('This external conversation already belongs to another project. Use bind_chat_project on its existing chat; do not create a duplicate.')
-            else:
+                if mcp_session_key:
+                    previous=db.execute('SELECT session_key FROM external_mcp_session_bindings WHERE chat_id=?',(chat_id,)).fetchone()
+                    if previous and previous[0]!=mcp_session_key:raise Conflict('Existing conversation has a different MCP session correlation; do not silently rebind')
+            if mcp_url is not None:
+                from .bridge_transcript import _linked_chat,conversation_identity
+                linked=_linked_chat(db,mcp_url)
+                if linked and linked!=chat_id:raise Conflict('Conversation URL is already bound to another chat')
+                current=db.execute('SELECT remote_url FROM bridge_chat_links WHERE chat_id=?',(chat_id,)).fetchone() if chat_id else None
+                if current and conversation_identity(current[0])!=conversation_identity(mcp_url):raise Conflict('Existing conversation URL differs')
+            if chat_id is None:
                 chat_id=uuid.uuid4().hex
+                if conversation_key is None and mcp_session_key:conversation_key='chatgpt:mcp-session:'+mcp_session_key
                 db.execute('INSERT INTO chats(id,project_id,title,created) VALUES(?,?,?,?)',(chat_id,project_id,title,now()))
                 if conversation_key:db.execute('INSERT INTO external_chat_bindings VALUES(?,?)',(conversation_key,chat_id))
+            if mcp_session_key and not session:db.execute('INSERT INTO external_mcp_session_bindings VALUES(?,?)',(mcp_session_key,chat_id))
         return self.get(chat_id)
+
     def get(self,chat_id):
         with self.store.connect() as db:
             row=db.execute('SELECT c.*,p.path workspace FROM chats c JOIN projects p ON p.id=c.project_id WHERE c.id=?',(chat_id,)).fetchone()

@@ -198,10 +198,14 @@ class BridgeTranscript:
             rows=db.execute("SELECT text FROM bridge_messages WHERE chat_id=? AND speaker='chatgpt' AND direction='chatgpt_to_agent' AND status='received' AND text LIKE '%conversation_identity%' ORDER BY created DESC LIMIT 20",(chat_id,)).fetchall()
             supervisor=db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='execution_supervision'").fetchone()
             record=db.execute("SELECT document FROM execution_supervision WHERE chat_id=?",(chat_id,)).fetchone() if supervisor else None
+            session_table=db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='external_mcp_session_bindings'").fetchone()
+            correlated=bool(session_table and db.execute("SELECT 1 FROM external_mcp_session_bindings WHERE chat_id=?",(chat_id,)).fetchone())
         report=next((parsed for row in rows if (parsed:=parse_identity_report(row[0])) is not None),None)
         url=self.remote(chat_id)
         if url and self.local(url)!=chat_id:raise ValueError('Ambiguous conversation binding')
         result=identity_projection(chat_id,url,report)
+        result.update(mcp_session_correlated=correlated,
+                      mcp_session_source="authenticated_mcp_metadata" if correlated else None)
         # Provision accepts a URL before it is linked. Keep that evidence
         # in the existing supervisor record and project it through the same
         # candidate/owner verification gate, never the canonical link.
