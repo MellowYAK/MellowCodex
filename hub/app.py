@@ -2074,6 +2074,23 @@ class MCPConversationMessage(BaseModel):
     # Internal gateway-derived correlation, never exposed as an MCP tool argument.
     mcp_session_key:str|None=Field(default=None,pattern=r'^[a-f0-9]{64}$')
 
+
+class MCPConversationLocatorTest(BaseModel):
+    chat_id:str=Field(pattern=r'^[a-f0-9]{32}$')
+    mcp_session_key:str=Field(pattern=r'^[a-f0-9]{64}$')
+    window_task_id:str=Field(pattern=r'^[a-f0-9]{32}$')
+    search_task_id:str=Field(pattern=r'^[a-f0-9]{32}$')
+    opened_task_id:str=Field(pattern=r'^[a-f0-9]{32}$')
+    query:str=Field(min_length=24,max_length=240)
+    opened_marker:str|None=Field(default=None,min_length=24,max_length=240)
+
+@app.post('/api/mcp/conversation-locator-test')
+async def mcp_conversation_locator_test(body:MCPConversationLocatorTest):
+    from .mcp_locator import resolve
+    return resolve(store,body.chat_id,body.mcp_session_key,body.window_task_id,body.search_task_id,
+                   body.opened_task_id,body.query,body.opened_marker)
+
+
 @app.post('/api/mcp/conversation-message')
 async def mcp_conversation_message(body:MCPConversationMessage):
     if not body.message_id.strip() or not body.text.strip():raise ValueError('Message ID and text are required')
