@@ -216,10 +216,82 @@ async def task_handoff_cancel(source_chat:str,target_chat:str,handoff_id:str,bac
     """Original chat: cancel an unaccepted Handoff when its one-time token was lost or the destination changed. A cancelled Handoff cannot transfer work; prepare a fresh one. Accepted transfers cannot be cancelled."""
     return await local('/api/task-handoff/cancel',dict(source_chat=ident(source_chat),target_chat=ident(target_chat),handoff_id=ident(handoff_id),backend=backend),timeout=30)
 
+_IDENTITY_PROBE_FIELDS = (
+    "openai/session", "openai/subject", "openai/conversation_id",
+    "openai/conversationId", "openai/project_id", "openai/projectId",
+    "openai/conversation_url", "openai/conversationUrl",
+)
+_IDENTITY_PROBE_PREFIX = "mcp-identity-probe:"
+
+
+def _identity_probe_result(ctx):
+    """Inspect only this inbound request's allowlisted metadata; never raw values."""
+    from collections.abc import Mapping
+    source = None
+    meta = None
+    request_context = None
+    if ctx is not None:
+        try:
+            request_context = ctx.request_context
+        except (AttributeError, ValueError):
+            pass
+        if request_context is not None:
+            meta = getattr(request_context, "meta", None)
+            if meta is not None:
+                source = "request_context.meta"
+        if meta is None:
+            meta = getattr(ctx, "meta", None)
+            if meta is not None:
+                source = "context.meta"
+    if meta is None:
+        fields = {}
+    elif isinstance(meta, Mapping):
+        fields = meta
+    elif callable(getattr(meta, "model_dump", None)):
+        fields = meta.model_dump(by_alias=True, exclude_none=True)
+    else:
+        fields = {}
+    if not isinstance(fields, Mapping):
+        fields = {}
+    presence = {
+        key: isinstance(fields.get(key), str) and 0 < len(fields[key]) <= 4096
+        and bool(fields[key].strip())
+        for key in _IDENTITY_PROBE_FIELDS
+    }
+    session = fields.get("openai/session") if presence["openai/session"] else None
+    fingerprint = hashlib.sha256(session.encode("utf-8")).hexdigest()[:32] if session else None
+    return {
+        "probe_version": 1,
+        "runtime_version": __version__,
+        "request_context_available": request_context is not None,
+        "metadata_available": meta is not None,
+        "metadata_source": source,
+        "fields_present": presence,
+        "session_fingerprint": fingerprint,
+        "session_fingerprint_algorithm": "sha256-128" if fingerprint else None,
+        "url_field_present": presence["openai/conversation_url"] or presence["openai/conversationUrl"],
+        "raw_values_returned": False,
+        "identity_bound": False,
+    }
+
+
+@mcp.tool(annotations=READ)
+async def mcp_identity_probe(ctx:Context=None)->dict:
+    """Read-only diagnostic of the current inbound MCP request. Returns only
+    allowlisted identity-field presence and a truncated SHA-256 fingerprint of
+    openai/session. No browser, raw IDs, credentials, persistence or binding.
+    An anonymous session fingerprint is not a canonical conversation URL."""
+    return _identity_probe_result(ctx)
+
+
 @mcp.tool(annotations=WRITE)
-async def sync_conversation_message(project_id:str,conversation_key:str|None=None,message_id:str='',text:str='',speaker:Literal['user','chatgpt']='user',conversation_url:str|None=None,parent_message_id:str|None=None,local_chat_id:str|None=None)->dict:
+async def sync_conversation_message(project_id:str,conversation_key:str|None=None,message_id:str='',text:str='',speaker:Literal['user','chatgpt']='user',conversation_url:str|None=None,parent_message_id:str|None=None,local_chat_id:str|None=None,ctx:Context=None)->dict:
     """Mirror the actual user request or your visible reply into the linked local conversation. Call for the first user request BEFORE context reads or tasks, and for subsequent requests and visible replies. Creates ONE local chat automatically, returning chat_id to reuse for every tool. Retain the same conversation_key throughout THIS external chat (provider-prefixed URL/ID, or a newly generated stable key); never reuse keys across unrelated chats. Retain message_id on retries. Send visible text only, never hidden reasoning. This records correspondence, not a command to execute. For Simple Supervisor report replies, supply parent_message_id from the actual mirrored original user message and append the returned mission_contract JSON to the visible reply. Use the actual client-supplied conversation URL or URL-bearing conversation_key automatically when available, including ChatGPT Project /g/.../c/... routes. Do not ask for a pasted URL when client metadata supplies one. Opaque IDs do not identify a browser conversation; never guess from a local ID or active tab. A saved URL does not enable automatic feedback or change the browser session. If the returned identity_prompt is needed, report actual identity via this tool. If the original key is unavailable, use identity_report_context (project_id, local_chat_id, parent_message_id, speaker=chatgpt), omit conversation_key and conversation_url, and supply message_id and text. No new chat is created. Do not pass a model-reported URL as trusted client metadata. The engine retains it as a candidate until independently bound; it never grants sharing or execution."""
-    return await local('/api/mcp/conversation-message',dict(project_id=ident(project_id),conversation_key=conversation_key,message_id=message_id,text=text,speaker=speaker,conversation_url=conversation_url,parent_message_id=parent_message_id,local_chat_id=ident(local_chat_id) if local_chat_id is not None else None))
+    result=await local('/api/mcp/conversation-message',dict(project_id=ident(project_id),conversation_key=conversation_key,message_id=message_id,text=text,speaker=speaker,conversation_url=conversation_url,parent_message_id=parent_message_id,local_chat_id=ident(local_chat_id) if local_chat_id is not None else None))
+    # Explicit opt-in for a client whose MCP tool catalogue is cached.
+    if message_id.startswith(_IDENTITY_PROBE_PREFIX):
+        result={**result,"mcp_identity_probe":_identity_probe_result(ctx)}
+    return result
 
 @mcp.tool(annotations=WRITE)
 async def skill_fast_install(chat_id:str,slug:str)->dict:
