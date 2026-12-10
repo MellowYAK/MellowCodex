@@ -95,14 +95,17 @@ def session_status(service, chat_id: str) -> dict:
         connection=transcript.connection(chat_id)
         identity=transcript.identity_status(chat_id)
         received=state.get("simple_received_worker_url") or identity["conversation_url"] or identity["candidate_url"]
+        received_verified=bool(received and received==identity["conversation_url"] and
+                               identity["verified"] and identity["report_status"]!="conflict")
         return dict(worker_identity=identity,identity_exchange=paired_identity(service,chat_id,state),
             worker_received_url=received,worker_url_received=bool(received),
-            worker_received_url_verified=bool(received and identity["verified"] and identity["report_status"]!="conflict"),
-            worker_received_url_source=("saved_mcp_locator" if identity["verified"] else
+            worker_received_url_verified=received_verified,
+            worker_received_url_source=("saved_mcp_locator" if received_verified else
                 "mcp_provision" if state.get("simple_received_worker_url") else "identity_report" if received else None),
             worker_identity_prompt=IDENTITY_PROMPT if not identity["verified"] and not received else None,
             identity_report_context=transcript.identity_report_context(chat_id),
-            identity_resolution=("identity_conflict" if identity["report_status"]=="conflict" else
+            identity_resolution=("identity_conflict" if identity["report_status"]=="conflict" or
+                (received and identity["conversation_url"] and received!=identity["conversation_url"]) else
                 "saved_locator" if identity["verified"] else
                 "candidate_requires_owner_confirmation" if identity["candidate_url"] else
                 "client_identity_unavailable" if identity["report"] is not None else "identity_report_required"),
