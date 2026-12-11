@@ -49,7 +49,13 @@ class Shutdown:
             with resources.db() as db:
                 managed = [r[0] for r in db.execute('SELECT name FROM managed_models')]
             async with httpx.AsyncClient(timeout=60, trust_env=False) as client:
-                r = await client.get(OLLAMA + '/api/ps'); r.raise_for_status()
+                try:
+                    r = await client.get(OLLAMA + '/api/ps')
+                except httpx.ConnectError:
+                    # No Ollama server is reachable to keep a managed model resident.
+                    self.status['unloaded_models'] = []
+                    return
+                r.raise_for_status()
                 targets = [m['name'] for m in r.json().get('models', [])
                            if any(matches(m['name'], n) for n in managed)]
                 for name in targets:
