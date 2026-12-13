@@ -33,9 +33,10 @@ _PROBE_POOL = ThreadPoolExecutor(max_workers=2, thread_name_prefix="ssh-host-pro
 
 
 class ServerEditor(QDialog):
-    def __init__(self, parent, enrollment, language, record=None, prefill=None, method=None):
+    def __init__(self, parent, enrollment, language, record=None, prefill=None, method=None, require_credential=False):
         super().__init__(parent)
         self.service, self.language, self.record = enrollment, language, record
+        self.require_credential = require_credential
         self._private_key = None
         self._key_path = None
         self._host_key = None
@@ -46,7 +47,10 @@ class ServerEditor(QDialog):
         layout = QVBoxLayout(self)
         form = QFormLayout()
         layout.addLayout(form)
-        data = dict(record or prefill or {})
+        data = dict(record or {})
+        data.update(prefill or {})
+        if record and (data.get("host"),data.get("port")) != (record["host"],record["port"]):
+            data["fingerprint"] = None
         self.name = QLineEdit(data.get("name", ""))
         self.host = QLineEdit(data.get("host", ""))
         self.user = QLineEdit(data.get("username", ""))
@@ -59,13 +63,16 @@ class ServerEditor(QDialog):
         self.fingerprint.setPlaceholderText("SHA256:…")
         self.password = QLineEdit()
         self.password.setEchoMode(QLineEdit.Password)
+        if record and record.get("credential_saved") and not require_credential:
+            self.password.setPlaceholderText(self._tr("credential_saved_hint"))
         self.passphrase = QLineEdit()
         self.passphrase.setEchoMode(QLineEdit.Password)
         self.key_button = QPushButton(self._tr("choose_key"))
         self.key_button.clicked.connect(self._choose_key)
-        self.key_label = QLabel(self._tr("no_key_selected"))
+        self.key_label = QLabel(self._tr("credential_saved_hint" if record and record.get("credential_saved") and record.get("authentication")=="key" and not require_credential else "no_key_selected"))
         self.enabled = QCheckBox(self._tr("enabled"))
-        self.enabled.setChecked(data.get("enabled", False) or (record is not None and not record.get("fingerprint")))
+        self.enabled.setChecked(bool(data.get("enabled", False)) if prefill and "enabled" in prefill else
+            data.get("enabled", False) or (record is not None and not record.get("fingerprint") and not require_credential))
         self.confirmed = QCheckBox(self._tr("confirm_fingerprint"))
         for key, widget in (("name", self.name), ("host", self.host), ("username", self.user),
                             ("port", self.port), ("authentication", self.method),
@@ -215,6 +222,9 @@ class ServerEditor(QDialog):
             same_account = (host, port, username, method) == (
                 old.get("host"), old.get("port"), old.get("username"), old.get("authentication"))
             same_pin = bool(same_account and old.get("fingerprint") and fingerprint == old["fingerprint"])
+            if self.require_credential and not (self.password.text() if method=="password" else self._key_path):
+                QMessageBox.warning(self, self._tr("error"), self._tr("credential_required"))
+                return
             if confirmed and not fingerprint:
                 raise SSHAllowError("invalid_fingerprint")
             if self.enabled.isChecked() and not confirmed and not (same_pin and old.get("enabled")):
@@ -323,10 +333,11 @@ class SSHManagerDialog(QDialog):
             if not editor.saved_record.get("fingerprint"):
                 self.status.setText(self._tr("first_use_hint"))
 
-    def edit(self, checked=False, method=None, record=None):
+    def edit(self, checked=False, method=None, record=None, prefill=None, require_credential=False):
         record = record or self.selected()
         if record:
-            editor = ServerEditor(self, self.service, self.language, record=record, method=method)
+            editor = ServerEditor(self, self.service, self.language, record=record, method=method,
+                                  prefill=prefill, require_credential=require_credential or method is not None)
             if editor.exec() == QDialog.Accepted:
                 self.refresh()
                 if not editor.saved_record.get("fingerprint"):
@@ -344,8 +355,8 @@ class SSHManagerDialog(QDialog):
             except Exception:
                 self.status.setText(self._tr("save_failed"))
 
-    def revoke(self):
-        record = self.selected()
+    def revoke(self, checked=False, record=None):
+        record = record or self.selected()
         if record and QMessageBox.question(self, self._tr("revoke"),
                    self._tr("confirm_revoke")+"\n"+record["name"]) == QMessageBox.Yes:
             try:
@@ -465,8 +476,20 @@ class SSHManagerDialog(QDialog):
         elif op in ("ssh_server_edit", "ssh_server_remove"):
             record = next((s for s in self.records if s["id"] == data.get("server_id")), None)
             if record:
-                if op == "ssh_server_edit": self.edit(record=record)
-                else: self.remove(record=record)
+                if op == "ssh_server_remove":
+                    self.remove(record=record)
+                else:
+                    action = data.get("action", "edit")
+                    if action == "revoke":
+                        self.revoke(record=record)
+                    elif action in ("change_password", "change_key"):
+                        self.edit(record=record, method="password" if action=="change_password" else "key",
+                                  require_credential=True, prefill={"enabled":record["enabled"]})
+                    elif action in ("enable", "disable"):
+                        self.edit(record=record, prefill={"enabled":action=="enable"})
+                    elif action=="edit":
+                        self.edit(record=record, prefill={k:data[k] for k in
+                            ("name","host","username","port","enabled","authentication") if k in data})
 
 class ManualSSHBridge(QObject):
     # Manual owner UI uses the same durable Hub task runner as MCP.

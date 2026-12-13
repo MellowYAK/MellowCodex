@@ -18,3 +18,6 @@ Live Hub/MCP deployment: `ACTIVE_VERIFIED` on 2026-12-13 after local owner appro
 
 ### 0.33.0rc4 (2026-12-13)
 - First-use key discovery is automatic on enabling an SSH server; no manual fingerprint entry required. Explicit local consent is required before pinning, manual expected-pin mismatches block approval, and stored keys are checked before authentication. Refresh records before edit requests. 40 SSH tests passed; Hub/MCP ACTIVE_VERIFIED. Desktop restart and actual owner approval remain required for the relay.
+
+### 0.33.0rc5 (2026-12-13)
+- Chat-directed SSH management: edit metadata, replace stored password/key locally, enable/disable/revoke, probe saved hosts without authentication, and report encrypted credential presence. 43 SSH tests passed, Hub/MCP ACTIVE_VERIFIED. Repaired missing pinned Paramiko dependencies in legacy desktop environment and verified actual relay host-key negotiation. Desktop restart and owner host-key consent still required; external authentication not yet verified.

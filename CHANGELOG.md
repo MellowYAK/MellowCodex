@@ -1491,3 +1491,6 @@ For every release or repair, append the version, date, added features, changed b
 
 ### 0.33.0rc4
 - Simplify SSH first-use host-key approval, keep strict pin checks, and refresh server records before local edit requests.
+
+### 0.33.0rc5
+- Expand chat-directed SSH server management and credential presence indicators; keep credentials local and require owner approval for enrollment changes.

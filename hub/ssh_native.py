@@ -21,12 +21,18 @@ from .ssh_transport import ConnectionContext, SSHConnectionError
 
 STR = {"type": "string"}
 INT = {"type": "integer"}
+BOOL = {"type": "boolean"}
+EDIT_ACTIONS = ("edit", "change_password", "change_key", "enable", "disable", "revoke")
+EDIT_FIELDS = frozenset(("name", "host", "username", "port", "enabled", "authentication"))
 SSH_SPECS = {
-    "ssh_servers_list": ("List approved SSH server metadata; no secrets.", {}, ()),
+    "ssh_servers_list": ("List saved SSH servers, including disabled drafts and whether an encrypted credential is present. No secrets. Resolve a name or host to its exact ID before selecting a server.", {}, ()),
     "ssh_manager_open": ("Open the local SSH Manager; no credential input through MCP.", {}, ()),
     "ssh_server_add": ("Open a locally confirmed add-server dialog; user enters credentials locally.",
                        {"host": STR, "username": STR, "port": INT, "name": STR}, ("host", "username")),
-    "ssh_server_edit": ("Open the locally confirmed edit-server dialog.", {"server_id": STR}, ("server_id",)),
+    "ssh_server_edit": ("Manage a saved SSH server by ID, including disabled drafts. Prefill non-secret metadata or request local password/key replacement, enable, disable or revoke. Local owner confirms; never pass a secret.",
+        {"server_id": STR, "action": {"type": "string", "enum": list(EDIT_ACTIONS)}, "name": STR, "host": STR,
+         "username": STR, "port": INT, "enabled": BOOL, "authentication": {"type": "string", "enum": ["password", "key"]}}, ("server_id",)),
+    "ssh_server_probe": ("Read the observed host key of a saved server without authentication or granting trust. Works on disabled drafts.", {"server_id": STR}, ("server_id",)),
     "ssh_server_remove": ("Open the locally confirmed remove-server dialog.", {"server_id": STR}, ("server_id",)),
     "ssh_test_connection": ("Test a locally approved SSH account and close the test session.", {"server_id": STR}, ("server_id",)),
     "ssh_connect": ("Connect an approved server; use the returned chat-scoped session ID.", {"server_id": STR}, ("server_id",)),
@@ -43,7 +49,7 @@ SSH_SPECS = {
     "ssh_logs": ("Read this chat's filtered connection event metadata.", {}, ()),
 }
 SSH_NAMES = frozenset(SSH_SPECS)
-SSH_READ = frozenset(("ssh_servers_list", "ssh_connections_list", "ssh_logs"))
+SSH_READ = frozenset(("ssh_servers_list", "ssh_connections_list", "ssh_logs", "ssh_server_probe"))
 SSH_REVERSIBLE = frozenset(("ssh_manager_open", "ssh_server_add", "ssh_server_edit", "ssh_server_remove",
                             "ssh_test_connection", "ssh_connect", "ssh_disconnect"))
 SSH_EFFECTFUL = SSH_NAMES - SSH_READ - SSH_REVERSIBLE
@@ -181,7 +187,17 @@ class SSHRuntime:
 
     def _operate(self, context, name, args, workspace, resolve_path, cancelled):
         if name == "ssh_servers_list":
-            return {"servers": self.local.store.list_public()}
+            return {"servers": self.local.owner_records()}
+        if name == "ssh_server_probe":
+            from .ssh_local import probe_host_key
+            record = next((s for s in self.local.owner_records() if s["id"] == args["server_id"]), None)
+            if record is None:
+                raise SSHConnectionError("server_not_authorized")
+            key = probe_host_key(record["host"], record["port"])
+            return {"state": "host_key_observed", "server_id": record["id"],
+                    "host": key["host"], "port": key["port"], "fingerprint": key["fingerprint"],
+                    "key_type": key["key_type"], "authenticated": False,
+                    "matches_approved_key": bool(record["fingerprint"] and record["fingerprint"] == key["fingerprint"])}
         if name == "ssh_connections_list":
             return {"connections": self.manager.connections(context.chat_id)}
         if name == "ssh_logs":
@@ -207,6 +223,26 @@ class SSHRuntime:
                 if not any(s["id"] == args["server_id"] for s in self.local.store.list_public()):
                     raise SSHConnectionError("server_not_authorized")
                 data["server_id"] = args["server_id"]
+                if name == "ssh_server_edit":
+                    action = args.get("action", "edit")
+                    if action not in EDIT_ACTIONS or set(args) - (EDIT_FIELDS | {"server_id", "action"}):
+                        raise SSHConnectionError("invalid_ssh_edit")
+                    changes = {k: args[k] for k in EDIT_FIELDS if k in args}
+                    if action != "edit" and changes:
+                        raise SSHConnectionError("invalid_ssh_edit")
+                    if "host" in changes:
+                        changes["host"] = normalize_host(changes["host"])
+                    if "port" in changes and (type(changes["port"]) is not int or not 1 <= changes["port"] <= 65535):
+                        raise SSHConnectionError("invalid_port")
+                    if "username" in changes and (not isinstance(changes["username"], str) or not re.fullmatch(r"[a-zA-Z0-9_.-]{1,128}", changes["username"])):
+                        raise SSHConnectionError("invalid_username")
+                    if "name" in changes and (not isinstance(changes["name"], str) or not changes["name"].strip() or len(changes["name"]) > 128 or any(ord(c)<32 for c in changes["name"])):
+                        raise SSHConnectionError("invalid_name")
+                    if "enabled" in changes and type(changes["enabled"]) is not bool:
+                        raise SSHConnectionError("invalid_enabled")
+                    if "authentication" in changes and changes["authentication"] not in ("password", "key"):
+                        raise SSHConnectionError("invalid_authentication")
+                    data.update(changes, action=action)
             receipt = self._open_manager(data)
             if not receipt.get("requested"):
                 raise SSHConnectionError("native_ssh_manager_unavailable")

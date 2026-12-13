@@ -419,7 +419,7 @@ def main():
                         if not isinstance(request,dict) or request.get('operation') not in (
                             'ssh_manager_open','ssh_server_add','ssh_server_edit','ssh_server_remove'):
                             raise ValueError('Invalid SSH manager request')
-                        if set(request)-{'operation','host','username','name','port','server_id'}:
+                        if set(request)-{'operation','host','username','name','port','server_id','action','enabled','authentication'}:
                             raise ValueError('Invalid SSH manager metadata')
                         show_ssh_manager(request)
                         client.write(json.dumps({'requested':True,'local_confirmation_required':True}).encode()+b'\n')

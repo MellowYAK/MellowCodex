@@ -10,7 +10,7 @@ def register(mcp, direct_action, get_task, cancel_task, local, ident, read, writ
 
     @mcp.tool(annotations=read)
     async def ssh_servers_list(chat_id: str, request_id: str) -> dict:
-        """List approved SSH server metadata only. No secrets or credential references."""
+        """List all saved servers, including disabled drafts, with credential presence only. Resolve a name/host to an exact ID before choosing a server. Never request passwords in chat."""
         return await invoke(chat_id, request_id, "ssh_servers_list", {})
 
     @mcp.tool(annotations=write)
@@ -27,9 +27,20 @@ def register(mcp, direct_action, get_task, cancel_task, local, ident, read, writ
         return await invoke(chat_id, request_id, "ssh_server_add", args)
 
     @mcp.tool(annotations=write)
-    async def ssh_server_edit(chat_id: str, request_id: str, server_id: str) -> dict:
-        """Open a local confirmation dialog to edit an existing SSH server."""
-        return await invoke(chat_id, request_id, "ssh_server_edit", dict(server_id=server_id))
+    async def ssh_server_edit(chat_id: str, request_id: str, server_id: str,
+                              action: str="edit", name: str|None=None, host: str|None=None,
+                              username: str|None=None, port: int|None=None,
+                              enabled: bool|None=None, authentication: str|None=None) -> dict:
+        """Manage an existing server, even disabled. action: edit, change_password, change_key, enable, disable, revoke. Optional non-secret metadata for edit. A local dialog confirms the operation; password/key is entered only locally. An opened dialog is not a completed edit."""
+        args = dict(server_id=server_id, action=action)
+        args.update({k:v for k,v in dict(name=name,host=host,username=username,port=port,
+                    enabled=enabled,authentication=authentication).items() if v is not None})
+        return await invoke(chat_id, request_id, "ssh_server_edit", args)
+
+    @mcp.tool(annotations=read)
+    async def ssh_server_probe(chat_id: str, request_id: str, server_id: str) -> dict:
+        """Probe a saved server's SSH host key without authentication, even if disabled. Reports observed key only; does not grant trust."""
+        return await invoke(chat_id, request_id, "ssh_server_probe", dict(server_id=server_id))
 
     @mcp.tool(annotations=write)
     async def ssh_server_remove(chat_id: str, request_id: str, server_id: str) -> dict:

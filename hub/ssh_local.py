@@ -181,7 +181,8 @@ class LocalSSHEnrollment:
     def __init__(self, root=None, *, crypto=None):
         self.root = Path(root) if root is not None else default_ssh_root()
         self.store = LocalSSHAllowStore(self.root)
-        self.vault = SSHCredentialVault(LocalDPAPIBlobs(self.root), crypto=crypto)
+        self._blobs = LocalDPAPIBlobs(self.root)
+        self.vault = SSHCredentialVault(self._blobs, crypto=crypto)
         (self.root / "logs").mkdir(exist_ok=True)
         with self.store.writing():
             for name,default in (("settings.json",b'{"schema":1,"storage":"windows-user-dpapi"}\n'),
@@ -191,7 +192,16 @@ class LocalSSHEnrollment:
                 if not p.exists():_atomic(p,default)
 
     def owner_records(self):
-        return self.store.list_public()
+        with self.store._lock:
+            return [{**s.public(), "credential_saved": self._credential_present(s)}
+                    for s in self.store._load().values()]
+
+    def _credential_present(self, record):
+        try:
+            path = self._blobs._path(record.credential_ref)
+            return path.is_file() and 0 < path.stat().st_size <= _MAX_BLOB
+        except (OSError, SSHVaultError):
+            return False
 
     def _get(self, server_id):
         entry = self.store._load().get(server_id)
@@ -218,7 +228,7 @@ class LocalSSHEnrollment:
                 ) == (old.host, old.port, old.username, old.authentication)
                 same_pin = same_account and fingerprint == old.fingerprint
                 first_pin = same_account and not old.enabled and old.fingerprint is None and fingerprint is not None
-                if not (same_pin or first_pin):
+                if not (same_pin or first_pin) or not self._credential_present(old):
                     raise SSHAllowError("credential_reentry_required")
             ref = old.credential_ref if reuse else uuid4().hex
             item = SSHServer(id=server_id, name=name, host=host, port=port,
