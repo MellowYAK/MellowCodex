@@ -125,3 +125,9 @@ winrt-windows-graphics-capture-interop==4.0.0
 winrt-windows-graphics-directx==4!10.0.28000.2957
 winrt-windows-graphics-directx-direct3d11==4!10.0.28000.2957
 winrt-windows-graphics-directx-direct3d11-interop==4.1.0
+
+# Native SSH runtime
+bcrypt==5.1.0
+invoke==3.0.3
+paramiko==5.1.0
+pynacl==1.6.2

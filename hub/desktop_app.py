@@ -384,6 +384,24 @@ def main():
     from .preferences import load_presentation
     apply_presentation(load_presentation(STATE))
     browser.mode_button.clicked.connect(lambda:window.request('POST','/chatgpt/presentation',{'mode':'split' if browser.mode_button.property('presentation')=='background' else 'background'},lambda result:apply_presentation(result['mode']),browser.status.setText))
+    from .ssh_ui import SSHManagerDialog, ManualSSHBridge
+    ssh_manual=ManualSSHBridge(window)
+    from .i18n import t as ssh_text
+    from PySide6.QtCore import QLocale
+    ssh_language=QLocale.system().name().split('_')[0]
+    if ssh_language not in ('en','he','ru'):ssh_language='en'
+    ssh_dialog=None
+    def show_ssh_manager(data=None):
+        nonlocal ssh_dialog
+        if ssh_dialog is None:
+            ssh_dialog=SSHManagerDialog(window,language=ssh_language,run=ssh_manual.run)
+        ssh_dialog.refresh()
+        ssh_dialog.show();ssh_dialog.raise_();ssh_dialog.activateWindow()
+        if data:
+            QTimer.singleShot(0,lambda: ssh_dialog.accept_request(data))
+    ssh_action=QAction(ssh_text('ssh.manager',ssh_language),window)
+    ssh_action.triggered.connect(lambda:show_ssh_manager())
+    owner_toolbar.addAction(ssh_action)
     def connection():
         client=server.nextPendingConnection()
         def received():
@@ -396,6 +414,16 @@ def main():
             elif payload.startswith(b'{'):
                 try:
                     data=json.loads(payload)
+                    if 'ssh_manager' in data:
+                        request=data['ssh_manager']
+                        if not isinstance(request,dict) or request.get('operation') not in (
+                            'ssh_manager_open','ssh_server_add','ssh_server_edit','ssh_server_remove'):
+                            raise ValueError('Invalid SSH manager request')
+                        if set(request)-{'operation','host','username','name','port','server_id'}:
+                            raise ValueError('Invalid SSH manager metadata')
+                        show_ssh_manager(request)
+                        client.write(json.dumps({'requested':True,'local_confirmation_required':True}).encode()+b'\n')
+                        client.flush();client.disconnectFromServer();return
                     if 'runtime_status' in data:
                         if data.get('show'):show_window()
                         client.write(json.dumps({'ready':True,'pid':os.getpid(),'visible':window.isVisible()}).encode()+b'\n');client.flush();client.disconnectFromServer();return
@@ -506,6 +534,7 @@ def main():
         health_panel.target.setCurrentIndex(health_panel.target.findData('all'))
         health_panel.act('Stop','all')
     menu.addAction(t('lifecycle.shutdown','he'),full_shutdown)
+    menu.addAction(ssh_text('ssh.manager',ssh_language),lambda:show_ssh_manager())
     tray.setContextMenu(menu)
     tray.activated.connect(lambda reason: show_window() if reason==QSystemTrayIcon.DoubleClick else None)
     tray.show()

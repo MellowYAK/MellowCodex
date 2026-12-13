@@ -63,6 +63,10 @@ MAINTENANCE_ACTIONS = {
 
 
 def classify(name: str, arguments: dict) -> tuple[Risk, bool]:
+    from .ssh_native import SSH_READ, SSH_REVERSIBLE, SSH_EFFECTFUL
+    if name in SSH_READ:return Risk.PRIVATE_READ, True
+    if name in SSH_REVERSIBLE:return Risk.REVERSIBLE_ACTION, True
+    if name in SSH_EFFECTFUL:return Risk.DESTRUCTIVE, True
     if name=='action_routes':
         action=arguments.get('action')
         if action in ('list','get','step','prepare'):return Risk.PRIVATE_READ,True

@@ -709,6 +709,8 @@ async def lifespan(app):
     require_standard_user("MellowCodex MCP Gateway")
     async with mcp.session_manager.run():yield
 
+from .ssh_mcp import register as register_ssh_tools
+register_ssh_tools(mcp,direct_action,get_task,cancel_task,local,ident,READ,WRITE)
 app=FastAPI(lifespan=lifespan,docs_url=None,redoc_url=None,openapi_url=None)
 
 async def _hub_ready():

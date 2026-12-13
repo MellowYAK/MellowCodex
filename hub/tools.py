@@ -102,6 +102,10 @@ CATALOG.extend(pointer_definitions(schema))
 from .model_catalog import definitions as model_catalog_definitions
 CATALOG.extend(model_catalog_definitions(schema))
 
+from .ssh_native import SSH_NAMES, SSH_SPECS
+CATALOG.extend(schema(name, description, properties, required)
+               for name, (description, properties, required) in SSH_SPECS.items())
+
 class ToolRunner:
     def __init__(self, desktop=None):
         self.desktop=desktop or Desktop()
@@ -292,6 +296,22 @@ class ToolRunner:
             return denial
         if self.desktop.stopped:
             raise RuntimeError('Execution stopped')
+        if name in SSH_NAMES:
+            from .ssh_native import SSHRuntime, open_native_manager
+            from .ssh_transport import ConnectionContext
+            from .owner_policy_adapter import chat_for_task
+            chat_id=chat_for_task(getattr(self,'context_store',None),task)
+            if not chat_id or not action_id:
+                return {'error':'ssh_task_context_required','effect_started':False}
+            if not hasattr(self,'ssh_runtime'):
+                self.ssh_runtime=SSHRuntime(open_manager=open_native_manager)
+            context=ConnectionContext(chat_id,task['id'],task['revision'],action_id)
+            def stopped():
+                current=self.context_store.get(task['id']) if getattr(self,'context_store',None) else task
+                return self.desktop.stopped or current.get('state') in ('paused','cancelled')
+            return await asyncio.to_thread(self.ssh_runtime.run_after_native_gate,context,name,args,
+                workspace=task['workspace'],resolve_path=lambda p:Path(task['workspace'])/p,
+                cancelled=stopped)
         folder=task_folder(task,ARTIFACTS,STATE)
         if name=='action_routes':
             from .action_routes import Routes

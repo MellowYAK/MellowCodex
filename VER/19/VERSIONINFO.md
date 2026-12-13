@@ -1,0 +1,9 @@
+# Stage 19 ? Native SSH Manager & Secure Credential Vault
+- Status: SOURCE_VALIDATED / PRODUCTION_INTEGRATION_PENDING
+- Development version: 0.33.0rc1. Source feature baseline: 4453a1c (RC47). Installed RC49 not changed.
+- User scope: general SSH management, no relay dependency, no SSH-specific broker. Keep existing ordinary native task permissions.
+- Task evidence: candidate 830a9cb896db4b0f9266955dbc83b75a (initial development); integrated Git worktree E:/AI/worktrees/native-ssh-manager.
+- Actual verification: 31/31 Windows focused tests, real loopback SSH password/key/SFTP, offscreen Qt, compileall and actual MCP catalog 15 tools. Task c6b35832b22d4908ae75ff32399101a2 exit 0.
+- Remaining: integrate exact feature diff into active RC49 without replacing unpublished unrelated changes; supported dependency-aware installer/build/deploy; live native UI and external ChatGPT MCP acceptance against an independently owner-approved SSH server.
+- Security: DPAPI at rest under Windows user, not isolation from arbitrary same-user code.
+- See docs/SSH_MANAGER.md for the actual tool contract and development history.

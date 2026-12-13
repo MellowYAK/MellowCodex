@@ -33,6 +33,9 @@ DIRECT_NATIVE_TOOLS=frozenset({
     'files_list','file_copy','file_share'
 })
 
+from ..ssh_native import SSH_NAMES
+DIRECT_NATIVE_TOOLS = DIRECT_NATIVE_TOOLS | SSH_NAMES
+
 def dispatch_native(store,chat_id,request_id,instruction,tool,arguments):
     from .atomic_step import submit_atomic_step
     from ..tools import CATALOG
