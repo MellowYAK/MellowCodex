@@ -128,13 +128,19 @@ def inventory():
    launcher=(expected/'venv/Scripts/python.exe').resolve()
    launchers={launcher,launcher.with_name('pythonw.exe')}
    interpreters=hub_venv_interpreters(launcher)
+  variants=[(launchers,interpreters)]
+  if key=='desktop':
+   desktop_launcher=(ROOT/'tools/hub-venv/Scripts/python.exe').resolve()
+   variants.append(({desktop_launcher,desktop_launcher.with_name('pythonw.exe')},
+                    hub_venv_interpreters(desktop_launcher)))
   for item in out.get(key,[]):
    if not item['owned']:
     try:
      process=psutil.Process(item['pid'])
      parent=process.parent()
-     item['owned']=verified_venv_launcher(process,expected,launchers,interpreters) or bool(
-      parent and verified_venv_launcher(parent,expected,launchers,interpreters,process.pid))
+     item['owned']=any(verified_venv_launcher(process,expected,roots,children) or bool(
+      parent and verified_venv_launcher(parent,expected,roots,children,process.pid))
+      for roots,children in variants)
     except psutil.Error:pass
  return out
 
