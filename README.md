@@ -174,6 +174,11 @@ The first requested safe shutdown stopped Ember, then correctly blocked before W
 Validation: 26 focused tests passed; update cb68c052f4184ba7baeb7e2b0b7df93f ACTIVE_VERIFIED. Running API reports 0.24.1. A separate process accepted the same boot marker, failed transitions remained inactive, actual Hub/gateway/desktop launcher pairs were verified owned, and read-only Stop all preflight passed. The original blocked operation never dispatched Windows power; a new explicit request is required. Physical power-off is not claimed from a disconnected MCP connection. Roll back this patch through a reviewed reverse candidate based on commit 03d8451cc4c16a61c6f7ac7f11f6a506c63d0d66, preserving state, using the documented candidate/test/Guard workflow.
 
 # MellowCodex 0.24.0 - browser task evidence and recovery
+
+## Native SSH Manager - 0.33.0rc5
+
+Native SSH over MCP is deployed and live-verified on an owner-approved external server: password authentication, persistent connection and remote commands (`hostname`, `whoami`, exit 0). Chat-directed enrollment, server metadata management, local credential replacement, host-key probes and SFTP are implemented. The focused SSH suite passed 43/43. Full live MCP-to-desktop edit acceptance remains pending. See [SSH Manager](docs/SSH_MANAGER.md) and [Stage 19 release notes](VER/19/VERSIONINFO.md).
+
 Released 2026-11-11. Installed through the independent SelfDevelop/Guard supervisor; latest update e80ff041a85246eba94738e37458860d is ACTIVE_VERIFIED.
 
 The internal Qt browser is controlled through Playwright/CDP. The local agent receives current DOM headings, exact control labels, enabled/checked state, page identity and matching screenshots when available. OCR supplements the DOM; an incoherent image is not presented as current input evidence. Browser tools are disclosed progressively without changing permissions.
