@@ -7,3 +7,5 @@
 - Remaining: integrate exact feature diff into active RC49 without replacing unpublished unrelated changes; supported dependency-aware installer/build/deploy; live native UI and external ChatGPT MCP acceptance against an independently owner-approved SSH server.
 - Security: DPAPI at rest under Windows user, not isolation from arbitrary same-user code.
 - See docs/SSH_MANAGER.md for the actual tool contract and development history.
+
+Live Hub/MCP deployment: `ACTIVE_VERIFIED` on 2026-12-13 after local owner approval. Integrated RC49 source hashes verified; dependency-aware testing and pre-admission owner check included. Desktop restart and external server acceptance remain pending.

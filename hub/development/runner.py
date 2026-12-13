@@ -24,7 +24,11 @@ def test_environment(environ):
     return env
 
 
-async def run_pytest(directory,tests,timeout=120):
+async def run_pytest(directory,tests,timeout=120,*,dependency_lock=None):
+    """Verify a changed dependency lock in its own pinned environment.
+    The current interpreter is never modified. The same-account test profile
+    remains unchanged; environment preparation grants no owner authorization.
+    """
     directory=Path(directory).resolve()
     if not 1<=timeout<=300:raise ValueError('Test timeout must be 1–300 seconds')
     if not tests or len(tests)>30:raise ValueError('Select 1–30 project test files')
@@ -41,7 +45,24 @@ async def run_pytest(directory,tests,timeout=120):
     # same-second source repairs without deleting project caches.
     with tempfile.TemporaryDirectory(prefix='mellow-pytest-pycache-') as cache_dir:
         env['PYTHONPYCACHEPREFIX']=cache_dir
-        process=await asyncio.create_subprocess_exec(sys.executable,'-m','pytest',*paths,'-q','-p','no:cacheprovider',cwd=directory,env=env,stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.STDOUT,creationflags=getattr(__import__('subprocess'),'CREATE_NO_WINDOW',0))
+        python=sys.executable
+        if dependency_lock is not None:
+            from ..config import ROOT
+            from ..guardian.control_plane import prepare_environment
+            lock=safe_path(directory,dependency_lock)
+            if not lock.is_file():
+                raise ValueError('Candidate dependency lock missing')
+            try:
+                prepared=await asyncio.to_thread(prepare_environment,ROOT,Path(cache_dir),lock.read_bytes())
+                python=prepared['python']
+            except (OSError,ValueError,__import__('subprocess').SubprocessError) as exc:
+                return {'exit_code':1,'output':'Candidate dependency preparation failed: '+str(exc),
+                        'truncated':False,'timed_out':False,
+                        'profile':'same-account-trusted-code-not-os-sandbox'}
+            # Do not let dependency verification import or write the live agent state.
+            env['LOCAL_AGENT_ROOT']=str(Path(cache_dir)/'agent-state')
+            env['QT_QPA_PLATFORM']='offscreen'
+        process=await asyncio.create_subprocess_exec(python,'-m','pytest',*paths,'-q','-p','no:cacheprovider',cwd=directory,env=env,stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.STDOUT,creationflags=getattr(__import__('subprocess'),'CREATE_NO_WINDOW',0))
         chunks=[];size=0;truncated=False
         async def collect():
             nonlocal size,truncated

@@ -6,7 +6,7 @@ import sys
 import time
 from pathlib import Path
 import psutil
-from .control_plane import stage,read,atomic
+from .control_plane import stage,read,atomic,owner_environment_selected
 from ..development.ownership import candidate_owner
 
 class ControlPlaneJobs:
@@ -83,8 +83,9 @@ class ControlPlaneJobs:
         return status
     def submit(self,identifier,request_id,recover=False):
         if not isinstance(request_id,str) or not 8<=len(request_id)<=100:raise ValueError('Stable request ID required')
-        p=self.path(identifier);read(p)
+        p=self.path(identifier)
         with candidate_owner(self.directory,'Control plane launch'):
+            manifest=read(p)
             current=self.status(identifier)
             launchpath=p/'launch.json'
             if launchpath.exists():
@@ -96,6 +97,10 @@ class ControlPlaneJobs:
                 if not recover:raise ValueError('Inspect/recover previous launch; do not repeat it')
             if current['state'] in ('ACTIVE_VERIFIED','ROLLED_BACK'):return current
             if not recover and current['state']!='PREPARED':raise ValueError('Explicit recovery required')
+            # Refuse an unapproved environment before fencing task admission or
+            # recording a launch. The detached supervisor independently rechecks.
+            if not recover and manifest.get('environment') and not owner_environment_selected(manifest):
+                raise ValueError('Dependency environment activation requires owner hub_python handover')
             gate=self.root/'state'/'control-plane-admission.json'
             gate.parent.mkdir(exist_ok=True)
             if gate.exists() and json.loads(gate.read_text()).get('update_id')!=identifier:

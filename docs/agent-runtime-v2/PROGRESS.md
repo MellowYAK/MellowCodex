@@ -370,3 +370,5 @@ NEXT: run read-only post-restart native Walla control-schema observation first, 
 
 ## 2026-12-13 - Native SSH task integration
 Stage 19, 0.33.0rc1 feature source validated: existing task gate and durable lifecycle reused, 31 focused tests, actual 15-tool catalog. See ../../VER/19/VERSIONINFO.md. No production deployment claimed.
+
+Stage 19: owner-approved native SSH Hub/MCP activation verified; dependency-aware candidate test and owner preflight fixed. Desktop transition and external SSH acceptance pending.

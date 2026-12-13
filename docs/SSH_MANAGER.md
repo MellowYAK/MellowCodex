@@ -56,3 +56,6 @@ All native requests use chat_id and a stable request_id unless stated otherwise.
 | ssh_cancel | chat_id, task_id, expected_revision |
 
 Example: request server enrollment for user@example.org, approve and enter credentials locally, list servers, connect by observed ID, then execute a read-only system inspection on the observed session. No relay-specific configuration.
+
+## Dependency-aware update
+Changed lockfiles are tested in a separate pinned environment. The existing owner-approved Guard handover remains required before activation; an unapproved request must not fence task admission. The running desktop needs a supported restart with the selected environment before using its native SSH manager.
