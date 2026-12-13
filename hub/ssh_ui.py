@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QFormLayout,
     QDialogButtonBox, QTextEdit)
 
 from .i18n import t
+from .ssh_allow import SSHAllowError, normalize_host
 from .ssh_local import LocalSSHEnrollment, parse_local_password_line, probe_host_key
 
 
@@ -61,7 +62,7 @@ class ServerEditor(QDialog):
         self.key_button.clicked.connect(self._choose_key)
         self.key_label = QLabel(self._tr("no_key_selected"))
         self.enabled = QCheckBox(self._tr("enabled"))
-        self.enabled.setChecked(data.get("enabled", True))
+        self.enabled.setChecked(data.get("enabled", True) or (record is not None and not record.get("fingerprint")))
         self.confirmed = QCheckBox(self._tr("confirm_fingerprint"))
         for key, widget in (("name", self.name), ("host", self.host), ("username", self.user),
                             ("port", self.port), ("authentication", self.method),
@@ -70,6 +71,7 @@ class ServerEditor(QDialog):
             form.addRow(self._tr(key), widget)
         form.addRow(self.key_button, self.key_label)
         form.addRow(self.enabled); form.addRow(self.confirmed)
+        hint = QLabel(self._tr("verify_out_of_band")); hint.setWordWrap(True); layout.addWidget(hint)
         probe = QPushButton(self._tr("probe_key")); probe.clicked.connect(self._probe); layout.addWidget(probe)
         paste = QPushButton(self._tr("paste_local_entry")); paste.clicked.connect(self._paste); layout.addWidget(paste)
         buttons = QDialogButtonBox()
@@ -78,6 +80,7 @@ class ServerEditor(QDialog):
         save.clicked.connect(self._save); cancel.clicked.connect(self.reject)
         layout.addWidget(buttons)
         self.method.currentIndexChanged.connect(self._mode)
+        self.method.currentIndexChanged.connect(lambda _: self.confirmed.setChecked(False))
         for field in (self.host, self.user, self.fingerprint):
             field.textChanged.connect(lambda _: self.confirmed.setChecked(False))
         self.port.valueChanged.connect(lambda _: self.confirmed.setChecked(False))
@@ -121,34 +124,46 @@ class ServerEditor(QDialog):
             QMessageBox.warning(self, self._tr("error"), self._tr("connection_failed"))
 
     def _save(self):
-        if not self.confirmed.isChecked():
-            QMessageBox.warning(self, self._tr("error"), self._tr("verify_out_of_band"))
-            return
         method = self.method.currentData()
         secret = None
         try:
+            host = normalize_host(self.host.text().strip())
+            username = self.user.text().strip()
+            port = self.port.value()
+            fingerprint = self.fingerprint.text().strip() or None
+            confirmed = self.confirmed.isChecked()
+            old = self.record or {}
+            same_account = (host, port, username, method) == (
+                old.get("host"), old.get("port"), old.get("username"), old.get("authentication"))
+            same_pin = bool(same_account and old.get("fingerprint") and fingerprint == old["fingerprint"])
+            if confirmed and not fingerprint:
+                raise SSHAllowError("invalid_fingerprint")
+            if old.get("fingerprint") and not (confirmed or same_pin):
+                # Never silently discard a previously trusted pin.
+                QMessageBox.warning(self, self._tr("error"), self._tr("verify_out_of_band"))
+                return
+            trusted_pin = fingerprint if confirmed or same_pin else None
+            enabled = bool(self.enabled.isChecked() and
+                           (confirmed or (same_pin and old.get("enabled"))))
             if method == "password":
                 secret = self.password.text() or None
             elif self._key_path is not None:
                 if self._key_path.stat().st_size > 262144:
                     raise ValueError("key_size")
                 secret = self._key_path.read_text(encoding="utf-8")
-            self.service.save(name=self.name.text() or self.host.text(), host=self.host.text(),
-                port=self.port.value(), username=self.user.text(), authentication=method,
-                fingerprint=self.fingerprint.text(), secret=secret,
-                passphrase=self.passphrase.text() or None,
-                server_id=self.record["id"] if self.record else None,
-                enabled=self.enabled.isChecked(),
-                public_host_key=self._host_key if self._host_key and
-                self._host_key["host"]==self.host.text().strip().lower() and
-                self._host_key["port"]==self.port.value() and
-                self._host_key["fingerprint"]==self.fingerprint.text() else None)
+            self.saved_record = self.service.save(
+                name=self.name.text().strip() or host, host=host, port=port,
+                username=username, authentication=method, fingerprint=trusted_pin,
+                secret=secret, passphrase=self.passphrase.text() or None,
+                server_id=old.get("id"), enabled=enabled,
+                public_host_key=self._host_key if confirmed and self._host_key and
+                self._host_key["host"]==host and self._host_key["port"]==port and
+                self._host_key["fingerprint"]==trusted_pin else None)
         except Exception:
             QMessageBox.warning(self, self._tr("error"), self._tr("save_failed"))
             return
         finally:
             secret = None
-            self.password.clear(); self.passphrase.clear()
         self.accept()
 
     def done(self, result):
@@ -205,13 +220,18 @@ class SSHManagerDialog(QDialog):
             vals = (data["name"], data["host"], data["username"], str(data["port"]),
                     self._tr(data["authentication"]), self._tr("yes" if data["enabled"] else "no"))
             for col, value in enumerate(vals):
-                self.table.setItem(row, col, QTableWidgetItem(value))
+                item = QTableWidgetItem(value)
+                if col == 5 and not data.get("fingerprint"):
+                    item.setToolTip(self._tr("verify_out_of_band"))
+                self.table.setItem(row, col, item)
         self.table.resizeColumnsToContents()
 
     def add(self, checked=False, prefill=None):
         editor = ServerEditor(self, self.service, self.language, prefill=prefill)
         if editor.exec() == QDialog.Accepted:
             self.refresh()
+            if not editor.saved_record.get("fingerprint"):
+                self.status.setText(self._tr("verify_out_of_band"))
 
     def edit(self, checked=False, method=None, record=None):
         record = record or self.selected()
@@ -219,6 +239,10 @@ class SSHManagerDialog(QDialog):
             editor = ServerEditor(self, self.service, self.language, record=record, method=method)
             if editor.exec() == QDialog.Accepted:
                 self.refresh()
+                if not editor.saved_record.get("fingerprint"):
+                    self.status.setText(self._tr("verify_out_of_band"))
+                else:
+                    self.status.clear()
 
     def remove(self, checked=False, record=None):
         record = record or self.selected()
@@ -243,6 +267,9 @@ class SSHManagerDialog(QDialog):
     def perform(self, operation, selected=True):
         record = self.selected()
         if selected and not record:
+            return
+        if selected and not record.get("enabled"):
+            self.status.setText(self._tr("verify_out_of_band") if not record.get("fingerprint") else self._tr("connection_failed"))
             return
         if self.run is None:
             self.status.setText(self._tr("runtime_unavailable"))

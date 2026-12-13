@@ -9,3 +9,6 @@
 - See docs/SSH_MANAGER.md for the actual tool contract and development history.
 
 Live Hub/MCP deployment: `ACTIVE_VERIFIED` on 2026-12-13 after local owner approval. Integrated RC49 source hashes verified; dependency-aware testing and pre-admission owner check included. Desktop restart and external server acceptance remain pending.
+
+### 0.33.0rc2 (2026-12-13)
+- Save SSH server records before fingerprint approval, with encrypted credentials and connection disabled. First verified pin reuses the credential for the same account. 34 SSH tests passed; Hub/MCP activation ACTIVE_VERIFIED. Restart desktop to load updated UI.

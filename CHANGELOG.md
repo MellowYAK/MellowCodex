@@ -1482,3 +1482,6 @@ For every release or repair, append the version, date, added features, changed b
 ### Stage 19 dependency-aware deployment
 - Candidate tests build a separate pinned environment when the lock changes. No live interpreter mutation.
 - An unapproved owner handover is rejected before setting the admission fence or recording a launch.
+
+### 0.33.0rc2
+- Fix Add Server: save unverified SSH drafts without allowing connection, then approve the first fingerprint without reentering credentials.

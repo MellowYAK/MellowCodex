@@ -202,8 +202,8 @@ class LocalSSHEnrollment:
     def save(self, *, name, host, port, username, authentication,
              fingerprint, secret=None, passphrase=None, server_id=None,
              enabled=True, public_host_key=None):
-        """Only after native owner confirms exact account and host fingerprint.
-        A credential can be reused only if host/account/method are unchanged.
+        """Save owner-entered credentials, including disabled unverified drafts.
+        Reuse requires the same account and unchanged pin or its first approval.
         """
         with self.store.writing():
             entries = self.store._load()
@@ -212,9 +212,14 @@ class LocalSSHEnrollment:
                 raise SSHAllowError("server_not_authorized")
             server_id = server_id or uuid4().hex
             reuse = secret is None
-            if reuse and (old is None or (normalize_host(host), port, username, authentication, fingerprint) !=
-                          (old.host, old.port, old.username, old.authentication, old.fingerprint)):
-                raise SSHAllowError("credential_reentry_required")
+            if reuse:
+                same_account = old is not None and (
+                    normalize_host(host), port, username, authentication
+                ) == (old.host, old.port, old.username, old.authentication)
+                same_pin = same_account and fingerprint == old.fingerprint
+                first_pin = same_account and not old.enabled and old.fingerprint is None and fingerprint is not None
+                if not (same_pin or first_pin):
+                    raise SSHAllowError("credential_reentry_required")
             ref = old.credential_ref if reuse else uuid4().hex
             item = SSHServer(id=server_id, name=name, host=host, port=port,
                              username=username, authentication=authentication,
@@ -222,6 +227,7 @@ class LocalSSHEnrollment:
                              enabled=enabled, added_at=old.added_at if old else utc_now(),
                              last_connected_at=old.last_connected_at if old and reuse else None)
             if any(s.id!=item.id and (s.host,s.port)==(item.host,item.port)
+                   and s.fingerprint is not None and item.fingerprint is not None
                    and s.fingerprint!=item.fingerprint for s in entries.values()):
                 raise SSHAllowError("conflicting_host_fingerprint")
             key_line=None
