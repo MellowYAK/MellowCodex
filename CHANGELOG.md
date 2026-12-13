@@ -1485,3 +1485,6 @@ For every release or repair, append the version, date, added features, changed b
 
 ### 0.33.0rc2
 - Fix Add Server: save unverified SSH drafts without allowing connection, then approve the first fingerprint without reentering credentials.
+
+### 0.33.0rc3
+- Fix SSH Manager action flow, host-key probe responsiveness, and explicit authentication/connection results.

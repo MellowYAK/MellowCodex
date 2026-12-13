@@ -12,3 +12,6 @@ Live Hub/MCP deployment: `ACTIVE_VERIFIED` on 2026-12-13 after local owner appro
 
 ### 0.33.0rc2 (2026-12-13)
 - Save SSH server records before fingerprint approval, with encrypted credentials and connection disabled. First verified pin reuses the credential for the same account. 34 SSH tests passed; Hub/MCP activation ACTIVE_VERIFIED. Restart desktop to load updated UI.
+
+### 0.33.0rc3 (2026-12-13)
+- SSH Manager Test/Connect opens asynchronous host-key verification for disabled servers, never authenticates unapproved hosts, and reports actual operation receipts. Definitive SSH failures are closed without replay. 36 SSH tests passed, including real loopback protocol via UI and HTTP contract fixture. Hub/MCP ACTIVE_VERIFIED; desktop restart and external server approval remain required.

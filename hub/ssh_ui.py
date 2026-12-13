@@ -5,7 +5,7 @@ import ctypes
 from pathlib import Path
 from uuid import uuid4
 from concurrent.futures import ThreadPoolExecutor
-from PySide6.QtCore import Qt, Signal, QObject
+from PySide6.QtCore import Qt, Signal, QObject, QTimer
 from PySide6.QtWidgets import (QDialog, QVBoxLayout, QHBoxLayout, QFormLayout,
     QTableWidget, QTableWidgetItem, QPushButton, QLineEdit, QSpinBox,
     QComboBox, QCheckBox, QLabel, QMessageBox, QFileDialog, QInputDialog,
@@ -27,6 +27,9 @@ def _protect_window(dialog):
 
 class _Worker(QObject):
     finished = Signal(object, object)
+
+
+_PROBE_POOL = ThreadPoolExecutor(max_workers=2, thread_name_prefix="ssh-host-probe")
 
 
 class ServerEditor(QDialog):
@@ -72,7 +75,14 @@ class ServerEditor(QDialog):
         form.addRow(self.key_button, self.key_label)
         form.addRow(self.enabled); form.addRow(self.confirmed)
         hint = QLabel(self._tr("verify_out_of_band")); hint.setWordWrap(True); layout.addWidget(hint)
-        probe = QPushButton(self._tr("probe_key")); probe.clicked.connect(self._probe); layout.addWidget(probe)
+        self.probe = QPushButton(self._tr("probe_key"))
+        self.probe.clicked.connect(self._probe); layout.addWidget(self.probe)
+        self.probe_status = QLabel(); self.probe_status.setWordWrap(True)
+        layout.addWidget(self.probe_status)
+        self._probe_worker = _Worker(self)
+        self._probe_worker.finished.connect(self._probe_done, Qt.QueuedConnection)
+        self.enabled.setToolTip(self._tr("verify_out_of_band"))
+        self.confirmed.setToolTip(self._tr("verify_out_of_band"))
         paste = QPushButton(self._tr("paste_local_entry")); paste.clicked.connect(self._paste); layout.addWidget(paste)
         buttons = QDialogButtonBox()
         save = buttons.addButton(self._tr("save"), QDialogButtonBox.AcceptRole)
@@ -113,15 +123,49 @@ class ServerEditor(QDialog):
             QMessageBox.warning(self, self._tr("error"), self._tr("invalid_entry"))
 
     def _probe(self):
+        if not self.probe.isEnabled():
+            return
         try:
-            result = probe_host_key(self.host.text(), self.port.value())
-            self._host_key=result
-            self.fingerprint.setText(result["fingerprint"])
-            self.confirmed.setChecked(False)
-            QMessageBox.information(self, self._tr("fingerprint"), self._tr("verify_out_of_band")
-                                    + "\n" + result["fingerprint"])
-        except Exception:
-            QMessageBox.warning(self, self._tr("error"), self._tr("connection_failed"))
+            endpoint = (normalize_host(self.host.text().strip()), self.port.value())
+        except SSHAllowError:
+            self.probe_status.setText(self._tr("invalid_entry"))
+            return
+        self.probe.setEnabled(False)
+        self.probe_status.setText(self._tr("working"))
+        self.confirmed.setChecked(False)
+        worker = self._probe_worker
+        future = _PROBE_POOL.submit(probe_host_key, *endpoint)
+        def done(f):
+            try:
+                result = f.result()
+            except Exception:
+                result = {"error": "host_key_probe_failed"}
+            try:
+                worker.finished.emit(endpoint, result)
+            except RuntimeError:
+                pass
+        future.add_done_callback(done)
+
+    def _probe_done(self, endpoint, result):
+        self.probe.setEnabled(True)
+        if not self.isVisible():
+            return
+        try:
+            current = (normalize_host(self.host.text().strip()), self.port.value())
+        except SSHAllowError:
+            current = None
+        if current != endpoint:
+            self.probe_status.setText(self._tr("invalid_entry"))
+            return
+        if result.get("error"):
+            self.probe_status.setText(self._tr("connection_failed") + ": " + result["error"])
+            return
+        self._host_key = result
+        self.fingerprint.setText(result["fingerprint"])
+        self.confirmed.setChecked(False)
+        self.probe_status.setText(self._tr("probe_key") + ": " + self._tr("yes") + "\n"
+                                  + self._tr("authentication") + ": " + self._tr("no") + "\n"
+                                  + self._tr("verify_out_of_band"))
 
     def _save(self):
         method = self.method.currentData()
@@ -204,7 +248,8 @@ class SSHManagerDialog(QDialog):
                               ("active_connections", lambda: self.perform("ssh_connections_list", selected=False)),
                               ("connection_logs", self.logs), ("open_folder", self.open_folder)):
             b = QPushButton(self._tr(key)); b.clicked.connect(callback); second.addWidget(b)
-        self.status = QLabel(); layout.addWidget(self.status)
+        self.status = QLabel(); self.status.setWordWrap(True); layout.addWidget(self.status)
+        self._busy = False
         self.refresh()
 
     def selected(self):
@@ -225,6 +270,8 @@ class SSHManagerDialog(QDialog):
                     item.setToolTip(self._tr("verify_out_of_band"))
                 self.table.setItem(row, col, item)
         self.table.resizeColumnsToContents()
+        if self.records and self.table.currentRow() < 0:
+            self.table.selectRow(0)
 
     def add(self, checked=False, prefill=None):
         editor = ServerEditor(self, self.service, self.language, prefill=prefill)
@@ -265,41 +312,86 @@ class SSHManagerDialog(QDialog):
                 self.status.setText(self._tr("save_failed"))
 
     def perform(self, operation, selected=True):
+        if self._busy:
+            return
         record = self.selected()
         if selected and not record:
+            self.status.setText(self._tr("invalid_entry"))
             return
         if selected and not record.get("enabled"):
-            self.status.setText(self._tr("verify_out_of_band") if not record.get("fingerprint") else self._tr("connection_failed"))
-            return
+            # The local owner can actually negotiate the host key without sending
+            # credentials. Only explicit independent verification enables login.
+            editor = ServerEditor(self, self.service, self.language, record=record)
+            editor.enabled.setChecked(True)
+            QTimer.singleShot(0, editor._probe)
+            if editor.exec() != QDialog.Accepted:
+                self.status.setText(self._tr("verify_out_of_band"))
+                return
+            record = editor.saved_record
+            self.refresh()
+            if not record.get("enabled"):
+                self.status.setText(self._tr("enabled") + ": " + self._tr("no") + " — " + self._tr("verify_out_of_band"))
+                return
         if self.run is None:
             self.status.setText(self._tr("runtime_unavailable"))
             return
         args = {"server_id": record["id"]} if selected else {}
+        self._busy = True
         self.status.setText(self._tr("working"))
-        self.run(operation, args, self._result)
+        self.run(operation, args, lambda result: self._result(result, operation))
 
-    def _result(self, result):
-        if result.get("session_id"):
+    def _result(self, result, operation=None):
+        self._busy = False
+        if result.get("state") == "connected" and result.get("session_id"):
             self.session_id = result["session_id"]
+        elif result.get("state") == "disconnected" and result.get("session_id") == self.session_id:
+            self.session_id = None
         if result.get("connections") is not None:
             rows = result["connections"]
             text = "\n".join(f"{x['username']}@{x['host']}:{x['port']}  {x['session_id']}" for x in rows)
             QMessageBox.information(self, self._tr("active_connections"), text or self._tr("no_connections"))
-        self.status.setText(self._tr("working" if result.get("state") in ("queued","running","pending")
-            else "connection_failed" if result.get("error") else "operation_returned"))
+        label = {"ssh_test_connection": "test_connection", "ssh_connect": "connect",
+                 "ssh_disconnect": "disconnect", "ssh_connections_list": "active_connections"}.get(operation)
+        prefix = self._tr(label) + ": " if label else ""
+        if result.get("error"):
+            message = self._tr("connection_failed") + " (" + str(result["error"]) + ")"
+        elif result.get("state") in ("queued","running","pending"):
+            message = self._tr("working") + " (" + str(result.get("task_id","")) + ")"
+        elif result.get("authenticated") is True:
+            message = self._tr("authentication") + ": " + self._tr("yes")
+        elif result.get("state") in ("connected","disconnected"):
+            message = self._tr("yes")
+        elif result.get("connections") is not None:
+            message = str(len(result["connections"]))
+        else:
+            message = self._tr("operation_returned")
+        self.status.setText(prefix + message)
         self.refresh()
 
     def disconnect(self):
+        if self._busy:
+            return
         if self.run is None:
             self.status.setText(self._tr("runtime_unavailable"));return
+        self._busy = True
+        self.status.setText(self._tr("working"))
         def choose(result):
+            self._busy = False
+            if result.get("error") or result.get("state") == "pending":
+                self._result(result, "ssh_connections_list");return
             rows=result.get("connections",[])
             if not rows:
                 self.status.setText(self._tr("no_connections"));return
             labels=[f"{r['username']}@{r['host']}:{r['port']} ({r['session_id']})" for r in rows]
             picked,ok=QInputDialog.getItem(self,self._tr("disconnect"),
                 self._tr("active_connections"),labels,0,False)
-            if ok:self.run("ssh_disconnect",{"session_id":rows[labels.index(picked)]["session_id"]},self._result)
+            if ok:
+                self._busy = True
+                self.status.setText(self._tr("working"))
+                self.run("ssh_disconnect",{"session_id":rows[labels.index(picked)]["session_id"]},
+                         lambda receipt: self._result(receipt, "ssh_disconnect"))
+            else:
+                self.status.clear()
         self.run("ssh_connections_list",{},choose)
 
     def logs(self):
@@ -347,7 +439,10 @@ class ManualSSHBridge(QObject):
         future=self.pool.submit(self._execute,operation,dict(args))
         def done(f):
             try:result=f.result()
-            except Exception:result={"error":"ssh_manual_task_failed"}
+            except Exception as exc:
+                # Never display HTTP body, headers, or secrets.
+                status = getattr(getattr(exc, "response", None), "status_code", None)
+                result = {"error": "ssh_manual_http_" + str(status) if status else "ssh_manual_task_failed"}
             self.finished.emit(callback,result)
         future.add_done_callback(done)
     def _execute(self,operation,args):
@@ -383,8 +478,21 @@ class ManualSSHBridge(QObject):
                 time.sleep(.5);task=call("GET","/tasks/"+tid)
             value=receipt(task)
             actions=value.get("actions",[])
-            result=next((a.get("result") for a in actions if a.get("tool")==operation),None)
-            if not isinstance(result,dict):return {"error":"ssh_manual_result_unavailable","task_id":tid}
+            exact=[a for a in actions if a.get("tool")==operation and a.get("args")==args and a.get("state")=="complete"]
+            result=exact[0].get("result") if len(exact)==1 else None
+            if not isinstance(result,dict):
+                return {"error":"ssh_manual_result_unavailable","task_id":tid,"task_state":task.get("state")}
+            # A definitive failed network/authentication receipt is not an
+            # uncertain action. Close that stopped task without approving it or
+            # retrying the connection; preserve all policy/pending blockers.
+            known_failures={"authentication_failed","network_connection_failed",
+                            "host_key_changed","host_key_verification_failed",
+                            "server_not_authorized","session_not_found",
+                            "server_authorization_changed","host_key_unapproved"}
+            if task.get("state")=="waiting_user" and result.get("state")=="failed" and result.get("error") in known_failures:
+                if len(actions)==1 and value.get("execution_succeeded") is False:
+                    closed=call("POST","/tasks/"+tid+"/control",{"command":"cancel","expected_revision":task["revision"]})
+                    return {**result,"task_id":tid,"task_state":closed.get("state")}
             if task.get("state")=="waiting_review" and value.get("execution_succeeded") is True:
                 # Review only the actual exact operation receipt, not a submitted task.
                 expected={"ssh_test_connection":lambda r:r.get("authenticated") is True,
