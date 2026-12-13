@@ -9,6 +9,10 @@ def catalog(language='en'):
     base=json.loads((root/'en.json').read_text(encoding='utf-8'))
     if language in ('he','ru'):
         base.update(json.loads((root/(language+'.json')).read_text(encoding='utf-8')))
+    # Small feature catalogs use the same translation lookup and fallback.
+    first_use=json.loads((root/"ssh_first_use.json").read_text(encoding="utf-8"))
+    base.update(first_use["en"])
+    base.update(first_use.get(language, {}))
     return base
 
 def t(key,language='en',**values):

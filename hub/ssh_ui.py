@@ -65,7 +65,7 @@ class ServerEditor(QDialog):
         self.key_button.clicked.connect(self._choose_key)
         self.key_label = QLabel(self._tr("no_key_selected"))
         self.enabled = QCheckBox(self._tr("enabled"))
-        self.enabled.setChecked(data.get("enabled", True) or (record is not None and not record.get("fingerprint")))
+        self.enabled.setChecked(data.get("enabled", False) or (record is not None and not record.get("fingerprint")))
         self.confirmed = QCheckBox(self._tr("confirm_fingerprint"))
         for key, widget in (("name", self.name), ("host", self.host), ("username", self.user),
                             ("port", self.port), ("authentication", self.method),
@@ -74,19 +74,22 @@ class ServerEditor(QDialog):
             form.addRow(self._tr(key), widget)
         form.addRow(self.key_button, self.key_label)
         form.addRow(self.enabled); form.addRow(self.confirmed)
-        hint = QLabel(self._tr("verify_out_of_band")); hint.setWordWrap(True); layout.addWidget(hint)
+        hint = QLabel(self._tr("first_use_hint")); hint.setWordWrap(True); layout.addWidget(hint)
         self.probe = QPushButton(self._tr("probe_key"))
         self.probe.clicked.connect(self._probe); layout.addWidget(self.probe)
         self.probe_status = QLabel(); self.probe_status.setWordWrap(True)
         layout.addWidget(self.probe_status)
         self._probe_worker = _Worker(self)
         self._probe_worker.finished.connect(self._probe_done, Qt.QueuedConnection)
-        self.enabled.setToolTip(self._tr("verify_out_of_band"))
+        self.enabled.setToolTip(self._tr("first_use_hint"))
         self.confirmed.setToolTip(self._tr("verify_out_of_band"))
         paste = QPushButton(self._tr("paste_local_entry")); paste.clicked.connect(self._paste); layout.addWidget(paste)
         buttons = QDialogButtonBox()
         save = buttons.addButton(self._tr("save"), QDialogButtonBox.AcceptRole)
         cancel = buttons.addButton(self._tr("cancel"), QDialogButtonBox.RejectRole)
+        self.save_button = save
+        self._save_after_probe = False
+        self._expected_probe_pin = None
         save.clicked.connect(self._save); cancel.clicked.connect(self.reject)
         layout.addWidget(buttons)
         self.method.currentIndexChanged.connect(self._mode)
@@ -122,7 +125,7 @@ class ServerEditor(QDialog):
         except Exception:
             QMessageBox.warning(self, self._tr("error"), self._tr("invalid_entry"))
 
-    def _probe(self):
+    def _probe(self, save_after=False):
         if not self.probe.isEnabled():
             return
         try:
@@ -130,7 +133,10 @@ class ServerEditor(QDialog):
         except SSHAllowError:
             self.probe_status.setText(self._tr("invalid_entry"))
             return
+        self._save_after_probe = bool(save_after)
+        self._expected_probe_pin = self.fingerprint.text().strip() or None
         self.probe.setEnabled(False)
+        self.save_button.setEnabled(False)
         self.probe_status.setText(self._tr("working"))
         self.confirmed.setChecked(False)
         worker = self._probe_worker
@@ -148,6 +154,9 @@ class ServerEditor(QDialog):
 
     def _probe_done(self, endpoint, result):
         self.probe.setEnabled(True)
+        self.save_button.setEnabled(True)
+        save_after = self._save_after_probe
+        self._save_after_probe = False
         if not self.isVisible():
             return
         try:
@@ -160,14 +169,40 @@ class ServerEditor(QDialog):
         if result.get("error"):
             self.probe_status.setText(self._tr("connection_failed") + ": " + result["error"])
             return
+        if self.fingerprint.text().strip() != (self._expected_probe_pin or ""):
+            self.probe_status.setText(self._tr("invalid_entry"))
+            return
+        if self._expected_probe_pin and self._expected_probe_pin != result["fingerprint"]:
+            self._host_key = None
+            self.probe_status.setText(self._tr("host_key_mismatch"))
+            return
         self._host_key = result
         self.fingerprint.setText(result["fingerprint"])
         self.confirmed.setChecked(False)
         self.probe_status.setText(self._tr("probe_key") + ": " + self._tr("yes") + "\n"
                                   + self._tr("authentication") + ": " + self._tr("no") + "\n"
-                                  + self._tr("verify_out_of_band"))
+                                  + self._tr("first_use_hint"))
+        if save_after:
+            self._confirm_observed_key()
+
+    def _confirm_observed_key(self):
+        key = self._host_key
+        if not key or not self.enabled.isChecked():
+            return
+        endpoint = (normalize_host(self.host.text().strip()), self.port.value())
+        if (key["host"], key["port"]) != endpoint or key["fingerprint"] != self.fingerprint.text().strip():
+            self.probe_status.setText(self._tr("invalid_entry"))
+            return
+        message = t("ssh.first_use_question", self.language, host=key["host"], port=key["port"], fingerprint=key["fingerprint"])
+        if QMessageBox.question(self, self._tr("fingerprint"), message, QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
+            self.probe_status.setText(self._tr("first_use_declined"))
+            return
+        self.confirmed.setChecked(True)
+        self._save()
 
     def _save(self):
+        if not self.probe.isEnabled():
+            return
         method = self.method.currentData()
         secret = None
         try:
@@ -182,6 +217,14 @@ class ServerEditor(QDialog):
             same_pin = bool(same_account and old.get("fingerprint") and fingerprint == old["fingerprint"])
             if confirmed and not fingerprint:
                 raise SSHAllowError("invalid_fingerprint")
+            if self.enabled.isChecked() and not confirmed and not (same_pin and old.get("enabled")):
+                # Local first-use approval is explicit; never silently trust a key.
+                # A stored or manually entered pin must still match the observed key.
+                if self._host_key and (self._host_key["host"], self._host_key["port"], self._host_key["fingerprint"]) == (host, port, fingerprint):
+                    self._confirm_observed_key()
+                else:
+                    self._probe(save_after=True)
+                return
             if old.get("fingerprint") and not (confirmed or same_pin):
                 # Never silently discard a previously trusted pin.
                 QMessageBox.warning(self, self._tr("error"), self._tr("verify_out_of_band"))
@@ -267,7 +310,7 @@ class SSHManagerDialog(QDialog):
             for col, value in enumerate(vals):
                 item = QTableWidgetItem(value)
                 if col == 5 and not data.get("fingerprint"):
-                    item.setToolTip(self._tr("verify_out_of_band"))
+                    item.setToolTip(self._tr("first_use_hint"))
                 self.table.setItem(row, col, item)
         self.table.resizeColumnsToContents()
         if self.records and self.table.currentRow() < 0:
@@ -278,7 +321,7 @@ class SSHManagerDialog(QDialog):
         if editor.exec() == QDialog.Accepted:
             self.refresh()
             if not editor.saved_record.get("fingerprint"):
-                self.status.setText(self._tr("verify_out_of_band"))
+                self.status.setText(self._tr("first_use_hint"))
 
     def edit(self, checked=False, method=None, record=None):
         record = record or self.selected()
@@ -287,7 +330,7 @@ class SSHManagerDialog(QDialog):
             if editor.exec() == QDialog.Accepted:
                 self.refresh()
                 if not editor.saved_record.get("fingerprint"):
-                    self.status.setText(self._tr("verify_out_of_band"))
+                    self.status.setText(self._tr("first_use_hint"))
                 else:
                     self.status.clear()
 
@@ -320,17 +363,17 @@ class SSHManagerDialog(QDialog):
             return
         if selected and not record.get("enabled"):
             # The local owner can actually negotiate the host key without sending
-            # credentials. Only explicit independent verification enables login.
+            # credentials. Explicit local first-use approval enables login.
             editor = ServerEditor(self, self.service, self.language, record=record)
             editor.enabled.setChecked(True)
-            QTimer.singleShot(0, editor._probe)
+            QTimer.singleShot(0, editor._save)
             if editor.exec() != QDialog.Accepted:
-                self.status.setText(self._tr("verify_out_of_band"))
+                self.status.setText(self._tr("first_use_declined"))
                 return
             record = editor.saved_record
             self.refresh()
             if not record.get("enabled"):
-                self.status.setText(self._tr("enabled") + ": " + self._tr("no") + " — " + self._tr("verify_out_of_band"))
+                self.status.setText(self._tr("enabled") + ": " + self._tr("no") + " — " + self._tr("first_use_hint"))
                 return
         if self.run is None:
             self.status.setText(self._tr("runtime_unavailable"))
@@ -415,6 +458,7 @@ class SSHManagerDialog(QDialog):
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.service.root)))
 
     def accept_request(self, data):
+        self.refresh()
         op = data.get("operation")
         if op == "ssh_server_add":
             self.add(prefill={k:data[k] for k in ("host","port","username","name") if k in data})

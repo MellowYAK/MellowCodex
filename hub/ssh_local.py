@@ -151,7 +151,7 @@ def parse_local_password_line(value):
 
 def probe_host_key(host, port=22, timeout=10):
     """Unauthenticated negotiation, only for local enrollment.
-    The result is not trusted until the owner compares the fingerprint.
+    The result is not trusted until the owner explicitly approves the key.
     """
     host = normalize_host(host)
     if type(port) is not int or not 1 <= port <= 65535:

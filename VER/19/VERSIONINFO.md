@@ -15,3 +15,6 @@ Live Hub/MCP deployment: `ACTIVE_VERIFIED` on 2026-12-13 after local owner appro
 
 ### 0.33.0rc3 (2026-12-13)
 - SSH Manager Test/Connect opens asynchronous host-key verification for disabled servers, never authenticates unapproved hosts, and reports actual operation receipts. Definitive SSH failures are closed without replay. 36 SSH tests passed, including real loopback protocol via UI and HTTP contract fixture. Hub/MCP ACTIVE_VERIFIED; desktop restart and external server approval remain required.
+
+### 0.33.0rc4 (2026-12-13)
+- First-use key discovery is automatic on enabling an SSH server; no manual fingerprint entry required. Explicit local consent is required before pinning, manual expected-pin mismatches block approval, and stored keys are checked before authentication. Refresh records before edit requests. 40 SSH tests passed; Hub/MCP ACTIVE_VERIFIED. Desktop restart and actual owner approval remain required for the relay.

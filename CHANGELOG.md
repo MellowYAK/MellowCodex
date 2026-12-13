@@ -1488,3 +1488,6 @@ For every release or repair, append the version, date, added features, changed b
 
 ### 0.33.0rc3
 - Fix SSH Manager action flow, host-key probe responsiveness, and explicit authentication/connection results.
+
+### 0.33.0rc4
+- Simplify SSH first-use host-key approval, keep strict pin checks, and refresh server records before local edit requests.
