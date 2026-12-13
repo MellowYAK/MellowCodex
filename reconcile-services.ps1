@@ -112,8 +112,12 @@ try {
     if (Listening $port) { throw "Port $port is occupied; receipt retained" }
     $receipt = Get-Content -Raw -LiteralPath $path | ConvertFrom-Json
     $process = Get-Process -Id $receipt.pid -ErrorAction SilentlyContinue
-    if ($process -and $process.StartTime.ToUniversalTime().Ticks -eq [long]$receipt.started_utc_ticks) {
-      throw "Recorded process still exists; refusing duplicate launch on $port"
+    if ($process -and $process.ProcessName -eq [IO.Path]::GetFileNameWithoutExtension([string]$receipt.executable)) {
+      try { $started = $process.StartTime } catch { $started = $null }
+      if ($null -eq $started) { throw "Cannot verify recorded process ownership on $port; receipt retained" }
+      if ($started.ToUniversalTime().Ticks -eq [long]$receipt.started_utc_ticks) {
+        throw "Recorded process still exists; refusing duplicate launch on $port"
+      }
     }
     Move-Item -LiteralPath $path -Destination ($path + '.stale-' + [guid]::NewGuid().ToString('N'))
   }
