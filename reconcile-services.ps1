@@ -2,6 +2,16 @@
 param([ValidateSet('Start','Stop','Restart','Status','Reconcile')][string]$Action='Reconcile',[ValidateSet('mcp','all','hub','gateway','guard','guard_gateway','relay','ollama')][string]$Service='mcp',[switch]$ConfirmTasks,[switch]$PowerTransition,[switch]$ResumeOnNextBoot)
 $ErrorActionPreference = 'Stop'
 # Run with Windows PowerShell 5.1: the installed Guard validates Windows ACLs.
+if ($PSVersionTable.PSEdition -ne 'Desktop') {
+  $windowsPowerShell="$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
+  $forward=@('-NoProfile','-ExecutionPolicy','Bypass','-File',$PSCommandPath,'-Action',$Action,'-Service',$Service)
+  if ($ConfirmTasks) { $forward+='-ConfirmTasks' }
+  if ($PowerTransition) { $forward+='-PowerTransition' }
+  if ($ResumeOnNextBoot) { $forward+='-ResumeOnNextBoot' }
+  & $windowsPowerShell @forward
+  exit $LASTEXITCODE
+}
+$env:PYTHONIOENCODING='utf-8'
 # Only the Windows-managed protected broker is privileged. Service stop/status may
 # be performed by an owner in an administrator window; never launch from it.
 if($Action -in @('Start','Restart','Reconcile')){

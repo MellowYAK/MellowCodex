@@ -32,17 +32,24 @@ if release.resolve().parent != (home / 'releases').resolve():
 # Use the signed relay ownership implementation and installed environment loader.
 ps = f'''
 $ErrorActionPreference='Stop'
+Import-Module Microsoft.PowerShell.Utility -ErrorAction Stop
 . '{release}/scripts/common.ps1'
 $c=(Read-GuardRelease '{home}').config
 $env:MELLOW_GUARD_HOME='{home}'
 $env:MELLOW_GUARD_AUTH_FILE=$c.auth_file
 Set-GuardRelayEnvironment -Config $c
 Set-Location '{release}'
+$state=(& '{release}/venv/Scripts/python.exe' -m mellow_guard.relay status | Out-String) | ConvertFrom-Json
+if($LASTEXITCODE -ne 0) {{ throw 'Guard relay status unavailable; ownership not verified' }}
+if($state.state -in @('stopped','disabled')) {{ $state | ConvertTo-Json -Compress; exit 0 }}
+if($state.state -ne 'running' -or !$state.owned) {{ throw 'Guard relay ownership conflict; refusing stop' }}
 & '{release}/venv/Scripts/python.exe' -m mellow_guard.relay stop
 exit $LASTEXITCODE
 '''
 if service in ('mcp','all','guard','guard_gateway','relay'):
-    result = subprocess.run(['powershell.exe', '-NoProfile', '-Command', ps], capture_output=True, text=True, check=True)
+    result = subprocess.run(['powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', ps], capture_output=True, text=True)
+    if result.returncode:
+        raise RuntimeError('Guard relay ownership check refused: '+(result.stdout+' '+result.stderr)[-500:])
     state = json.loads(result.stdout)
     if state['state'] not in ('stopped', 'disabled'):
         raise RuntimeError('Relay ownership conflict; nothing else stopped')
