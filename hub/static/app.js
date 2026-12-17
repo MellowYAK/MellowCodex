@@ -131,7 +131,21 @@ $('model-form').onsubmit=e=>{e.preventDefault();safe(async()=>{const body={brows
 async function showLiveProgress(){let row=$('live-progress');if(!row){row=el('div',undefined,'status');row.id='live-progress';row.setAttribute('role','status');row.setAttribute('aria-live','polite');$('composer').before(row)}if(!selected){row.hidden=true;return}const p=await api('/chats/'+selected+'/progress');row.hidden=!p.active;if(p.active){const seconds=Math.max(0,Math.round((Date.now()-Date.parse(p.since))/1000));row.textContent=p.text+' · '+seconds+' שניות';}}
 setInterval(()=>safe(showLiveProgress),1000);
 
-async function remoteStatus(){const d=await api('/remote/status');$('remote-status').textContent=({connected:'מחובר',connecting:'מתחבר',reconnecting:'מתחבר מחדש',disabled:'לא מופעל',stopped:'מופסק',gateway_failed:'החיבור נכשל'}[d.status.state]||d.status.state)+' · '+d.url+(d.status.error?' · '+d.status.error:'');$('remote-requests').replaceChildren(...d.pending.map(r=>{const row=el('div',undefined,'browser-control');row.append(el('p',(r.client_name||'ChatGPT')+' · '+r.id.slice(0,12)),button('אשר חיבור',async()=>{await api('/remote/approve',{request_id:r.id,allow:true});await remoteStatus()}),button('דחה',async()=>{await api('/remote/approve',{request_id:r.id,allow:false});await remoteStatus()}));return row}))}
+async function remoteStatus(force=false){
+ const d=await api('/remote/status');
+ $('remote-status').textContent=(d.public_origin?'כתובת HTTPS מוגדרת (נגישות חיצונית טרם אומתה): '+d.url:'MCP מקומי בלבד: '+d.local_url+' · לחיבור ChatGPT נדרשת כתובת HTTPS ציבורית שמגיעה למחשב')+(d.restart_required?' · יש להפעיל מחדש את MCP כדי להחיל את הכתובת':'')+(d.status.error?' · '+d.status.error:'');
+ if(document.activeElement!==remoteOriginInput)remoteOriginInput.value=d.configured_origin||'';
+ if(!force&&$('remote-requests').contains(document.activeElement))return;
+ $('remote-requests').replaceChildren(...d.pending.map(r=>{
+  const row=el('div',undefined,'browser-control');
+  const input=el('input');input.placeholder='קוד צימוד בן 12 תווים מהדפדפן';input.maxLength=12;input.autocomplete='off';input.setAttribute('aria-label','קוד צימוד MCP');
+  const decide=async allow=>{const code=input.value.trim();if(!/^[0-9a-f]{12}$/i.test(code))throw Error('הזן את קוד הצימוד המדויק מהדפדפן');await api('/remote/approve',{pairing_code:code,allow});input.value='';await remoteStatus(true)};
+  row.append(el('p',(r.client_name||'MCP client')+' · בקשת חיבור ממתינה'),el('p','יעד החזרה: '+(r.redirect_uri||'לא ידוע')),input,button('אשר חיבור',()=>safe(()=>decide(true))),button('דחה',()=>safe(()=>decide(false))));return row;
+ }))
+}
+const remoteOriginInput=el('input');remoteOriginInput.type='url';remoteOriginInput.placeholder='https://your-domain.example';remoteOriginInput.setAttribute('aria-label','כתובת HTTPS ציבורית לשרת MCP');
+const remoteOriginLabel=el('label','כתובת HTTPS ציבורית לחיבור לקוחות מרוחקים: ');remoteOriginLabel.append(remoteOriginInput);
+$('remote-status').before(remoteOriginLabel,button('שמור כתובת MCP ציבורית',()=>safe(async()=>{const r=await api('/remote/origin',{origin:remoteOriginInput.value.trim()});await remoteStatus();toast('הכתובת נשמרה. יש להפעיל מחדש את MCP. השמירה אינה פותחת פורט או מתקינה תעודת TLS.') })));
 $('remote-refresh').onclick=()=>safe(remoteStatus);$('remote-revoke').onclick=()=>safe(async()=>{await api('/remote/revoke',{});await remoteStatus();toast('הרשאות החיבור בוטלו')});
 
 setInterval(()=>{if($('settings-dialog').open)safe(remoteStatus)},5000);

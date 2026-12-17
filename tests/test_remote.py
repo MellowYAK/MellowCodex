@@ -1,6 +1,7 @@
 import asyncio
 import base64
 import hashlib
+import re
 from urllib.parse import urlsplit, parse_qs
 
 import pytest
@@ -29,8 +30,14 @@ def authorize(client):
     response=client.get('/authorize', params={'client_id':registration['client_id'],'redirect_uri':registration['redirect_uris'][0],'response_type':'code','scope':'agent','state':'test-state','code_challenge':challenge,'code_challenge_method':'S256','resource':gateway.PUBLIC+'/mcp'},follow_redirects=False)
     assert response.status_code==302, response.text
     ticket=parse_qs(urlsplit(response.headers['location']).query)['ticket'][0]
-    assert client.get('/consent',params={'ticket':ticket}).status_code==200
-    auth.approve(auth.digest(ticket), True)
+    consent=client.get('/consent',params={'ticket':ticket})
+    assert consent.status_code==200
+    pairing=re.search(r'<code dir="ltr">([0-9A-F]{12})</code>',consent.text).group(1)
+    assert auth.pending()[0]['id']==auth.digest(ticket)
+    assert 'pairing' not in auth.pending()[0]
+    with pytest.raises(auth.TokenError):auth.approve_pairing('000000000000' if pairing!='000000000000' else 'FFFFFFFFFFFF',True)
+    auth.approve_pairing(pairing,True)
+    with pytest.raises(auth.TokenError):auth.approve_pairing(pairing,True)
     approved=client.get('/consent',params={'ticket':ticket},follow_redirects=False)
     query=parse_qs(urlsplit(approved.headers['location']).query)
     assert query['state']==['test-state']
@@ -59,10 +66,25 @@ def test_oauth_pkce_replay_revocation_and_mcp(remote):
 
 
 def test_reject_redirect_and_resource(remote):
-    for uri in ['http://chatgpt.com/callback','https://chatgpt.com.evil.example/callback','https://evil.example/callback']:
+    for uri in ['http://chatgpt.com/callback','https://evil.example:444/callback','https://evil.example/#fragment']:
         result=remote.post('/register',json={'redirect_uris':[uri],'token_endpoint_auth_method':'none'})
         assert result.status_code==400
+    # A standards-compliant client is not tied to a particular AI provider.
+    result=remote.post('/register',json={'redirect_uris':['https://other-client.example/callback'],
+                                         'token_endpoint_auth_method':'none'})
+    assert result.status_code==201
     assert remote.get('/files/'+'a'*32,params={'expires':1,'signature':'bad'}).status_code==403
+
+
+def test_public_origin_configuration_is_explicit_and_https(tmp_path,monkeypatch):
+    from hub import remote_config
+    monkeypatch.setattr(remote_config,'STATE',tmp_path)
+    monkeypatch.setattr(remote_config,'DIRECT',tmp_path/'mcp-public-origin.json')
+    for bad in ('http://example.com','https://example.com/mcp','https://user@example.com','https://example.com/#x'):
+        with pytest.raises(ValueError):remote_config.save_public_origin(bad)
+    saved=remote_config.save_public_origin('https://mcp.example.com:8443')
+    assert saved['restart_required'] is True
+    assert remote_config.public_origin()=='https://mcp.example.com:8443'
 
 
 def test_file_receipt_and_expiry(remote,tmp_path,monkeypatch):

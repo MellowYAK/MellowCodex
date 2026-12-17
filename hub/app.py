@@ -798,20 +798,34 @@ async def task_action_log(task_id:str):
 
 @app.get('/api/remote/status')
 async def remote_status():
-    from .remote_config import load,PUBLIC
+    from .remote_config import load,PUBLIC,GATEWAY_PORT,public_origin as configured_origin
     from . import mcp_auth
     try:status=json.loads((STATE/'relay-status.json').read_text(encoding='utf-8'))
     except (OSError,ValueError):status={'state':'disabled'}
-    return {'enabled':bool(load().get('enabled')),'url':PUBLIC+'/mcp','status':status,'pending':mcp_auth.pending()}
+    return {'enabled':bool(load().get('enabled')),'url':PUBLIC+'/mcp',
+            'local_url':f'http://127.0.0.1:{GATEWAY_PORT}/mcp',
+            'public_origin':PUBLIC if PUBLIC.startswith('https://') else '',
+            'configured_origin':configured_origin() if configured_origin().startswith('https://') else '',
+            'restart_required':configured_origin()!=PUBLIC,
+            'status':status,'pending':mcp_auth.pending()}
+
+class RemoteOrigin(BaseModel):
+    origin:str=Field(max_length=255)
+
+@app.post('/api/remote/origin')
+async def remote_origin(body:RemoteOrigin):
+    from .remote_config import save_public_origin
+    try:return save_public_origin(body.origin)
+    except ValueError as exc:raise HTTPException(400,str(exc))
 
 class RemoteApproval(BaseModel):
-    request_id:str=Field(pattern=r'^[a-f0-9]{64}$')
+    pairing_code:str=Field(pattern=r'^[a-fA-F0-9]{12}$')
     allow:bool
 
 @app.post('/api/remote/approve')
 async def remote_approve(body:RemoteApproval):
     from . import mcp_auth
-    try:mcp_auth.approve(body.request_id,body.allow)
+    try:mcp_auth.approve_pairing(body.pairing_code,body.allow)
     except mcp_auth.TokenError:raise HTTPException(410,'Connection request expired or already handled')
     return {'approved':body.allow}
 

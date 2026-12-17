@@ -384,6 +384,24 @@ def main():
     from .preferences import load_presentation
     apply_presentation(load_presentation(STATE))
     browser.mode_button.clicked.connect(lambda:window.request('POST','/chatgpt/presentation',{'mode':'split' if browser.mode_button.property('presentation')=='background' else 'background'},lambda result:apply_presentation(result['mode']),browser.status.setText))
+    from .ssh_ui import SSHManagerDialog, ManualSSHBridge
+    ssh_manual=ManualSSHBridge(window)
+    from .i18n import t as ssh_text
+    from PySide6.QtCore import QLocale
+    ssh_language=QLocale.system().name().split('_')[0]
+    if ssh_language not in ('en','he','ru'):ssh_language='en'
+    ssh_dialog=None
+    def show_ssh_manager(data=None):
+        nonlocal ssh_dialog
+        if ssh_dialog is None:
+            ssh_dialog=SSHManagerDialog(window,language=ssh_language,run=ssh_manual.run)
+        ssh_dialog.refresh()
+        ssh_dialog.show();ssh_dialog.raise_();ssh_dialog.activateWindow()
+        if data:
+            QTimer.singleShot(0,lambda: ssh_dialog.accept_request(data))
+    ssh_action=QAction(ssh_text('ssh.manager',ssh_language),window)
+    ssh_action.triggered.connect(lambda:show_ssh_manager())
+    owner_toolbar.addAction(ssh_action)
     def connection():
         client=server.nextPendingConnection()
         def received():
@@ -495,6 +513,24 @@ def main():
     tray.setContextMenu(menu)
     tray.activated.connect(lambda reason: show_window() if reason==QSystemTrayIcon.DoubleClick else None)
     tray.show()
+    def show_mcp_approval():
+        shell.show();browser.show();split.setSizes([850,850]);show_window()
+        shell.page().runJavaScript("const d=document.getElementById('settings-dialog');if(d&&!d.open)d.showModal();if(typeof remoteStatus==='function')remoteStatus()")
+    approval_action=QAction('אשר חיבור MCP',window)
+    menu.insertAction(menu.actions()[1],approval_action)
+    approval_action.triggered.connect(show_mcp_approval)
+    tray.messageClicked.connect(show_mcp_approval)
+    from . import mcp_auth
+    notified_requests=set()
+    def check_mcp_approval():
+        try:requests=mcp_auth.pending()
+        except Exception:return
+        active={r['id'] for r in requests}
+        if active-notified_requests:
+            tray.showMessage('MellowCodex MCP','בקשת חיבור חדשה ממתינה. העתק את קוד הצימוד מהדפדפן ואשר בממשק MellowCodex.',QSystemTrayIcon.Information,6000)
+        notified_requests.intersection_update(active);notified_requests.update(active)
+    approval_timer=QTimer(window);approval_timer.timeout.connect(check_mcp_approval);approval_timer.start(3000)
+    check_mcp_approval()
     window.show()
     if '--background' in sys.argv:
         def background():

@@ -1,5 +1,5 @@
 """Separate OAuth store with PKCE (MCP SDK) and local-owner approval."""
-import hashlib,json,secrets,sqlite3,time
+import hashlib,json,re,secrets,sqlite3,time
 from urllib.parse import urlsplit
 from mcp.server.auth.provider import AuthorizationCode,RefreshToken,AccessToken,TokenError,AuthorizeError,RegistrationError,construct_redirect_uri
 from mcp.shared.auth import OAuthClientInformationFull,OAuthToken
@@ -41,7 +41,13 @@ class Provider:
         if not client_info.redirect_uris:raise RegistrationError('invalid_redirect_uri')
         for uri in client_info.redirect_uris:
             u=urlsplit(str(uri))
-            if u.scheme!='https' or u.hostname not in ('chatgpt.com','chat.openai.com') or u.port not in (None,443) or u.username or u.fragment:raise RegistrationError('invalid_redirect_uri')
+            try:port=u.port
+            except ValueError:raise RegistrationError('invalid_redirect_uri')
+            loopback=u.hostname in ('127.0.0.1','[::1]','::1','localhost')
+            if (not u.hostname or u.username or u.password or u.fragment
+                    or (u.scheme!='https' and not (loopback and u.scheme=='http'))
+                    or (u.scheme=='https' and port not in (None,443))):
+                raise RegistrationError('invalid_redirect_uri')
         with db() as c:
             if c.execute("SELECT count(*) FROM records WHERE kind='client'").fetchone()[0]>=100:raise RegistrationError('invalid_client_metadata')
             put(c,'client',client_info.client_id,client_info.model_dump(mode='json'))
@@ -51,7 +57,10 @@ class Provider:
         with db() as c:
             c.execute('DELETE FROM records WHERE expires>0 AND expires<?',(time.time(),))
             if c.execute("SELECT count(*) FROM records WHERE kind='request'").fetchone()[0]>=100:raise AuthorizeError('temporarily_unavailable')
-            put(c,'request',digest(ticket),dict(client_id=client.client_id,client_name=client.client_name,params=params.model_dump(mode='json')),time.time()+600)
+            pairing=secrets.token_hex(6).upper()
+            while any(json.loads(row[0]).get('pairing')==pairing for row in c.execute("SELECT data FROM records WHERE kind='request' AND expires>?",(time.time(),))):
+                pairing=secrets.token_hex(6).upper()
+            put(c,'request',digest(ticket),dict(client_id=client.client_id,client_name=client.client_name,pairing=pairing,params=params.model_dump(mode='json')),time.time()+600)
         return PUBLIC+'/consent?ticket='+ticket
     async def load_authorization_code(self,client,authorization_code):
         with db() as c:data=get(c,'code',digest(authorization_code))
@@ -78,7 +87,20 @@ class Provider:
         with db() as c:c.execute("DELETE FROM records WHERE kind='grant' AND id=?",(token.subject,))
 provider=Provider()
 def pending():
-    with db() as c:return [dict(id=r[0],client_name=json.loads(r[1]).get('client_name')) for r in c.execute("SELECT id,data FROM records WHERE kind='request' AND expires>?",(time.time(),))]
+    with db() as c:
+        return [dict(id=key,client_name=data.get('client_name'),
+                     redirect_uri=data.get('params',{}).get('redirect_uri'),expires_at=expires)
+                for key,raw,expires in c.execute("SELECT id,data,expires FROM records WHERE kind='request' AND expires>?",(time.time(),))
+                for data in [json.loads(raw)]]
+def approve_pairing(code,allow):
+    """Approve only the exact short-lived browser pairing code on the local Hub."""
+    if not isinstance(code,str) or not re.fullmatch(r'[0-9A-Fa-f]{12}',code):
+        raise TokenError('invalid_request')
+    with db() as c:
+        rows=c.execute("SELECT id,data FROM records WHERE kind='request' AND expires>?",(time.time(),)).fetchall()
+    match=next((key for key,raw in rows if secrets.compare_digest(json.loads(raw).get('pairing',''),code.upper())),None)
+    if match is None:raise TokenError('invalid_grant')
+    approve(match,allow)
 def approve(key,allow):
     with db() as c:
         c.execute('BEGIN IMMEDIATE');data=consume(c,'request',key);p=data['params']

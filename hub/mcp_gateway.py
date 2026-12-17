@@ -659,7 +659,10 @@ def consent(ticket:str):
         approved=auth.get(conn,'approved',auth.digest(ticket));pending=auth.get(conn,'request',auth.digest(ticket))
     if approved:return RedirectResponse(approved['url'],303)
     if not pending:raise HTTPException(400,'Authorization request expired')
-    return HTMLResponse('<!doctype html><html dir="rtl" lang="he"><meta charset="utf-8"><meta http-equiv="refresh" content="3"><title>Local Agent</title><h1>חיבור לסוכן המקומי</h1><p>פתח את הגדרות הסוכן במחשב, בחר חיבור מרחוק ואשר את הבקשה בעלת הקוד הזה:</p><code>'+html.escape(auth.digest(ticket)[:12])+'</code></html>',headers={'Cache-Control':'no-store','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'"})
+    pairing=pending.get('pairing')
+    if not isinstance(pairing,str) or not re.fullmatch(r'[0-9A-F]{12}',pairing):
+        raise HTTPException(400,'Authorization request cannot be paired')
+    return HTMLResponse('<!doctype html><html dir="rtl" lang="he"><meta charset="utf-8"><meta http-equiv="refresh" content="3"><title>MellowCodex — חיבור MCP</title><h1>אישור חיבור ל־MellowCodex</h1><p>העתק את קוד הצימוד לחלון אישור MCP במחשב ואשר את הלקוח המדויק. השאר דף זה פתוח; לאחר האישור הוא ימשיך אוטומטית.</p><p>לקוח: '+html.escape(str(pending.get('client_name') or 'MCP client'))+'</p><code dir="ltr">'+html.escape(pairing)+'</code></html>',headers={'Cache-Control':'no-store','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; frame-ancestors 'none'"})
 
 @app.get('/files/{file_id}')
 def download(file_id:str,expires:int,signature:str):
