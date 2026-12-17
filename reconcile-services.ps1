@@ -25,6 +25,9 @@ try {
     return
   }
   if ($ResumeOnNextBoot -and ($Action -ne 'Stop' -or $Service -ne 'all' -or $PowerTransition)) { throw 'ResumeOnNextBoot requires explicit Stop all' }
+  if ($Action -in @('Start','Restart','Reconcile') -and $Service -eq 'relay') {
+    throw 'SSH relay is retired. Start local MCP services with -Service mcp or -Service all.'
+  }
   if ($Action -eq 'Reconcile') {
     & "$root\tools\hub-venv\Scripts\python.exe" -m hub.power --expire-stop-until-reboot
     if ($LASTEXITCODE -ne 0) { throw 'Could not verify previous-boot pause state; no services changed' }
@@ -62,6 +65,10 @@ try {
     'gateway' { @('hub','gateway') }
     'hub' { @('hub','gateway') }
     default { @($Service) }
+  }
+  # The retired SSH relay is never required for local Hub, MCP or Guard startup.
+  if ($Action -in @('Start','Restart','Reconcile')) {
+    $wanted = @($wanted | Where-Object { $_ -ne 'relay' })
   }
   if ($Action -in @('Stop','Restart')) {
     if ($ResumeOnNextBoot) {
