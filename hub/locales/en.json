@@ -1,4 +1,8 @@
 {
+  "mcp.tray.checking": "MCP server: checking…",
+  "mcp.tray.running": "MCP server running locally: {address}",
+  "mcp.tray.stopped": "MCP server: stopped or unverified",
+  "mcp.tray.copy": "Copy local MCP address",
   "development.read_tool": "Read exact selected candidate source paths and current hashes, bounded to 60 KB. Use before constructing a patch; stale hashes fail. Never reads live source instead of the candidate.",
   "development.release_tool": "Stage a complete tested Hub candidate revision as a separate patch-worker release. Requires verified tests and unchanged guardian/dependencies. Does not activate it.",
   "upgrade.status_tool": "Read independent supervisor requests, activation journal and effective patch-worker release/epoch. Does not load a model. Running/observing is not completed.",

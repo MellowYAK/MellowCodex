@@ -13,10 +13,20 @@ class Work(QRunnable):
   except Exception as exc:self.events.failed.emit(str(exc))
 class HealthPanel(QDialog):
  summary=Signal(str)
+ mcp_status=Signal(bool,str)
  def __init__(self,parent=None):
   super().__init__(parent);self.setWindowTitle('MellowCodex — בריאות ושירותים');self.resize(1050,700);self.setLayoutDirection(Qt.RightToLeft)
   self.setStyleSheet('QDialog {background:#f5f7fb;color:#172033} QLabel,QTableWidget,QTextEdit,QComboBox {color:#172033;background:white} QPushButton {color:#172033;background:#e6edf8;padding:8px;border:1px solid #b8c8df;border-radius:5px} QPushButton:disabled {color:#8893a5} QHeaderView::section {color:#172033;background:#e6edf8;padding:5px}')
   box=QVBoxLayout(self);self.banner=QLabel('מצב לא ידוע — טרם נבדק');self.banner.setWordWrap(True);box.addWidget(self.banner)
+  from .i18n import t
+  from PySide6.QtCore import QLocale
+  language=QLocale.system().name().split('_')[0]
+  if language not in ('en','he','ru'):language='en'
+  self.mcp_language=language
+  self.mcp_address=''
+  mcp_line=QHBoxLayout();self.mcp_label=QLabel(t('mcp.tray.checking',language));self.mcp_copy=QPushButton(t('mcp.tray.copy',language));self.mcp_copy.setEnabled(False)
+  self.mcp_copy.clicked.connect(self.copy_mcp_address)
+  mcp_line.addWidget(self.mcp_label);mcp_line.addWidget(self.mcp_copy);box.addLayout(mcp_line)
   line=QHBoxLayout();self.target=QComboBox()
   for title,key in [('חיבור MCP','mcp'),('כל שירותי הסוכן','all')]+[(health.LABELS[k][0],k) for k in health.LABELS]:self.target.addItem(title,key)
   line.addWidget(self.target);self.buttons=[]
@@ -87,7 +97,19 @@ class HealthPanel(QDialog):
   for name,c in connectors.items():
    text+=' | '+name+': '+translations.get(c['status'],c['status'])
   self.banner.setText(text+'\n'+data['network']['reason']);self.summary.emit(text)
+  from .i18n import t
+  gateway=next((s for s in data['services'] if s['id']=='gateway'),{})
+  ready=(gateway.get('state')=='available' and gateway.get('owned') is True
+         and gateway.get('http_status')==200 and gateway.get('port_open') is True)
+  self.mcp_address=('http://127.0.0.1:'+str(health.config().get('gateway_port',8897))+'/mcp') if ready else ''
+  self.mcp_label.setText(t('mcp.tray.running',self.mcp_language,address=self.mcp_address) if ready else t('mcp.tray.stopped',self.mcp_language))
+  self.mcp_copy.setEnabled(ready)
+  self.mcp_status.emit(ready,self.mcp_address)
   self.detail.setPlainText(json.dumps(data,ensure_ascii=False,indent=2))
+ def copy_mcp_address(self):
+  if not self.mcp_address:return
+  from PySide6.QtWidgets import QApplication
+  QApplication.clipboard().setText(self.mcp_address)
  def inspect(self,service):
   row=next((r for r in (self.data or {}).get('services',[]) if r['id']==service),{})
   self.detail.setVisible(True);self.detail.setPlainText(json.dumps(row,ensure_ascii=False,indent=2))
@@ -177,6 +199,13 @@ def install(window,toolbar,tray_menu,open_owner):
  indicator=toolbar.addAction('בריאות: בודק…');indicator.triggered.connect(panel.open);panel.summary.connect(indicator.setText)
  tools=window.menuBar().addMenu('כלים');tools.addAction('בריאות ושירותים',panel.open)
  status=tray_menu.addAction('בריאות: בודק…');status.setEnabled(False);panel.summary.connect(status.setText)
+ from .i18n import t
+ mcp_state=tray_menu.addAction(t('mcp.tray.checking',panel.mcp_language));mcp_state.setEnabled(False)
+ mcp_copy=tray_menu.addAction(t('mcp.tray.copy',panel.mcp_language),panel.copy_mcp_address);mcp_copy.setEnabled(False)
+ def update_mcp(ready,address):
+  mcp_state.setText(t('mcp.tray.running',panel.mcp_language,address=address) if ready else t('mcp.tray.stopped',panel.mcp_language))
+  mcp_copy.setEnabled(ready)
+ panel.mcp_status.connect(update_mcp)
  tray_menu.addAction('בריאות ושירותים',panel.open)
  for title,action in [('בדיקה מחדש','Check'),('חיבור מחדש ל־MCP','Reconnect'),('תיקון','Repair'),('הפעלת MCP','Start'),('הפעלה מחדש של MCP','Restart'),('כיבוי MCP','Stop')]:
   tray_menu.addAction(title,lambda checked=False,a=action:panel.act(a,'mcp'))
