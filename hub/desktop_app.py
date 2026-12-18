@@ -414,6 +414,16 @@ def main():
             elif payload.startswith(b'{'):
                 try:
                     data=json.loads(payload)
+                    if 'ssh_manager' in data:
+                        request=data['ssh_manager']
+                        if not isinstance(request,dict) or request.get('operation') not in (
+                            'ssh_manager_open','ssh_server_add','ssh_server_edit','ssh_server_remove'):
+                            raise ValueError('Invalid SSH manager request')
+                        if set(request)-{'operation','host','username','name','port','server_id','action','enabled','authentication'}:
+                            raise ValueError('Invalid SSH manager metadata')
+                        show_ssh_manager(request)
+                        client.write(json.dumps({'requested':True,'local_confirmation_required':True}).encode()+b'\n')
+                        client.flush();client.disconnectFromServer();return
                     if 'runtime_status' in data:
                         if data.get('show'):show_window()
                         client.write(json.dumps({'ready':True,'pid':os.getpid(),'visible':window.isVisible()}).encode()+b'\n');client.flush();client.disconnectFromServer();return
@@ -490,8 +500,22 @@ def main():
                         view.page().printToPdf(printed)
                         return
                     url=QUrl(data['open_url'])
-                    if url.scheme() in ('http','https'):
-                        browser.new_tab().setUrl(url);show_window()
+                    if url.scheme() in ('http','https') and url.host() and not url.userName() and not url.password():
+                        previous=browser.tabs.currentWidget()
+                        view=browser.new_tab()
+                        view.setUrl(url)
+                        if data.get('background'):
+                            from PySide6.QtWebEngineCore import QWebEnginePage
+                            if previous is not None:browser.tabs.setCurrentWidget(previous)
+                            if view.width()<=0 or view.height()<=0:view.resize(1280,800)
+                            view.page().setLifecycleState(QWebEnginePage.LifecycleState.Active)
+                            view.page().setVisible(True)
+                        else:show_window()
+                        browser.publish_tabs()
+                        if data.get('acknowledge_target'):
+                            result={'requested':True,'target_id':view.page().devToolsId(),
+                                    'requested_url':url.toString(),'background':bool(data.get('background'))}
+                            client.write(json.dumps(result).encode()+b'\n');client.flush();client.disconnectFromServer();return
                 except (ValueError,KeyError):pass
             client.disconnectFromServer()
         client.readyRead.connect(received)
@@ -508,14 +532,16 @@ def main():
     def full_shutdown():
         health_panel.show(); health_panel.raise_(); health_panel.activateWindow()
         health_panel.target.setCurrentIndex(health_panel.target.findData('all'))
-        health_panel.act('Stop','all')
+        health_panel.act('Stop','all',close_on_success=True)
+    health_panel.shutdown_complete.connect(app.quit)
     menu.addAction(t('lifecycle.shutdown','he'),full_shutdown)
+    menu.addAction(ssh_text('ssh.manager',ssh_language),lambda:show_ssh_manager())
     tray.setContextMenu(menu)
     tray.activated.connect(lambda reason: show_window() if reason==QSystemTrayIcon.DoubleClick else None)
     tray.show()
     def show_mcp_approval():
         shell.show();browser.show();split.setSizes([850,850]);show_window()
-        shell.page().runJavaScript("const d=document.getElementById('settings-dialog');if(d&&!d.open)d.showModal();if(typeof remoteStatus==='function')remoteStatus()")
+        shell.page().runJavaScript("(()=>{const d=document.getElementById('settings-dialog');if(d&&!d.open)d.showModal();if(typeof remoteStatus==='function')remoteStatus()})()")
     approval_action=QAction('אשר חיבור MCP',window)
     menu.insertAction(menu.actions()[1],approval_action)
     approval_action.triggered.connect(show_mcp_approval)

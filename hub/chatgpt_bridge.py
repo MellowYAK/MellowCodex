@@ -3,6 +3,7 @@ import asyncio,json,time,re,hashlib
 from pathlib import Path
 from urllib.parse import urlsplit
 from .browser import Browser
+from .bridge_transcript import is_conversation_url
 from .errors import ObservationError
 from .config import STATE
 
@@ -19,7 +20,8 @@ STATE_JS=r'''() => {
    if(e.getAttribute('data-message-author-role')==='user'||e.hasAttribute('data-user-message-bubble')){const root=e.closest('[data-chatgpt-search-message-ids]')||e.closest('[data-testid^="conversation-turn-"]')||e;const images=[...root.querySelectorAll('img')].filter(i=>i.alt==='User attachment'||i.src.startsWith('blob:')).map(i=>({loaded:i.complete&&i.naturalWidth>0,width:i.naturalWidth,height:i.naturalHeight}));const files=[...root.querySelectorAll('button[class*="resource-card"][aria-label]')].map(n=>n.getAttribute('aria-label'));users.push(e.innerText);user_messages.push({id:idOf(e),text:e.innerText,order:orderOf(e),attachment_images:images,attachment_files:files})}
    else replies.push({id:idOf(e),text:e.innerText,user_index:users.length-1,user_id:user_messages.at(-1)?.id||e.closest('[data-turn-key]')?.getAttribute('data-turn-key')||'',order:orderOf(e),code_blocks:[...e.querySelectorAll('pre')].map(c=>c.innerText)});
  }
- const editors=[...document.querySelectorAll('#prompt-textarea,[data-composer-markdown][contenteditable="true"]')].filter(visible);
+ const primary=[...document.querySelectorAll('#prompt-textarea,[data-composer-markdown][contenteditable="true"],div[role="textbox"]')].filter(visible);
+ const editors=primary.length?primary:[...document.querySelectorAll('form [contenteditable="true"],[data-testid="composer-root"] [contenteditable="true"]')].filter(visible);
  const composer=editors.length===1?editors[0]:null;
  const generating=[...document.querySelectorAll('[data-testid="stop-button"],button[aria-label="Stop generating"],button[aria-label="Stop response"]')].some(visible);
  const overlay=[...document.querySelectorAll('[role="dialog"],[role="menu"],[aria-modal="true"]')].some(visible);
@@ -29,7 +31,7 @@ STATE_JS=r'''() => {
  return {url:location.href,title:document.title,replies,users,user_messages,composer:!!composer,login_required,conversation_load_error,rate_limited,draft:composer?.innerText||composer?.value||'',generating,overlay,send:!!document.querySelector('[data-testid="send-button"]')};
 }'''
 
-COMPOSER='#prompt-textarea:visible,[data-composer-markdown][contenteditable="true"]:visible'
+COMPOSER='#prompt-textarea:visible,[data-composer-markdown][contenteditable="true"]:visible,div[role="textbox"]:visible,form [contenteditable="true"]:visible,[data-testid="composer-root"] [contenteditable="true"]:visible'
 SEND='[data-testid="send-button"]:visible,button[aria-label="Send message"]:visible,button[aria-label="Send prompt"]:visible,button[aria-label="Send"]:visible,button[type="submit"]:visible'
 
 def submitted_text_matches(expected, observed):
@@ -119,6 +121,7 @@ class ChatGPTBridge:
         self._sync_signature=None;self._sync_activity=time.monotonic();self._sync_checked=time.monotonic()
         self._load_recovery={}
         self._restore_attempts={}
+        self.opening_stage='idle'
         self.binding_path=Path(binding_path or STATE/'chatgpt-tab.json');self.preferred_url=None
         try:
             saved=json.loads(self.binding_path.read_text(encoding='utf-8'))['url']
@@ -135,19 +138,18 @@ class ChatGPTBridge:
         # A reconnect is to the persisted conversation, never whichever tab is
         # currently active (or a homepage left behind by a navigation failure).
         target=self.bound_url or self.preferred_url
-        if not tab_id and target and urlsplit(target).path.startswith('/c/'):
+        if not tab_id and target and is_conversation_url(target):
             matching=[t for t in candidates if t['url']==target]
             if matching:
                 self._restore_attempts.pop(target,None)
-                tab_id=next((t['id'] for t in matching if t['id']==self.tab_id),matching[0]['id'])
+                known=next((t['id'] for t in matching if t['id']==self.tab_id),None)
+                if len(matching)>1 and known is None:
+                    return {'connected':False,'tabs':candidates,'url':target,
+                            'reason':'Multiple tabs match the saved conversation; select the exact existing tab.'}
+                tab_id=known or matching[0]['id']
             else:
-                now=time.monotonic();count,last=self._restore_attempts.get(target,(0,None))
-                if count<2 and (last is None or now-last>=30):
-                    self._restore_attempts[target]=(count+1,now)
-                    await self.browser.new_tab(target)
                 return {'connected':False,'tabs':candidates,'url':target,'reason':
-                        'Restoring the original linked ChatGPT conversation; task and message history are preserved.' if count<2 else
-                        'The original linked ChatGPT conversation is unavailable after two restore attempts. Its link and pending work are preserved; no other chat will be used.'}
+                        'The original linked ChatGPT conversation is not open. Open it explicitly; no duplicate tab was created.'}
         if not candidates and create:
             await self.browser.new_tab('https://chatgpt.com/')
             for _ in range(20):
@@ -190,7 +192,7 @@ class ChatGPTBridge:
         old=self.bound_url or self.preferred_url or ''
         if tab_id!=self.tab_id or '/c/local-chatgpt:' not in unquote(old) or not self.pending:return False
         parsed=urlsplit(page.url)
-        if parsed.hostname!='chatgpt.com' or not parsed.path.startswith('/c/') or 'local-chatgpt:' in unquote(parsed.path):return False
+        if not is_conversation_url(page.url) or 'local-chatgpt:' in unquote(parsed.path):return False
         state=await asyncio.wait_for(page.evaluate(STATE_JS),8)
         expected=self.pending.get('text','')
         matches=[m for m in state.get('user_messages',[]) if m.get('id') and m['id'] not in self.pending.get('user_ids',[]) and expected and submitted_text_matches(expected,m.get('text',''))]
@@ -199,17 +201,77 @@ class ChatGPTBridge:
         self.bound_url=page.url;self.save_binding(page.url)
         return True
 
+    async def observe_linked_activity(self, urls, *, report_urls=()):
+        """Read activity metadata only from unique, already linked open pages.
+
+        No selection, navigation, viewport changes, draft edits or submission.
+        Observations are not evidence of authorization or readiness to send.
+        """
+        wanted={u for u in urls if is_conversation_url(u) and urlsplit(u).hostname=='chatgpt.com'}
+        if not wanted:return {}
+        observer=getattr(self.browser,'observe_linked_conversations',None)
+        independent=await observer(wanted) if observer else None
+        connection=getattr(self.browser,'connection',None)
+        pages=[] if independent is not None or not connection or not connection.is_connected() else [
+            p for c in connection.contexts for p in c.pages if not p.is_closed() and p.url in wanted]
+        async def sample(url):
+            try:
+                if independent is not None:
+                    observed=independent.get(url)
+                    if not observed:return url,None
+                else:
+                    matches=[p for p in pages if p.url==url]
+                    if len(matches)!=1:return url,None
+                    page=matches[0]
+                    observed=await asyncio.wait_for(page.evaluate(STATE_JS),2)
+                    if page.is_closed() or page.url!=url:return url,None
+                if observed.get('url')!=url:return url,None
+                users=observed.get('user_messages') or [];replies=observed.get('replies') or []
+                u=users[-1] if users else {};r=replies[-1] if replies else {}
+                result={**{k:observed.get(k) for k in ('generating','composer','overlay','login_required','rate_limited','approval_required','policy_blocked','user_paused','conversation_load_error')},
+                    'draft_present':bool(observed.get('draft','').strip()),'user_id':u.get('id'),
+                    'reply_id':r.get('id'),'reply_user_id':r.get('user_id')}
+                # Report text is available only for explicitly scoped linked workers,
+                # never for arbitrary tabs or the reviewer. Keep it transient.
+                if url in report_urls and result['generating'] is False and result['composer'] and not any(result.get(k) for k in ('overlay','login_required','rate_limited','approval_required','policy_blocked','user_paused','conversation_load_error','draft_present')):
+                    if u.get('id') and r.get('id') and r.get('user_id')==u['id']:
+                        result['worker_report']={'url':url,'bound_verified':True,'generating':False,'composer':True,
+                            'user_messages':[{'id':u['id'],'text':str(u.get('text',''))}],
+                            'replies':[{'id':r['id'],'user_id':u['id'],'text':str(r.get('text','')),'code_blocks':r.get('code_blocks',[])}]}
+                return url,result
+            except (Exception):
+                return url,None
+        return dict(await asyncio.gather(*(sample(u) for u in wanted)))
+
     async def read(self):
         if not self.tab_id:
             if not self.preferred_url:raise ObservationError('Connect a ChatGPT tab first')
             restored=await self.connect()
             if not restored.get('connected'):raise ObservationError(restored.get('reason','Reconnect the saved ChatGPT conversation'))
-        page=await self.browser.select_tab(self.tab_id)
+        page=getattr(self.browser,'page',None)
+        if (page is None or page.is_closed() or getattr(self.browser,'target_id',None)!=self.tab_id):
+            page=await self.browser.select_tab(self.tab_id)
         if urlsplit(page.url).hostname!='chatgpt.com':raise ObservationError('Connected tab is no longer on ChatGPT')
         if self.bound_url and page.url!=self.bound_url and not await self.adopt_final_url(page,self.tab_id):raise ObservationError('The connected ChatGPT conversation changed. Reconnect explicitly; no other conversation will be used.')
-        if not self.bound_url and self.pending and '/c/' in page.url:
-            self.bound_url=page.url;self.save_binding(page.url)
-        return await asyncio.wait_for(page.evaluate(STATE_JS),8)
+        observed=await asyncio.wait_for(page.evaluate(STATE_JS),8)
+        if not self.bound_url and self.pending and is_conversation_url(page.url):
+            # Persist the final identity only after the exact submitted message
+            # is observed on the original browser target and instance.
+            pending=self.pending
+            expected=pending.get('submitted_text') or pending.get('text','')
+            matches=[m for m in observed.get('user_messages',[])
+                     if m.get('id') and m['id'] not in pending.get('user_ids',[])
+                     and expected and submitted_text_matches(expected,m.get('text',''))]
+            if (pending.get('submission_started') is True
+                    and pending.get('target_id') and pending['target_id']==self.tab_id
+                    and pending.get('browser_instance')
+                    and pending['browser_instance']==getattr(self.browser,'instance',None)
+                    and self.browser.page is page and observed.get('url')==page.url
+                    and len(matches)==1
+                    and pending.get('user_id') in (None,matches[0]['id'])):
+                if getattr(self,'on_binding_changed',None):self.on_binding_changed(page.url)
+                self.bound_url=page.url;self.save_binding(page.url)
+        return observed
 
     async def changed_conversation(self):
         active=await self.browser.native_active_tab()
@@ -262,31 +324,58 @@ class ChatGPTBridge:
         await page.reload(wait_until='domcontentloaded',timeout=15000)
         return True
 
-    async def open_conversation(self,url=None):
+    async def open_conversation(self,url=None,*,existing_only=False):
+        if self.pending:
+            raise ObservationError('Reconcile the pending message before opening another conversation')
+        self.opening_stage='initial_inventory'
         inventory=await self.browser.tabs()
         matching=[t for t in inventory['tabs'] if url and t['url']==url]
+        if existing_only and len(matching)!=1:
+            raise ObservationError('Exact existing conversation unavailable or ambiguous; no tab opened')
+        if len(matching)>1:
+            known=[t for t in matching if t['id']==self.tab_id and self.bound_url==url]
+            if len(known)!=1:
+                raise ObservationError('Multiple tabs match the saved conversation; select the exact existing tab.')
+            matching=known
         if len(matching)==1:
             self.tab_id=None;self.pending=None;self.bound_url=None
+            self.opening_stage='existing_target_connect'
             result=await self.connect(matching[0]['id'])
             if not result.get('ready'):
                 await self.browser.show_selected()
                 raise ObservationError(result.get('reason') or 'The saved conversation is not ready; check its browser tab')
+            self.opening_stage='ready'
             return result
         before={t['id'] for t in inventory['tabs']}
-        await self.browser.new_tab(url or 'https://chatgpt.com/')
+        self.opening_stage='native_open_and_reattach'
+        inventory=await self.browser.new_tab(url or 'https://chatgpt.com/')
+        observed_target=None
         for _ in range(40):
-            inventory=await self.browser.tabs()
-            new=[t for t in inventory['tabs'] if t['id'] not in before and urlsplit(t['url']).hostname=='chatgpt.com']
+            self.opening_stage='new_target_inventory'
+            if not isinstance(inventory,dict):
+                inventory=await self.browser.tabs()
+            new=[t for t in inventory['tabs'] if t['id'] not in before and urlsplit(t['url']).hostname=='chatgpt.com'
+                 and (not url or t['url']==url)]
+            if len(new)>1:
+                raise ObservationError('New conversation target is ambiguous; no tab selected.')
             if len(new)==1:
+                if observed_target and new[0]['id']!=observed_target:
+                    raise ObservationError('The new conversation target changed; no replacement selected.')
+                observed_target=new[0]['id']
                 self.tab_id=None;self.pending=None;self.bound_url=None
-                result=await self.connect(new[0]['id'])
+                self.opening_stage='new_target_connect'
+                result=await self.connect(observed_target)
                 if result.get('login_required'):
                     await self.browser.show_selected()
                     raise ObservationError(result['reason'])
                 if result['ready']:
-                    await self.browser.show_selected();return result
+                    self.opening_stage='show_exact_target'
+                    await self.browser.show_selected()
+                    self.opening_stage='ready'
+                    return result
+            inventory=None
             await asyncio.sleep(.5)
-        raise ObservationError('The requested ChatGPT conversation is still loading; complete login if required in that tab')
+        raise ObservationError('The requested ChatGPT conversation is still loading; inspect the existing tab; no second tab was opened')
     async def send(self,text,image_path=None,file_paths=None,*,expected_turn=None,authorize=None):
         def check_turn(observed,owned_draft=None):
             if expected_turn is None:return
@@ -299,7 +388,7 @@ class ChatGPTBridge:
                 or observed.get('overlay') or observed.get('login_required') or observed.get('rate_limited')
                 or observed.get('approval_required') or observed.get('policy_blocked') or observed.get('user_paused')
                 or not observed.get('composer')
-                or (owned_draft is not None and observed.get('draft','').strip()!=owned_draft.strip())):
+                or (owned_draft is not None and ''.join(observed.get('draft','').split())!=''.join(owned_draft.split()))):
                 raise SubmissionBlocked('supervisor_boundary_changed','Feedback authorization or observed turn changed; no submission attempted.')
         state=await self.read()
         check_turn(state)
@@ -308,7 +397,15 @@ class ChatGPTBridge:
         if state['generating']:raise SubmissionBlocked('generating','ChatGPT is still generating a response. No message was sent.')
         if state['draft'].strip():raise SubmissionBlocked('draft_present','ChatGPT has an unsent draft. It was preserved; no message was sent.')
         page=self.browser.page
+        target=self.tab_id
+        instance=getattr(self.browser,'instance',None)
+        def check_target(observed):
+            if (self.browser.page is not page or self.tab_id!=target
+                    or getattr(self.browser,'instance',None)!=instance
+                    or observed.get('url')!=state['url']):
+                raise SubmissionBlocked('target_changed','Original message target changed; no submission attempted.')
         composer=page.locator(COMPOSER)
+        self.opening_stage='send_prepare'
         self.pending={'url':state['url'],'replies':len(state['replies']),'users':len(state['users']),'sent_at':time.time(),'user_ids':[m['id'] for m in state.get('user_messages',[])],'reply_ids':[m['id'] for m in state['replies']],'text':text}
         if getattr(self,'on_outbound',None):self.on_outbound(text)
         attachment='not_requested'
@@ -355,9 +452,15 @@ class ChatGPTBridge:
                 raise ObservationError('No unambiguous compatible upload input was available. No message or file was sent.')
         # Upload processing can resize a background Qt page to zero. Restore
         # the same page viewport before addressing the composer; never reupload.
-        await self.browser.connect()
-        if expected_turn is not None:check_turn(await self.read(),owned_draft='')
+        self.opening_stage='send_viewport'
+        if paths:
+            await self.browser.connect()
+        current=await self.read()
+        check_target(current)
+        if expected_turn is not None:check_turn(current,owned_draft='')
+        self.opening_stage='send_fill'
         await composer.fill(text,timeout=8000)
+        self.opening_stage='send_button_wait'
         send=page.locator(SEND)
         # React may mount the send control after the composer input event.
         # Wait for one enabled control, including the initially absent case.
@@ -368,11 +471,23 @@ class ChatGPTBridge:
         # Keyboard activation avoids pointer-stability waits on background Qt
         # tabs and uses normal browser input rather than an untrusted JS click.
         # Activate once; only a new matching message proves delivery.
-        if expected_turn is not None:check_turn(await self.read(),owned_draft=text)
+        current=await self.read()
+        check_target(current)
+        if expected_turn is not None:check_turn(current,owned_draft=text)
+        self.opening_stage='send_activation'
         if getattr(self,'on_submission',None):self.on_submission()
+        self.pending.update(submission_started=True,target_id=target,browser_instance=instance,submitted_text=text)
         await send.press('Enter',timeout=8000)
+        self.opening_stage='send_receipt_wait'
         for _ in range(120):
             await asyncio.sleep(.25);latest=await self.read()
+            # After submit, accept a receipt only from the same observed target.
+            # Do not retry or reinterpret a changed target as an unsent message.
+            if expected_turn is not None:
+                if (self.browser.page is not page or self.tab_id!=target
+                        or getattr(self.browser,'instance',None)!=instance
+                        or latest.get('url')!=state['url']):
+                    raise RuntimeError('Message submission outcome unknown: original receipt target changed. Do not resend.')
             if latest.get('user_messages'):
                 matches=[m for m in latest['user_messages'] if m['id'] and m['id'] not in self.pending['user_ids'] and submitted_text_matches(text,m['text'])]
                 sent=matches[0] if len(matches)==1 else None

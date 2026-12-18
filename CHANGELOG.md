@@ -1,9 +1,125 @@
-## Unreleased — Windows service ownership (2026-12-07)
+## Unreleased — MCP owner pairing (2026-12-17)
 
-- Resolve the base Python executable from each configured Hub or Guard virtual environment when verifying Windows launcher children. Require an exact parent, child, command line and working directory match before accepting a listener as owned. Guard's independent test interpreter remains separate.
-- Focused validation: 16 tests passed; live `Start all` and `Stop all` preflight returned `accepted=true`. No service was stopped during validation.
+- Added a short-lived browser pairing code, local approval field, tray notification and automatic OAuth return for MCP clients. Clients still require an independently reachable HTTPS endpoint for remote access.
+- Added an explicit public HTTPS origin setting. The Gateway remains loopback-only by default; saving the origin does not configure DNS, TLS, port forwarding or a relay.
+- Focused validation: three OAuth/configuration tests passed; JavaScript and Python syntax checks passed. No live remote connection was verified.
 
-## 0.30.0 ? 2026-12-05 (source candidate, pending release)
+## 0.32.0rc43 - Stage 15 central authorization (2026-12-09)
+
+2026-12-10 continuation: RC43 remains NOT_DEPLOYED; active runtime is RC42. Published baseline `bb661ff52a6c629c92e2d88cfbf7d6af1db85dda`. Isolated candidate `fe227ae0ac8c4c4a9e447729c61449ff` revision 2: 52/52 focused tests passed in 50.24 s, source integrity unchanged; `python -m compileall -q hub` exited 0. Exact evidence: `test-cab6bd050d1b4d1b9b5be925f8ecb0fc.json` and compile task `228cc80e1ec14a39be661a1f694d5668`. The repository-root continuity protocol matches the canonical SHA-256 `0b9bef1fbaa67b973d56c37164a2a53cdee84c21e3b28a8a6f46e0e2af8b3a15`; AGENTS references it. Final candidate revision 5: 52/52 passed in 57.60 s; no source changes; evidence test-28ecede6244c499d82bcf7d00f0266a2.json; semantic review approved source/docs only. The previous candidate/approval is historical, not authority for this new revision. Release staging returned INVALID_ARGUMENT; installed RC42 still classifies candidate_stage_release as protected. No staged release ID was observed. This worktree-based candidate contains documentation-only changes relative to its baseline, so control-plane prepare against it would not be a complete production update. Full production package and manifest remain pending; no activation, deployment, stop or restart is authorized in this session. CUSTOMER_ACCEPTANCE_PENDING.
+
+- Added a closed central authorization registry for Owner, Development, Runtime, Automation and Identity actions, backed by the existing OwnerBroker policy store and audit trail.
+- Reusable FULL policy decisions now cover authorized Development maintenance and Automation operations; ASK remains one-use, SAFE remains read-only, and revocation/TTL/task scope remain enforced.
+- Owner policy changes and broker installation remain protected Owner operations. Release staging, activation and recovery map to Development maintenance policy once RC43 is active.
+- Simple Supervisor connect/activate now consume Automation policy independently from exact conversation identity verification. A policy grant never substitutes for a trusted URL and matching browser target.
+- SelfDevelop records broker-backed Development decisions without treating user_confirmed as owner identity.
+- Focused source verification: 46 passed in 44.92 seconds. Candidate a2bb308cf3f34c5684205f87be8f1163 revision 1: 46 passed in 46.85 seconds with syntax and integrity verification.
+- Deployment is blocked at the one-time RC42 bootstrap: the installed RC42 adapter still requires exact Owner approval for candidate_stage_release. No protected gate was bypassed. Installed runtime remains RC42 until the authenticated owner approves staging and activation.
+## 0.32.0rc42 - Stage 14 connection-only repair (2026-12-09)
+
+RC42 Stage 14 connection-only repair. Reuse the existing worker URL candidate when no canonical locator is present; preserve the authenticated local owner confirmation gate. Existing supervisor details now has a connect-only confirmation button, independent of automation grants, with revision and target checks. MCP returns structured owner_confirmation_required or blocked errors instead of generic tool failure. Desktop, inventory, observation and binding failures have distinct states. Six focused tests passed; RC42 deployed ACTIVE_VERIFIED through Guard update 94cdd38e8d004d50a2a21a9203526ecb; source c4895aeb161c74b40fb5914c258237f505db1554; 23/23 mandatory tests passed in 30.88s; Hub healthy. Live readback of existing customer test supervisor preserved its received candidate, revision 3 and disabled automatic grants. Actual MCP worker-connect call now returns structured owner_confirmation_required HTTP 409 with exact local confirmation requirement and connect-only action; no tab opened or message sent. Owner-confirmed exact target reuse and binding passed isolated fixture only. Next owner selects existing Simple Supervisor details and presses Confirm exact worker URL and connect, verifies URL, then read back browser binding. Do not impersonate owner or change send grants. Stage 14 remains IN_PROGRESS. RC41 external URL receipt was customer-tested; RC42 live connection still requires owner confirmation. No send or continuation changes.
+
+## 0.32.0rc41 - Stage 14 locator reception (2026-12-09)
+
+RC41 Stage 14 locator receipt only: Simple provision accepts the actual worker URL in existing expected_url argument even if not yet linked; persists it in existing supervision record and exposes worker_received_url, worker_url_received, source and verified distinction. Existing saved locator reused automatically. Unverified candidate remains subject to existing owner verification; conflicting or foreign linked URLs rejected. No navigation, send, continuation or grant changes. Five focused tests and compile passed. RC41 deployed ACTIVE_VERIFIED via Guard update 6654fd0f36f84f6ea8a387caa1b17378; source 53ad6be56c916e99794b992bd60075d60782ac5d; mandatory 22/22 tests passed. Live MCP provision of the existing paused developer Simple supervisor returned worker_url_received=true, exact existing saved locator and verified=true; readback confirmed same supervisor, revision 6, lifecycle paused, no automatic status, continuation or send. No browser operations performed. The unlinked-URL reception path passed isolated gateway-to-server regression, not a new live external-chat test. Next user acceptance: external chat passes its own actual available URL via expected_url, then verify worker_received_url only. Automatic identity discovery where provider does not expose it remains unresolved. No further Stage14 functionality requested in this narrowed repair.
+
+## 0.32.0rc40 - Stage 14 activation repair (2026-12-09)
+
+RC40 Stage 14: one protected owner activation action for an exact saved URL, owner-confirmed reported candidate, or owner-selected existing embedded tab (no manual URL paste). Native target inventory is independent of renderer attachment; selected target is revalidated before binding; no automatic grant until exact browser binding succeeds. Bounded status and continuation use existing owner-session gate. Four focused tests and compile passed. RC40 deployed ACTIVE_VERIFIED via Guard update d1fd797d649241f1917275dd6ec61698; candidate 573881792ca1423fa164a36dc78a6a5f rev91; mandatory 21/21 passed in 29.45s. Installed version 0.32.0rc40; Hub and Guard health verified. Source 3214e5e7e87b327ca23cad2ce95b2c1cdf213f6f. Original acceptance supervisor preserved; URL remains null, automatic status and continuation false, remote_sent false. Owned desktop IPC operational in background; direct native CDP list probe returned 8 targets in 0.12s and verified 4 embedded tabs, but subsequent Hub supervisor connection snapshot still reported browser_unavailable. Do not claim a live binding or send. Next: existing worker supplies actual identity if client exposes it; otherwise owner selects exact already-open embedded target in existing Simple Supervisor details (no copied URL) and confirms bounded activation. Missing upstream identity and required owner confirmation are genuine blockers; do not infer target or bypass consent. If Hub inventory fails during activation, inspect its exact transport error. Stage 14 remains IN_PROGRESS. External client identity remains unavailable for the original test, and no live send or continuation has been verified.
+
+## 0.32.0rc39 - Stage 14 identity repair (2026-12-09)
+
+Stage 14 identity recovery: existing MCP assistant replies can be submitted using local_chat_id and the exact saved user parent without a new conversation_key. Self-reported identity remains an unverified candidate until independently confirmed. Simple provision can open the saved exact worker on explicit request, and registers a non-executing anchor when no matching task exists. Correct owner feedback projection, preserve unassociated report evidence, and display candidate/missing identity in EN/HE/RU. Focused build and 3 Stage 14 tests passed. RC39 ACTIVE_VERIFIED via Guard update e8642a91589343d4b79abf56be3af540; candidate 58bc454d1bb342dca156ae8fe9df065f rev90; 20/20 mandatory tests passed in 40.75s. Installed version 0.32.0rc39; Guard healthy, supervisor_healthy and observed_healthy true. Source dbfe86319b8c586dd2c72f47a11318d3193fbf80. Live MCP session on original acceptance supervisor returned identity_report_required with existing-chat report coordinates; external URL still null, status requests/continuation disabled. No duplicate chat or permission change. Missing actual client identity remains unresolved; no end-to-end live acceptance. Next: existing worker submits its actual available identity via refreshed sync schema; if unavailable, an authorized client identity source is required. Owner approval for candidate and automatic send remains separate. Live automatic delivery remains unverified; missing provider identity cannot be manufactured by the server. Existing owner consent remains required.
+
+## 0.32.0rc38 - Stage 14 repair (2026-12-09)
+
+Stage 14 repair: the existing owner UI connects the exact MCP worker through the internal background browser and enables bounded status/continuation; first status-only reply may trigger one correlated continuation, subsequent continuation requires progress; unique matching task anchor reuse; read-only session exposes next action and delivery receipt. Existing owner gates and exact target checks retained. Focused Stage14 regression: 2 passed; compileall passed. Live browser acceptance pending. RC38 deployed ACTIVE_VERIFIED via Guard update b4f25aa1dd0449fda6d098a28fffedce; candidate 5f247e69dcec481bbaca0bca0e340978 rev89; mandatory 19/19 passed in 27.76s; installed hub version 0.32.0rc38, Guard healthy/supervisor_healthy/observed_healthy true. Source commit 98c2af2e20059312042fad4f82a6c6cac5dc2f2b. Live browser delivery/continuation/stop and visual UI not verified. Existing owner UI approval remains required. A unique existing matching anchor can be reused; no-task chats still require an existing task. No provider adapters added.
+
+## 0.32.0rc37 ? Stage 14 (2026-12-09)
+
+- Extend the existing Simple Supervisor with reciprocal MCP worker identity, exact existing browser binding, and explicit owner-approved objective/target-bound continuation of remaining deliverables.
+- Correlate idle worker reports and delivery receipts, display actual send/response evidence, verify explicit bounded integer multiplication results, and preserve Advanced behavior.
+- Localized EN/HE/RU controls. MCP session status exposes current grant state; enabling continuation still requires the authenticated local owner UI, not a model assertion or MCP key.
+- Add VER stage checkpoints and release index; preserve previous work and record actual validation separately. Source published; 18 mandatory Guard tests passed. Following the human Hub restart, the full approved candidate activated ACTIVE_VERIFIED; RC37 runtime and Guard health verified. Earlier rollback resolved. Live customer acceptance pending.
+
+## 0.32.0rc17 - Supervisor V2 reporting and review integration (2026-12-08)
+
+## 0.32.0rc36 - Simple Supervisor (Stage 12)
+
+- Add Simple supervision alongside Advanced using the existing objective store and watcher, with deliverables, status questions, sampling and idle settings.
+- Add structured mission reports for mirrored MCP and browser replies, evidence projection, duplicate and loop indicators, and status-only advisory routing.
+- Add localized Simple workspace controls (English, Hebrew, Russian). Preserve existing execution and sharing boundaries.
+- Next: verify installed release and real cross-chat reporting; extend later stages without duplicating the supervisor.
+
+
+- Integrated the existing supervisor workspace, translated EN/HE/RU controls, report observation, receipt-bound status responses, current-evidence preview and reviewer collection without duplicate mechanisms.
+- Explicit autonomous ChatGPT handoff now waits for a current observed worker report and an independently observed, separately owner-confirmed no-findings review of the same evidence before completion. Local-only objectives keep their existing completion path.
+- Unknown browser generation is not idle. Status-only requests and reviewer sharing retain their existing explicit owner authorization; no unattended new sharing or continuation authority is introduced.
+- Development fixtures: initial integrated run 22 passed, 3 failed due to missing generation flag in the old status fixture; corrected status suite 9 passed; final report/receipt cases 2 passed. These are isolated fixtures, not live acceptance. Guard exact candidate gate: 10 passed in 24.19s; update 4babac05cf814a45be4e053227fbf1ed ACTIVE_VERIFIED. Installed Hub source version and health verified. Full autonomous unattended status and review send are not supported by the current owner consent contract.
+
+## Unreleased - reviewer pre-submit recovery
+
+- Added an exact-command correction route for normal MCP tasks, preserving task identity, history, chat ownership, revision checks and pending-effect fencing. The supervisor now identifies this route from recorded evidence when an exact-command task waits for review. Deployment remains pending Guard recovery.
+
+- Reconcile an uncertain send from the exact observed reviewer transcript without replay. Accept a late exact reviewer receipt after the original share grant expires while retaining separate owner confirmation for the review. A live independent reviewer reply was confirmed by the owner and recorded as advisory only.
+
+- Preserve a failed reviewer send in audit history and allow exact-tab observation to clear it only when no submission began, no new user message exists, the composer is empty, and the pending packet still matches current evidence. Require a fresh owner grant before any later send. Record the send failure reason for diagnosis.
+- Reconcile an exact owned, unsent draft by comparing its full content and clearing it only after checking the original reviewer URL and absence of new user messages. Avoid a viewport reconnect for text-only sends, and compare editor-rendered draft content independent of whitespace.
+- Reuse the already-bound browser page during reads. When the saved page or renderer is unavailable, stop without automatically reloading it or creating a replacement tab; preserve the pending delivery for explicit reconciliation.
+- Preserve the Qt browser page after a transient white frame when the window returns from minimization. Do not automatically replace it with a JavaScript-disabled page or reload the same URL.
+
+## Unreleased - Guard product source scope
+
+- Replace per-file repair and test pins with owner-installed `hub/**`, `tests/**` and `test_*.py` scope entries. Future ordinary Hub modules and tests can be staged without modifying Guard again. Preserve exact candidate hashes, independent test interpreter, manifest, approval, protected-path exclusions, owner handover and rollback. Existing exact installed entries remain compatible.
+
+## Unreleased - Guard pytest compatibility repair
+
+- Use the project pytest framework for the pinned Guard staged-test target; preserve independent interpreter selection, allowed target, before/after source hashes, timeout and positive executed-test requirement. Installer checks required test imports. Guard release `0.1.1-ca6bd0a3b6874b27` was activated on 2026-12-07 through owner handover.
+
+## Unreleased - owner-operated protected broker upgrade
+
+- Add explicit Upgrade mode to existing native installer, with reviewed package and current binary identities, owner confirmation, retained rollback, and no configuration or policy replacement. Pin the reviewed client builds for controlled transition. The Stage 4.3 broker package was installed on 2026-12-07 after the compatible Hub update.
+
+## Unreleased - protected consent matching diagnostic
+
+- Add read-only comparison of exact chat, target, status-only scope and connector pairing fingerprint against recorded protected owner consent. No grant details or dispatch authority exposed.
+
+## Unreleased - authenticated connector pairing identity
+
+- Expose a read-only, non-secret connector fingerprint derived from the revalidated SDK OAuth context. Stable over token refresh, distinct across grants, unavailable after revocation. Does not grant owner or dispatch authority.
+
+## Unreleased - owner feedback consent dialog
+
+- Add a native, UAC-protected OwnerControl feedback dialog with explicit grant/revoke confirmation and exact receipt validation. No Qt dependency, new network endpoint, or change to executor permissions.
+
+## Unreleased - native feedback consent record
+
+- Add an owner-control-only persistent record for status-only advisory consent, exact chat and URL, connector fingerprint, bounded expiry, independent revision and explicit revocation. Ordinary executor cannot create, read or revoke these records. No dispatch authority, remote enrollment, new permissions or installation enabled.
+
+## Unreleased - Supervisor Stage 4 identity prerequisite
+
+- Import the already published native OwnerBroker source into the Supervisor branch. Validate OAuth access against the live stored grant, exact client, resource, scope and expiry; revalidate SDK-authenticated context against the stored identity. No owner grant, feedback dispatch or deployment enabled.
+
+## 0.32.0rc1 - 2026-12-06 (V2 development preview)
+
+- Select local or independent ChatGPT advisory review; inspect and import review evidence manually or use an explicitly approved OpenAI API request with a separately configured key. No local model required for external review.
+- Improved Project conversation link parsing, explicit existing-tab selection, later mirrored reply recognition, local inactivity and failure observations.
+- This is a preview candidate, not final V2 acceptance. Automatic second-ChatGPT-chat transport and live feedback delivery have not been verified. Claude and DeepSeek are deferred. No dependency change.
+
+## 0.31.0 - 2026-12-05 (source release; infrastructure previously activated)
+
+- Consolidated the released feedback supervisor and subsequent deployment infrastructure under synchronized 0.31.0 source metadata. No new dependency or behavior change in this publication. Runtime metadata activation remains separate; live environment migration and rollback acceptance are still open.
+
+- Added an owner-authorized `hub_python` selection script tied to a verified control-plane update manifest, with protected configuration backup and explicit rollback journal. The live dependency environment switch remains untested.
+- Fixed Guard lifecycle scripts to invoke the installed relay from their versioned release directory. Added a deferred owner handover so an elevated approval can stop/select the release while the actual Guard process starts as the ordinary user; release `0.1.1-9d12bd446a922fd3` completed this path with ordinary-user ownership verified.
+- Activated the updated detached Hub control-plane source through update `ccd08b8283be4a45914f4bba3483b82b` (`ACTIVE_VERIFIED`). MellowCodex MCP challenge/ack and local authenticated Guard status passed. The deferred Guard rollback path and actual dependency environment swap remain unverified.
+- Control-plane preparation now records update content kinds (added files, code/config, version, environment, SelfDevelop and Guard source) in the release manifest. Dependency changes remain gated until a separate environment and owner handover are available.
+- Changed dependency preparation to build a separate pinned Python environment under the update journal and record lock/interpreter digests. Activation checks that Guard's owner configuration selects that interpreter before stopping services, and starts Hub/Gateway with it. On failed health, source rollback requires the owner to restore the previous interpreter before the old services restart. The owner-approved handover and live environment switch remain unverified.
+- Added versioned Guard source and an owner-approved prepare/handover path. Preparing a release leaves the active pointer unchanged; handover verifies package hashes, ownership receipts and the exact relay before switching, with a journal and rollback attempt.
+- Activated Guard release `0.1.1-b7d9e86eed069841` after reconciling two stale receipts for absent processes. An interrupted handover was recovered through owner checks and the official relay reconciliation path. Dependency environment replacement, authenticated external MCP verification and post-start rollback remain open.
+- Updated Guard start/stop source to verify signed relay status when a lifecycle command returns no state. The follow-up release containing this change was prepared but not activated; owner handover refused an uncertain relay stop, leaving the prior release active.
+
+## 0.30.0 ? 2026-12-05 (activated release)
 
 - Connected the existing V2 plan store, execution-supervision service and feedback review context.
 - Added structured plan editing and explicit tool-free local semantic drafting and review, shared by GUI and MCP.
@@ -12,7 +128,7 @@
 - Added evidence-linked documentation reminders, UI progress display, minimal settings updates and the next-objective workflow.
 - Updated version metadata and source-delivery documentation. No dependency or Guard code changes.
 
-Validation: historical revision 18 recorded 195 focused passing tests; that evidence is not certification of this later candidate. Revisions 19 onward are source implementation without new tests, per the user's instruction. Production release, external live acceptance and Guard activation remain pending.
+Validation: historical revision 18 recorded 195 focused passing tests; that evidence is not certification of this later candidate. Revisions 19 onward are source implementation without new tests, per the user's instruction. Control-plane update 09a5b5b76a5742bb95c2a88117dcad56 reached ACTIVE_VERIFIED on 2026-12-05; Hub/MCP Gateway returned HTTP 200. External ChatGPT feedback and updates of Guard/dependency environments remain unverified.
 
 ## 0.29.1 — 2026-12-04
 
@@ -28,6 +144,26 @@ The installed Hub package interpreter reported version 0.28.0. This Git publicat
 
 
 ## Unreleased — owned service lifecycle repair — 2026-11-26
+
+- Supervisor V2 development: include actual latest mirrored reply excerpt and stable local activity evidence in the human-inspected ChatGPT preview; explicitly disclose the excerpt and reject stale review results. No inference of remote chat idle or automatic send authority.
+
+- Supervisor V2 development: explicit selection of an existing browser conversation saves its verified locator without copying a URL. Recheck the tab before saving; restore exact ordinary or Project conversations. Does not send, authorize or connect a second reviewer.
+
+- Supervisor V2 development: optional direct OpenAI Responses API review of one explicitly approved current preview. Tool-free, strict structured output, local environment credential, duplicate attempt protection, no automatic retries or execution authority. UI and MCP share the endpoint.
+
+- Supervisor V2 development: add shared UI provider selection, optional review emphasis, review preview/copy and confirmed import. Local automatic inference stays disabled in ChatGPT review mode.
+
+- Supervisor V2 development: add selectable independent ChatGPT advisory review exchange with user-inspected preview, evidence-bound structured import, persistent review history and shared API/MCP endpoints. Manual exchange only; no browser dispatch, no live provider acceptance yet.
+
+- Supervisor V2 development: show local inactivity based on recorded timestamps and actual tool-reported failures, without inferring remote generation, completion or permission to send.
+
+- Supervisor V2 development: retain the latest actually mirrored assistant reply after subsequent user turns, show its bounded excerpt in the supervisor UI, and treat an unbound browser page as no link. Mirrored text remains advisory only and does not establish continuation authority.
+
+- Supervisor V2 development: recognize actual ChatGPT Project conversation URLs and URL-bearing client keys; prevent duplicate ownership across ordinary/Project aliases. Opaque client keys still require a verified link. No change to message dispatch or permissions.
+
+- Supervisor V2 development: add a bounded versioned provider review snapshot, plan summary, evidence-basis digest and stale/tampered context rejection. External sharing remains unimplemented.
+
+- Supervisor V2 development: extract tool-free local semantic review into a common advisory provider contract; add deterministic basic provider and fail-closed selection. Only local semantic review is integrated so far; no external provider connection, user-facing settings or activation yet.
 
 Hub/Gateway explicit lifecycle operations manage the Guard-owned pair. Restart drains Hub through its authenticated graceful shutdown before transport stops, preserves process ownership checks, starts the pair only through Guard, verifies both new PIDs and supervisor health. Explicit MCP Restart drains the pair; MCP Stop retains its prior Hub-preserving contract. Explicit Start/Restart bypass periodic recovery cooldown, not ownership verification. 43 isolated focused tests passed; live restart pending.
 
@@ -1113,10 +1249,212 @@ Fixed the real self-induced public health 503 during deterministic status chat r
 Added authenticated MCP prepare, accept and cancel tools for chat task handoff. Hub tasks move between chats in one SQLite transaction with the same task IDs, state, revisions and event history. Project-index tasks use a project-local adapter to transfer the owner and file claim together; MellowYak's adapter rejects stale revisions and unauthorized or expired capabilities. Acceptance is idempotent. Pending actions and active writers block transfer. A lost token can be cancelled by the source and prepared again. SelfDevelop status now reports an absent session clearly; attempting to start with a key already bound to another project returns a specific blocker.
 
 Validation: focused Hub, isolated MellowYak adapter, conversation/API and SelfDevelop regression tests passed (37 tests). Live MCP calls and service restart are reported separately in VALIDATION.md. Projects without a compatible task-index adapter can transfer Hub tasks but not external file claims. The project-index CLI's owner string is a local coordination field, not an OS security boundary.
+
+- V2 development: explicitly approved expiring MCP pull handoff for an inspected independent review preview; no copying full evidence, no automatic remote session or message sending.
+
+## 0.32.0rc3 (integrated preview)
+S1-S3 merged. Independent approved MCP evidence retrieval and advisory return, owner UI confirmation, current advisory projection, lifecycle/history UI. No automated remote session, no new continuation authorization. Live remote acceptance remains pending.
+
+## 0.32.0rc4 (source candidate)
+
+- Independent per-chat supervisors may monitor concurrently; shared automatic browser delivery remains an exclusive, explicitly authorized lane.
+- Added supervisor listing, pause, resume, cancellation, archival deletion and versioned step editing, wired to the authenticated Hub API, MCP and existing UI.
+- Cancellation/deletion preserves underlying tasks and historical plan/evidence records. Plan edits preserve the original goal, constraints and final acceptance criteria, pause supervision, revoke obsolete review grants and disable automatic feedback until explicitly reconfigured.
+- The existing scheduler evaluates all active independent supervisors before considering browser delivery.
+- Focused two-chat real-SQLite acceptance passed. Installation, live GUI and independent remote review delivery are not yet verified for RC4.
+
+## 0.32.0rc5 (source candidate)
+
+- Shared browser feedback is reserved only by an actual pending delivery, not by enabling a supervisor. Multiple chats may independently opt in with the existing exact conversation binding and consent.
+- With multiple opted-in objectives, only the already selected and bound browser chat is eligible. The controller does not switch between competing tabs automatically.
+- Pending or uncertain delivery still fences the shared browser; all existing continuation, consent and receipt checks remain.
+- Targeted suite: 44 passed in 25.37s. No live remote delivery acceptance yet.
+
+## 0.32.0rc6 (source candidate)
+
+Explicit local owner feedback-only browser binding for an existing MCP chat. No change of transport, send consent, or continuation gate. 11 focused tests passed; live browser binding not yet observed.
+
+## 0.32.0rc7
+
+- Fix supervisor UI initialization after shell nests the schedules control. The supervisor button is directly below New chat. No permission or delivery changes.
+
+## 0.32.0rc8
+
+- Add explicit owner-confirmed status-only advisory to the already bound MCP conversation using the existing exact-turn browser send and observed receipt. Not automatic continuation.
+
+## 0.32.0rc9
+
+- MCP lifecycle restore recovers a user-deleted supervisor to paused with its original task, plan and evidence. Resume and new feedback authorization remain separate explicit operations.
+
+## 0.32.0rc10
+
+- Compact MCP proposal registration for caller-interpreted natural-language requests; the server supplies exact saved goal, ordered step IDs and dependencies, and existing evidence validation. No local inference or automatic delivery.
+
+## 0.32.0rc11
+
+- Read-only MCP supervisor connection reconciliation against the existing exact saved link and browser target inventory. No browser navigation or permission changes.
+
+## 0.32.0rc12
+
+- Add informational MCP advisory pull and explicit acknowledgment on the existing supervisor record, with deterministic advisory digest and stale-receipt rejection. Existing browser delivery and authorization gates are unchanged.
+
+## 0.32.0rc13
+
+- Exact target selection rejects ambiguous saved tabs and unresolved pending messages; opening a saved conversation never selects an unrelated newly opened tab. Add one read-only multi-supervisor connection inventory with separate historical receipt fields.
+
+## 0.32.0rc14
+
+- Bound native browser open IPC and CDP refresh, reuse returned inventory, retain exact new target identity and expose setup phase on timeout. No automatic repeat of a failed opening or uncertain submission.
+
+## 0.32.0rc15
+
+- Failed PLAY bootstrap without a task cannot enter task feedback or submit a draft during reconciliation. Invalid task phase is stopped without altering outbound evidence. Distinguish bootstrap connection, observation, send and receipt phases.
+
+## 0.32.0rc16
+
+- Persist exact outbound browser target and instance before composer input, reject changes before submission, and record send failure stage. Legacy uncertain bootstrap with missing target is not automatically reconciled against another tab.
+
+RC16 acceptance correction: restore original acceptance tests; verify current URL via existing observation before composer fill and submission.
+## Unreleased - protected Stage 4.3 advisory delivery
+
+- Require a live exact owner consent match and a separate one-use elevated OwnerBroker approval for each supervisor browser advisory. Bind the approval to chat, task, reply, URL, connector identity, supervisor revision, policy revision and consent revision. Recheck consent at send time. A full permission tier does not bypass this approval. The compatible Hub and broker are deployed; desktop launch passed. Two-session advisory delivery awaits the owner's acceptance test.
+
+## 0.32.0rc16 - 2026-12-07 (Stage 4.4 scoped MCP status)
+
+- Return bounded supervisor status through `execution_supervisor_authorized_status` only for the authenticated connector and exact owner-paired chat/URL. The response does not send a browser message or authorize continuation. Periodic observation does not dispatch status.
+- Correct the inherited release fixture that expected an automatic periodic send. Guard Candidate revision 27 passed its pinned 15/15 gate and update `b3e4daadb8d3471daa2bda9a3b9427a7` reached `ACTIVE_VERIFIED`.
+- A live ChatGPT MCP call after plugin refresh returned authenticated and consent-matched status. The source task was paused, so its advisory was null; browser status delivery and automatic continuation were not tested.
+
+## Stage 5 source milestone - 2026-12-07
+
+- Run existing local evidence monitoring independently of the PLAY watcher and engine jobs. Prevent premature completion/advisory suppression while work or an unresolved effect remains. Preserve all Stage 4 authorization boundaries and existing version metadata.
+
+## Unreleased - Stage 6 advisory profiles
+
+- Reusable persisted advisory templates, per-supervisor snapshots, natural-language MCP registration and management, exact saved target resolution and repeated candidate-test evidence hints. No new delivery or execution authority.
+## Unreleased — Supervisor V2 Stage 6 session interface
+
+- Added read-only MCP session status with the saved worker identity, objective, profile snapshot, lifecycle, connection and provider capabilities. No remote ChatGPT reviewer session is claimed.
+- Added an idempotent MCP provisioning adapter that reuses an unfinished supervisor and delegates new objectives to the existing concrete-plan admission gate. Added one MCP review entry point that reuses a current local annotation or uses the existing local review/user-initiated ChatGPT preview path.
+- Focused source check: one session/provision test passed; Python syntax check passed. Guard Candidate 30 passed its exact 1/1 test and update `ab26106a5d5b4413bf84b4bce2b62b8f` reached `ACTIVE_VERIFIED`. Independent remote session creation, unattended AI review, live feedback delivery and final Stage 6 acceptance remain open.
+- Local automatic semantic review can now inspect completed evidence while a task or PLAY is active. Review inference uses a separate lock, waits for an occupied model resource, rejects stale evidence, and suppresses next-step suggestions while work is active. Current structured review is included in MCP advisory pull. Existing consent, paused-state and feedback gates remain unchanged.
+- Guard update `a238517a42774119a2fa503e74edb667` activated this revision with `ACTIVE_VERIFIED`; installed runtime hashes and Hub health were verified. The existing partial-progress advisory was read from the live authenticated Hub. Live model inference during active work and independent ChatGPT chat creation remain separate acceptance work.
+
+## Unreleased - Stage 6 live acceptance correction
+
+- Fixed missing `review_status` import in the `review-now` route. Mandatory Guard regression passed 1/1; exact update `8cf43b035e0d4f2dae23a5506a3600ba` ACTIVE_VERIFIED. Live MCP provisioning and deterministic active-work advisory passed. Live active-work model inference and independent owner-confirmed remote review/delivery remain unverified.
+## Unreleased - Stage 6 evidence binding
+
+- Reject metadata-only criteria, match exact tool arguments and action IDs, prevent implicit cross-step action reuse, and evaluate dependent steps only after prerequisites pass. Historical records are unchanged.
+## Unreleased - local QR enrollment for remote owner review
+
+- Show a local-only QR code in the protected OwnerControl enrollment window so the owner can scan the authenticator entry. The one-time setup key is not displayed in chat or sent to a QR service. The existing owner upgrade path keeps protected configuration and rollback.
+- Accept the exact owner-upgraded client hash in Hub while retaining prior reviewed hashes for rollback. Bind the public owner approval form to a gateway-signed ticket proof because the public relay removes browser provenance headers; explicit foreign origins and cross-site Fetch Metadata remain rejected.
+
+### RC18 ? Stage 1 linked-chat activity
+
+Observation-only worker/reviewer activity for exact linked open pages on the existing connected browser; separate local task status and remote generation status. No selection, navigation or send authority. Missing or ambiguous pages are unknown. Focused monitor suite: 11 passed; deployment and live two-chat observation not yet verified.
+
+### RC19 ? Stage 2 reporting integration
+
+Read-only report intake from exact linked unselected MCP workers, existing task/plan/reply identity and persisted duplicate advisory prevention. Missing-report readiness uses independent idle-turn observations and local idle threshold. Status-only sending retains the existing explicit owner-confirmed route; no unattended send or continuation authority added. Pending status receipt collection retains existing selected-tab path. Focused monitoring/status tests: 21 passed; full live two-chat acceptance deferred to final integration.
+
+### RC20 ? Stage 2 bounded automatic status requests
+
+The authenticated local owner may explicitly enable or revoke a dedicated status-only grant for the current exact MCP objective. The existing monitor connects status_due to the existing bound-worker send lane, rechecking exact idle turn, local activity, task identity, budget and duplicate receipt/attempt fences. No automatic continuation authority, automatic tab navigation or live grant activation. EN/HE/RU UI controls use the existing locale catalog. 23 focused monitoring/status tests passed. Full live two-chat acceptance remains deferred.
+
+### RC21 ? Stage 3 approved evidence delivery
+
+The existing supervisor monitor schedules delivery of the exact independently protected-owner-approved evidence packet. Fresh exact idle worker and reviewer observations and current report/packet identity are required; the existing sender rechecks the approval, reserves the delivery and observes the receipt. Only an already-open uniquely matched reviewer tab can be selected automatically, never a new tab or unrelated context. Unapproved, stale, expired, busy, blocked or uncertain deliveries remain unsent. Separate protected exact-packet share approval remains required; no new grant or execution authority. EN/HE/RU workflow distinguishes a prepared preview from an approved packet waiting for delivery. Focused source tests 18/18; final live two-chat acceptance deferred.
+
+### RC22 ? Stage 4 task lifecycle
+
+Current worker reports must match the independently observed exact idle turn. Busy, blocked, newer or inconsistent observations prevent premature completion; pending review/effects prevent new feedback. Verified completion uses the existing deterministic verifier and required independent review gate, records exact terminal identity in the supervisor document and exposes it via the existing advisory readback. Stop, owner approval and existing continuation authority remain unchanged. Initial focused run 38/39 passed; inconsistent synthetic same-turn ID fixture corrected to assert rejection and matched acceptance; affected monitoring suite 14/14 passed. No live acceptance or new remote grants.
+
+### RC23 - Stage 5 product integration
+
+Existing workspace presents independent worker/reviewer browser and MCP activity, distinct review delivery receipt and reply, verified steps, missing criteria and current-objective terminal evidence. List projection excludes packet contents, credentials and stale plan delivery. Existing UI actions conservatively reflect active and blocked states; server-side authority and consent unchanged. 37 localized keys in EN/HE/RU and embedded catalog parity. Initial focused run 17/18; PowerShell Unicode transport defect corrected in source and all three browser language fixtures passed; 15 monitoring tests previously passed unchanged. No live grants or messages. Final live two-chat acceptance remains Stage 6.
+
+### RC24 - final integration report fence
+
+Explicit remote-feedback supervision requires the first exact worker report before terminal verification; stale reverse binding cannot qualify. Local-only evidence verification remains supported. Focused source tests: 41/41 passed, task 87961969824e4c958364baa93c2c7774, action db81e70a58fc45739eab0280812295c6, exit 0. Current integration chat has no saved conversation URL, session not_configured, and independent owner verifier reports owner_verified=false. Live two-chat acceptance of the December 8 extension has NOT_RUN status; no status grant, protected share approval, real receipt or reviewer reply fabricated. Existing selected exact bound send lane and owner gates remain unchanged. This is a release candidate, not final 0.32.0 acceptance.
+
+### Stage 7 - Reviewer selection (0.32.0rc25)
+
+Automatic reviewer creation before worker linking, saved reviewer selection and exact URL/local-ID attachment reuse the existing reviewer session, browser bridge, and MCP/API routes. Existing reciprocal worker identity and protected owner approval remain required for evidence delivery. Localized workspace supports English, Hebrew, and Russian. Focused source verification: 27 passed (37.25s), including isolated browser fixtures; no live remote reviewer exchange or customer acceptance claimed.
+
+### RC26 - Stage 8 reviewer receipt binding repair (post-Stage 7 acceptance)
+
+- Live RC25 acceptance reported a sent bootstrap and received acknowledgment with no saved reviewer URL. Preserve the actual receipt before resolving the final URL and reconcile only the original recorded browser target and exact bootstrap receipt. Do not create a second chat or resend a delivered bootstrap. Owner approval and worker identity requirements remain unchanged.
+
+### RC27 - Stage 8 durable reviewer linking
+
+- Persist the final conversation URL at the exact submitted-message transition using the original browser target and instance, not only at initial delivery.
+- An explicitly selected existing reviewer URL can recover the same delivered bootstrap after browser restart, requiring its original receipt and message. No duplicate reviewer or send; existing identity and owner gates remain unchanged.
+
+### RC28 - Stage 8 persisted reviewer association and reconnect
+
+- Save the verified reciprocal reviewer locator to its supervisor record before opening the saved conversation. Live readiness still requires observation of the original receipt and reply.
+- Reconnect the exact saved URL when the local chat is already selected. Preserve the association and connection status on observation failure. Owner approval and worker identity requirements remain unchanged.
+
+### RC29 - Stage 8 dual conversation identity evidence
+
+- Existing MCP correspondence accepts the bounded identity-only JSON reply and exposes its candidate locator; actual supplied client metadata or a reciprocal browser binding remains necessary to establish identity. No model assertion grants permission or authorizes execution.
+- Reviewer bootstrap asks for identity JSON; old delivered bootstraps remain recoverable. Compare the reported identity with the exact observed reviewer URL and receipt before readiness.
+- Browser-owned CDP inventory returns locators and instance independently of renderer readiness; isolate unavailable renderers instead of losing every tab. Both identities are exposed through the existing supervisor session contract, independent of UI.
+
+Deployment: 2026-12-09, Guard `ACTIVE_VERIFIED`, update `99c50c991ecb444ab8a8b61d5a5e6dcb`. Source `711ac87e51094b9cd3e975a051c3e87431acf34c`; see [VALIDATION.md](VALIDATION.md) for deployment history, recovery and outstanding live two-chat acceptance.
+
+## Release documentation convention
+
+For every release or repair, append the version, date, added features, changed behavior, fixed defects, and known limitations to this changelog. Record actual build/deployment status, source commit, and evidence in VALIDATION.md. Preserve earlier entries; distinguish implemented code, active deployment, and customer acceptance. Do not claim unverified features as accepted.
+
+### RC30 - Stage 9 internal browser lifecycle and independent observation
+
+- Added exact embedded-browser target observation independent of the selected Qt tab and shared Playwright renderer. Reuses the fixed DOM state reader, bounds observations to linked URLs and rechecks browser instance and target after reading.
+- Added background native tab opening with exact target receipt through the existing browser navigation operation; existing desktop launch can run without showing the window. Added explicit native tab display and guarded reload to existing MCP browser actions.
+- Tab close verification uses browser-owned inventory, independent of renderer responsiveness. Existing owner policy, task scope, unsaved-work handling and protected reviewer delivery permissions remain unchanged.
+- Background tab opening requires the updated desktop runtime. Navigation acknowledgments are not proof of completed loading; live acceptance remains separate.
+
+### RC31 - Stage 10 identity exchange and exact worker connection (2026-12-09)
+
+- Existing MCP synchronization, reviewer creation, observation and session responses expose a current reciprocal worker/reviewer identity pair. Late worker links are reflected without recreating the reviewer.
+- Added explicit worker-connect operation: binds an actual user-authorized worker URL, starts the existing desktop runtime when needed, reuses an exact existing tab or opens a background tab once per request, and observes it without sending. External ChatGPT clients that do not expose their own URL still require an actual locator; opaque IDs are not URLs.
+- The approved review preview now includes the paired identity in its existing context digest. Existing owner sharing and confirmation gates remain unchanged.
+- Reload verification uses exact target, browser instance and changed document generation, independently of screenshot capture. Uncertain effects are not replayed.
+- MCP synchronization returns the runtime version. Live acceptance and missing client metadata remain separate from code deployment.
+
+### RC32 - Stage 10 recipient-bound MCP-only advisory exchange (2026-12-09)
+
+- Extended the existing local-owner approved MCP handoff: select a distinct registered local reviewer ID in the same project, without a remote URL. The existing preview/revision/digest, short-lived grant and owner confirmation remain mandatory. A private invitation capability scopes fetch and submit; only its digest is persisted. Local identity is not proof of remote ChatGPT identity.
+- The same external MCP fetch and submit operations accept the recipient ID and invitation. Session status exposes the local identity pair; confirmed review retains the recipient and advisory-only provenance. Browser-managed reviewer sessions cannot be converted through the local MCP approval route.
+- Existing UI invitation panel supports recipient selection, with English, Hebrew and Russian labels. No remote messages, automatic execution or continuation are introduced. Connector schema refresh may be needed. Live two-chat acceptance remains separate.
+
+### RC33 — Stage 11 partial foundation: reviewer intent and receipt provenance (2026-12-09)
+
+- Persist bounded advisory intent against the original saved request and exact task/plan, with idempotent operation ID and conflict rejection. Include the instruction in the review preview digest.
+- Existing owner-approved RC32 invitations now carry a stable delivery record. Explicit recipient-capability ACK is separate from server receipt of a reply, owner confirmation, and worker receipt; no remote identity or execution authority is implied. Existing manual and browser flows remain.
+- Session/workspace status exposes these records and reports missing per-conversation authentication and addressed provider turns. Automatic provisioning, inbox routing and autonomous resumption are not implemented on an unverified caller context. Existing protected owner approval remains mandatory. This is a partial stage, not a completed one-message autonomous workflow.
+
+### RC34 - Stage 11 existing MCP receipt integration (2026-12-09)
+- Existing supervisor workspace renders persisted MCP intent, outbound recipient acknowledgement and returned owner confirmation separately in English, Hebrew and Russian. No new transport, automatic wakeup or authorization.
+- Deployed via Guard ACTIVE_VERIFIED; runtime 0.32.0rc34. Source tests 14/14 and Guard candidate UI tests 3/3. See VALIDATION.md for remaining limitations.
+
+### RC35 - MCP confirmed-return receipt (2026-12-09)
+- Existing advisory pull/ACK carries the exact confirmed return delivery and persists a caller receipt without claiming worker identity. Gateway requires a fresh observation by the same authenticated OAuth grant. Added localized receipt state. No new transport, permission or addressed turn capability.
+- Guard ACTIVE_VERIFIED; runtime 0.32.0rc35. Source tests 17/17, Guard 11/11. Installed web UI visual panel observed; native desktop and live two-chat acceptance pending. See VALIDATION.md.
+
+
+## Production-local historical evidence retained from RC42 installation (not new RC43 verification)
+
+## Unreleased — Windows service ownership (2026-12-07)
+
+- Resolve the base Python executable from each configured Hub or Guard virtual environment when verifying Windows launcher children. Require an exact parent, child, command line and working directory match before accepting a listener as owned. Guard's independent test interpreter remains separate.
+- Focused validation: 16 tests passed; live `Start all` and `Stop all` preflight returned `accepted=true`. No service was stopped during validation.
+
 ## Unreleased — MCP service stop (2026-12-07)
 
 - Verify each Windows venv launcher against the base interpreter in its own `pyvenv.cfg`; stop Hub transports before Guard so a Guard child cannot be mistaken for an unrelated process.
 - Remove a Guard transport receipt only after its exact owned process tree is gone and its configured port is free. A stale or reused PID still requires owner handover reconciliation.
 - Validation: 15 focused tests passed. The official `stop.ps1` completed and freed service ports. Restarting Guard was blocked by stale receipts left by the older stop path; owner handover dry run found two stale receipts. Guard remains stopped pending protected reconciliation.
 - Follow-up acceptance: the protected handover reconciled the two stale receipts and restored the same Guard release. A second official stop removed both receipts and freed all four ports; ordinary-user Guard and MellowCodex starts succeeded. MellowCodex MCP challenge/ack returned `verified=true`, and Guard MCP reported the Hub pair healthy from verified existing services.
-

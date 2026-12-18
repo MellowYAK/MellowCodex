@@ -1,0 +1,26 @@
+{
+  "en": {
+    "ssh.first_use_hint": "To enable the server, select Enabled and Save. Its key is fetched automatically. Manual fingerprint entry is optional.",
+    "ssh.first_use_question": "Trust the SSH host key for {host}:{port}?\n{fingerprint}\n\nVerify this key using a trusted source if possible. Accepting an unverified first-use key risks sending credentials to an impersonator. The key will be remembered and checked on every connection. Continue?",
+    "ssh.first_use_declined": "Host key not approved. No authentication attempted.",
+    "ssh.host_key_mismatch": "The received host key differs from the expected fingerprint. Connection blocked. Verify the server independently.",
+    "ssh.credential_saved_hint": "Encrypted credential saved. Leave blank to keep it.",
+    "ssh.credential_required": "Enter the new credential locally before saving."
+  },
+  "he": {
+    "ssh.first_use_hint": "כדי להפעיל את השרת, סמן פעיל ולחץ שמור. מפתח השרת יימשך אוטומטית. אין חובה להזין טביעת אצבע ידנית.",
+    "ssh.first_use_question": "לתת אמון במפתח SSH של {host}:{port}?\n{fingerprint}\n\nמומלץ לאמת את המפתח מול מקור מהימן. אישור מפתח שלא אומת עלול לחשוף פרטי התחברות לשרת מתחזה. המפתח יישמר וייבדק בכל התחברות. להמשיך?",
+    "ssh.first_use_declined": "מפתח השרת לא אושר. לא בוצע אימות משתמש.",
+    "ssh.host_key_mismatch": "מפתח השרת שהתקבל שונה מטביעת האצבע הצפויה. החיבור נחסם. יש לאמת את השרת באופן עצמאי.",
+    "ssh.credential_saved_hint": "פרטי ההתחברות שמורים בהצפנה. השאר ריק כדי לשמור אותם.",
+    "ssh.credential_required": "יש להזין את פרטי ההתחברות החדשים בחלון המקומי לפני השמירה."
+  },
+  "ru": {
+    "ssh.first_use_hint": "Для включения сервера отметьте Enabled и сохраните. Ключ будет получен автоматически. Ручной ввод отпечатка необязателен.",
+    "ssh.first_use_question": "Доверять ключу SSH сервера {host}:{port}?\n{fingerprint}\n\nПо возможности проверьте ключ по доверенному источнику. Принятие непроверенного ключа может раскрыть данные входа поддельному серверу. Ключ будет сохранён и проверен при каждом подключении. Продолжить?",
+    "ssh.first_use_declined": "Ключ не подтверждён. Аутентификация не выполнялась.",
+    "ssh.host_key_mismatch": "Полученный ключ отличается от ожидаемого отпечатка. Подключение заблокировано. Проверьте сервер независимо.",
+    "ssh.credential_saved_hint": "Учётные данные сохранены в зашифрованном виде. Оставьте поле пустым, чтобы сохранить их.",
+    "ssh.credential_required": "Введите новые учётные данные локально перед сохранением."
+  }
+}

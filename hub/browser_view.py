@@ -164,7 +164,10 @@ class BrowserView(QWidget):
         view.blank_cycles=view.blank_cycles+1 if visually_blank(image) else 0
         if failed and view.blank_cycles:view.blank_cycles=2
         if should_enable_compatibility(view.url(),True,view.compatibility_mode,view.blank_cycles):
-            self.enable_readable_mode(view)
+            # A temporarily blank page after minimize or backgrounding is not
+            # evidence that scripts failed. Replacing QWebEnginePage here
+            # reloads the site and silently disables JavaScript.
+            self.status.setText('הדף עדיין נטען; הלשונית נשמרה ללא רענון או שינוי JavaScript')
 
     def replace_page(self,view,*,javascript):
         old=view.page()

@@ -46,6 +46,9 @@ class Engine:
         self.runner=runner or ToolRunner()
         self.runner.context_store=store
         self.lock=asyncio.Lock()
+        # Tool-free supervision may inspect completed evidence while an
+        # executor owns the task lock. Serialize reviews independently.
+        self.supervisor_review_lock=asyncio.Lock()
         self.direct_read_slots=asyncio.Semaphore(2)
         self.direct_read_jobs=set()
         self.jobs={}

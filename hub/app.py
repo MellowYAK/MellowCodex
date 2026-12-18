@@ -112,14 +112,72 @@ class ExecutionSupervisionStart(BaseModel):
     remind_checkpoint:bool=True
     automatic_review:bool=False
 
+@app.get('/api/chats/{chat_id}/supervision/connection-status')
+async def execution_supervision_connection_status(chat_id:str):
+    return await app.state.bridge.supervisor_connection_status(chat_id)
+
+
+@app.get('/api/execution-supervisors/connections')
+async def execution_supervision_connections(include_deleted:bool=False):
+    return await app.state.bridge.supervisor_connections(include_deleted)
+
+
+@app.get('/api/chats/{chat_id}/supervision/session')
+async def execution_supervision_session(chat_id:str):
+    from .conversations import Conversations
+    from .agent_runtime_v2.supervisor_sessions import session_status
+    Conversations(store).get(chat_id)
+    return session_status(app.state.bridge.supervisor,chat_id)
+
+
+class ExecutionSupervisionProposal(BaseModel):
+    request_message_id:str
+    anchor_task_id:str
+    steps:list[dict]=Field(min_length=1,max_length=40)
+    completion:list[dict]=Field(min_length=1,max_length=40)
+    constraints:list[str]=Field(default_factory=list,max_length=40)
+    user_confirmed:bool=False
+    template_ids:list[str]=Field(default_factory=list,max_length=6)
+    guidance:str=Field(default="",max_length=900)
+    focus:dict[str,bool]|None=None
+    verification_emphasis:Literal["minimal","standard","quality"]|None=None
+    review_provider:Literal["local","chatgpt"]="local"
+    expected_url:str|None=None
+
+
+class ExecutionSupervisionProvision(BaseModel):
+    supervision_mode:Literal["simple","advanced"]|None=None
+    deliverables:list[str]|None=None
+    poll_interval_seconds:int|None=Field(default=None,ge=5,le=300)
+    idle_seconds:int|None=Field(default=None,ge=10,le=3600)
+    status_questions:list[str]|None=None
+    auto_reviewer:bool=False
+    reviewer_instruction:str|None=Field(default=None,max_length=1200)
+    request_message_id:str|None=None
+    anchor_task_id:str|None=None
+    steps:list[dict]|None=None
+    completion:list[dict]|None=None
+    constraints:list[str]|None=None
+    template_ids:list[str]|None=None
+    guidance:str=""
+    focus:dict[str,bool]|None=None
+    verification_emphasis:Literal["minimal","standard","quality"]|None=None
+    review_provider:Literal["local","chatgpt"]|None=None
+    expected_url:str|None=None
+    user_confirmed:bool=False
+
 class ExecutionSupervisionDraft(BaseModel):
     request_message_id:str
     anchor_task_id:str
 
 class ExecutionSupervisionReview(BaseModel):
     expected_revision:int=Field(ge=1)
+    expected_basis:str|None=Field(default=None,pattern=r"^[a-f0-9]{64}$")
 
 class ExecutionSupervisionSettings(BaseModel):
+    poll_interval_seconds:int|None=Field(default=None,ge=5,le=300)
+    status_questions:list[str]|None=None
+    simple_guidance:str|None=Field(default=None,max_length=900)
     expected_revision:int=Field(ge=1)
     enabled:bool|None=None
     automatic_feedback:bool|None=None
@@ -138,9 +196,29 @@ def supervision_view(chat_id):
     # No browser input, external messages, or task execution from a status read.
     with store.connect() as db:
         requests=[dict(r) for r in db.execute("SELECT id,text,created FROM bridge_messages WHERE chat_id=? AND speaker='user' ORDER BY created DESC LIMIT 20",(chat_id,)).fetchall()]
+    from .agent_runtime_v2 import supervisor_simple as simple
+    if simple.is_simple(state):
+        conn=app.state.bridge.transcript.connection(chat_id)
+        conn['feedback_authorized']=bool(state.get('enabled') and state.get('automatic_feedback') and conn['url'] and state.get('feedback_url')==conn['url'])
+        return {'state':state,'plan':None,'requests':requests,'simple':simple.projection(service,state),
+                'semantic_review':None,'local_review_basis':None,'confirmed_external_annotation':None,
+                'connection':conn,
+                'tasks':[{'id':t['id'],'goal':t['goal'],'state':t['state']} for t in service.tasks(chat_id)][-30:]}
     plan=service.plan(state).model_dump(mode='json') if state.get('revision') else None
-    from .agent_runtime_v2.supervisor_advisor import review_status
+    from .agent_runtime_v2.supervisor_advisor import review_status, confirmed_external_annotation, basis, local_review_token
+    from .store import Conflict
+    annotation=confirmed_external_annotation(service,chat_id,state["revision"],inspection=True) if state.get("revision") else None
+    review_basis=None
+    if state.get("enabled") and state.get("review_provider","local")=="local" and not state.get("pending_feedback"):
+        try:
+            snapshot,_,_,digest=basis(service,chat_id)
+            if snapshot["revision"]==state["revision"]:
+                review_basis=local_review_token(snapshot,digest)
+        except (Conflict,ValueError,KeyError):
+            pass
     return {'state':state,'plan':plan,'requests':requests,'semantic_review':review_status(service,chat_id),
+            'local_review_basis':review_basis,
+            'confirmed_external_annotation':annotation,
             'connection':app.state.bridge.transcript.connection(chat_id),
             'tasks':[{'id':t['id'],'goal':t['goal'],'state':t['state']} for t in service.tasks(chat_id)][-30:]}
 
@@ -158,11 +236,41 @@ async def execution_supervision_draft(chat_id:str,body:ExecutionSupervisionDraft
 
 @app.post('/api/chats/{chat_id}/supervision/review')
 async def execution_supervision_review(chat_id:str,body:ExecutionSupervisionReview):
-    from .agent_runtime_v2.supervisor_advisor import review_plan
+    from .agent_runtime_v2.supervisor_advisor import review_plan,review_status
     from .conversations import Conversations
     Conversations(store).get(chat_id)
     result=await review_plan(engine,app.state.bridge.supervisor,chat_id,body.expected_revision)
     return result
+
+
+@app.post('/api/chats/{chat_id}/supervision/review-now')
+async def execution_supervision_review_now(chat_id:str,body:ExecutionSupervisionReview):
+    from .conversations import Conversations
+    from .agent_runtime_v2.supervisor_advisor import review_plan,review_status,local_review_admission
+    from .agent_runtime_v2.supervisor_chatgpt import prepare_exchange
+    from .store import Conflict
+    Conversations(store).get(chat_id)
+    service=app.state.bridge.supervisor
+    state=service.read(chat_id)
+    if body.expected_basis is not None:
+        # Only a current local advisory basis can reconcile display-only
+        # revision drift. External review/owner workflows retain strict CAS.
+        state,_=local_review_admission(service,chat_id,body.expected_revision,body.expected_basis)
+    elif state.get('revision')!=body.expected_revision or not state.get('enabled'):
+        raise Conflict('Supervisor changed or is paused; refresh status')
+    if state.get('pending_feedback'):
+        raise Conflict('Reconcile uncertain feedback before review')
+    if state.get('review_provider','local')=='local':
+        existing=review_status(service,chat_id)
+        if existing and existing.get('current'):
+            return {**existing,'revision':state['revision'],'advisory_only':True,
+                    'reused_existing_review':True}
+        if body.expected_basis is not None:
+            return await review_plan(engine,service,chat_id,state["revision"],expected_basis=body.expected_basis)
+        return await review_plan(engine,service,chat_id,body.expected_revision)
+    if state.get('review_provider')=='chatgpt':
+        return prepare_exchange(service,chat_id,body.expected_revision)
+    raise Conflict('Unsupported review provider')
 
 @app.post('/api/chats/{chat_id}/supervision/start')
 async def execution_supervision_start(chat_id:str,body:ExecutionSupervisionStart):
@@ -171,11 +279,603 @@ async def execution_supervision_start(chat_id:str,body:ExecutionSupervisionStart
     app.state.bridge.supervisor.start(chat_id,data.pop('plan'),data.pop('request_message_id'),**data)
     return supervision_view(chat_id)
 
+@app.post('/api/chats/{chat_id}/supervision/register-proposal')
+async def execution_supervision_register_proposal(chat_id:str,body:ExecutionSupervisionProposal):
+    from .conversations import Conversations
+    Conversations(store).get(chat_id)
+    app.state.bridge.supervisor.register_proposal(chat_id,**body.model_dump())
+    return supervision_view(chat_id)
+
+
+@app.post('/api/chats/{chat_id}/supervision/provision')
+async def execution_supervision_provision(chat_id:str,body:ExecutionSupervisionProvision):
+    from .conversations import Conversations
+    from .agent_runtime_v2.supervisor_sessions import session_status
+    Conversations(store).get(chat_id)
+    app.state.bridge.supervisor.provision(chat_id,**body.model_dump())
+    return session_status(app.state.bridge.supervisor,chat_id)
+
 @app.post('/api/chats/{chat_id}/supervision/settings')
 async def execution_supervision_settings(chat_id:str,body:ExecutionSupervisionSettings):
     data=body.model_dump(exclude_none=True)
     app.state.bridge.supervisor.configure(chat_id,data.pop('expected_revision'),**data)
     return supervision_view(chat_id)
+
+class SupervisorTemplateSave(BaseModel):
+    template_id_value:str
+    expected_revision:int=Field(ge=0)
+    name:str=Field(min_length=1,max_length=100)
+    guidance:str=Field(default="",max_length=900)
+    focus:dict[str,bool]|None=None
+    verification_emphasis:Literal["minimal","standard","quality"]|None=None
+    user_confirmed:bool=False
+
+
+class SupervisorTemplateDelete(BaseModel):
+    template_id_value:str
+    expected_revision:int=Field(ge=1)
+    user_confirmed:bool=False
+
+
+class SupervisorProfileApply(BaseModel):
+    expected_revision:int=Field(ge=1)
+    template_ids:list[str]=Field(default_factory=list,max_length=6)
+    guidance:str=Field(default="",max_length=900)
+    focus:dict[str,bool]|None=None
+    verification_emphasis:Literal["minimal","standard","quality"]|None=None
+    review_provider:Literal["local","chatgpt"]|None=None
+    user_confirmed:bool=False
+
+
+@app.get('/api/execution-supervisors/templates')
+async def execution_supervision_templates():
+    return {"templates":app.state.bridge.supervisor.profiles.list()}
+
+
+@app.post('/api/execution-supervisors/templates/save')
+async def execution_supervision_template_save(body:SupervisorTemplateSave):
+    return app.state.bridge.supervisor.profiles.save(**body.model_dump())
+
+
+@app.post('/api/execution-supervisors/templates/delete')
+async def execution_supervision_template_delete(body:SupervisorTemplateDelete):
+    return app.state.bridge.supervisor.profiles.delete(**body.model_dump())
+
+
+@app.get('/api/execution-supervisors/resolve-target')
+async def execution_supervision_resolve_target(expected_url:str):
+    from .agent_runtime_v2.supervisor_profiles import resolve_target
+    return resolve_target(store,expected_url)
+
+
+@app.post('/api/chats/{chat_id}/supervision/profile')
+async def execution_supervision_profile(chat_id:str,body:SupervisorProfileApply):
+    from .conversations import Conversations
+    Conversations(store).get(chat_id)
+    data=body.model_dump()
+    app.state.bridge.supervisor.apply_profile(chat_id,data.pop("expected_revision"),**data)
+    return supervision_view(chat_id)
+
+
+class SupervisorLifecycleChange(BaseModel):
+    expected_revision:int=Field(ge=1)
+    operation:Literal["pause","resume","cancel","delete","restore"]
+    user_confirmed:bool=False
+
+
+class SupervisorPlanEdit(BaseModel):
+    expected_revision:int=Field(ge=1)
+    plan:dict
+    user_confirmed:bool=False
+
+
+@app.get('/api/execution-supervisors')
+async def execution_supervision_list(include_deleted:bool=False):
+    # Existing authenticated Hub API; no message bodies or plan contents.
+    return {"supervisors":app.state.bridge.supervisor.list_supervisors(include_deleted=include_deleted)}
+
+
+@app.post('/api/chats/{chat_id}/supervision/lifecycle')
+async def execution_supervision_lifecycle(chat_id:str,body:SupervisorLifecycleChange):
+    from .conversations import Conversations
+    Conversations(store).get(chat_id)
+    app.state.bridge.supervisor.lifecycle(chat_id,body.expected_revision,body.operation,
+                                          user_confirmed=body.user_confirmed)
+    return supervision_view(chat_id)
+
+
+@app.post('/api/chats/{chat_id}/supervision/plan-edit')
+async def execution_supervision_plan_edit(chat_id:str,body:SupervisorPlanEdit):
+    from .conversations import Conversations
+    Conversations(store).get(chat_id)
+    app.state.bridge.supervisor.edit_plan(chat_id,body.expected_revision,body.plan,
+                                          user_confirmed=body.user_confirmed)
+    return supervision_view(chat_id)
+
+
+class SupervisorProviderSettings(BaseModel):
+    expected_revision:int=Field(ge=1)
+    provider:Literal["local","chatgpt"]
+    role_prompt:str=Field(default="",max_length=1200)
+
+
+class SupervisorExternalReply(BaseModel):
+    expected_revision:int=Field(ge=1)
+    reply_text:str=Field(max_length=12000)
+    user_confirmed:bool=False
+
+
+@app.post('/api/chats/{chat_id}/supervision/provider')
+async def execution_supervision_provider(chat_id:str,body:SupervisorProviderSettings):
+    from .agent_runtime_v2.supervisor_chatgpt import configure_provider
+    configure_provider(app.state.bridge.supervisor,chat_id,body.expected_revision,body.provider,body.role_prompt)
+    return supervision_view(chat_id)
+
+
+@app.post('/api/chats/{chat_id}/supervision/external-preview')
+async def execution_supervision_external_preview(chat_id:str,body:ExecutionSupervisionReview):
+    from .agent_runtime_v2.supervisor_chatgpt import prepare_exchange
+    return prepare_exchange(app.state.bridge.supervisor,chat_id,body.expected_revision)
+
+
+@app.post('/api/chats/{chat_id}/supervision/external-import')
+async def execution_supervision_external_import(chat_id:str,body:SupervisorExternalReply):
+    from .agent_runtime_v2.supervisor_chatgpt import import_exchange
+    return import_exchange(app.state.bridge.supervisor,chat_id,body.expected_revision,body.reply_text,body.user_confirmed)
+
+def _require_review_owner_ui(request:Request):
+    # Existing authenticated same-origin browser session, not the MCP key
+    # transport. The reviewer tool cannot confirm its own submission.
+    if (request.headers.get("x-hub-key") or
+            request.headers.get("origin") not in ALLOWED_ORIGINS or
+            not hmac.compare_digest(request.cookies.get("hub_session",""),TOKEN)):
+        raise Conflict("Explicit confirmation in the authenticated local application is required")
+
+
+@app.get('/api/chats/{chat_id}/supervision/advisory')
+async def execution_supervision_pull_advisory(chat_id:str):
+    return app.state.bridge.supervisor.pull_advisory(chat_id)
+
+
+@app.get('/api/chats/{chat_id}/supervision/scoped-advisory')
+async def execution_supervision_scoped_advisory(chat_id:str,expected_url:str):
+    return app.state.bridge.scoped_status_advisory(chat_id,expected_url)
+
+
+class SupervisorAdvisoryReceipt(BaseModel):
+    expected_revision:int=Field(ge=1)
+    advisory_id:str=Field(pattern=r"^[a-f0-9]{64}$")
+
+
+@app.post('/api/chats/{chat_id}/supervision/advisory/ack')
+async def execution_supervision_ack_advisory(chat_id:str,body:SupervisorAdvisoryReceipt):
+    return app.state.bridge.supervisor.acknowledge_advisory(
+        chat_id,body.expected_revision,body.advisory_id)
+
+
+class SupervisorFeedbackBind(BaseModel):
+    expected_revision:int=Field(ge=1)
+    expected_url:str=Field(min_length=1,max_length=2048)
+    user_confirmed:bool=False
+
+
+@app.post('/api/chats/{chat_id}/supervision/feedback-bind')
+async def execution_supervision_feedback_bind(chat_id:str,body:SupervisorFeedbackBind,request:Request):
+    _require_review_owner_ui(request)
+    if not body.user_confirmed:
+        raise Conflict("Explicit local browser selection is required")
+    return await app.state.bridge.bind_feedback_context(
+        chat_id,body.expected_revision,body.expected_url)
+
+
+class SupervisorStatusRequests(SupervisorFeedbackBind):
+    enabled:bool
+    continue_remaining:bool=False
+
+
+@app.post('/api/chats/{chat_id}/supervision/status-requests')
+async def execution_supervision_status_requests(chat_id:str,body:SupervisorStatusRequests,request:Request):
+    _require_review_owner_ui(request)
+    if not body.user_confirmed:
+        raise Conflict("Explicit local confirmation of bounded status requests or Simple continuation is required")
+    service=app.state.bridge.supervisor
+    state=service.configure_status_requests(chat_id,body.expected_revision,body.expected_url,body.enabled,continue_remaining=body.continue_remaining)
+    return {"automatic_status_requests":bool(service.status_request_grant(state)),
+            "revision":state['revision'],"remote_sent":False,"continuation_authorized":bool((service.status_request_grant(state) or {}).get("continue_remaining"))}
+
+
+@app.post('/api/chats/{chat_id}/supervision/status-advisory')
+async def execution_supervision_status_advisory(chat_id:str,body:SupervisorFeedbackBind,request:Request):
+    _require_review_owner_ui(request)
+    if not body.user_confirmed:
+        raise Conflict("Explicit local confirmation of a status-only advisory is required")
+    return await app.state.bridge.send_status_advisory(chat_id,body.expected_revision,body.expected_url)
+
+
+class SupervisorMCPHandoff(BaseModel):
+    expected_revision:int=Field(ge=1)
+    review_id:str=Field(min_length=1,max_length=80)
+    context_digest:str=Field(min_length=64,max_length=64)
+    reviewer_chat_id:str|None=Field(default=None,pattern=r"^[a-f0-9]{32}$")
+    user_confirmed:bool=False
+
+
+@app.post('/api/chats/{chat_id}/supervision/external-mcp-approve')
+async def execution_supervision_external_mcp_approve(chat_id:str,body:SupervisorMCPHandoff,request:Request):
+    _require_review_owner_ui(request)
+    from .agent_runtime_v2.supervisor_chatgpt import approve_mcp_handoff
+    data=body.model_dump()
+    return approve_mcp_handoff(app.state.bridge.supervisor,chat_id,data.pop("expected_revision"),**data)
+
+
+@app.get('/api/chats/{chat_id}/supervision/external-mcp/{review_id}/{context_digest}')
+async def execution_supervision_external_mcp_fetch(chat_id:str,review_id:str,context_digest:str):
+    from .agent_runtime_v2.supervisor_chatgpt import fetch_mcp_handoff
+    return fetch_mcp_handoff(app.state.bridge.supervisor,chat_id,review_id,context_digest)
+
+
+class SupervisorMCPRecipient(BaseModel):
+    review_id:str=Field(pattern=r"^[a-f0-9]{32}$")
+    context_digest:str=Field(pattern=r"^[a-f0-9]{64}$")
+    reviewer_chat_id:str|None=Field(default=None,pattern=r"^[a-f0-9]{32}$")
+    invitation_token:str|None=Field(default=None,min_length=32,max_length=128)
+
+
+@app.post('/api/chats/{chat_id}/supervision/external-mcp-fetch')
+async def execution_supervision_external_mcp_recipient_fetch(chat_id:str,body:SupervisorMCPRecipient):
+    # The existing Hub transport authenticates the caller. The capability
+    # additionally scopes disclosure to the exact owner-approved recipient.
+    from .agent_runtime_v2.supervisor_chatgpt import fetch_mcp_handoff
+    return fetch_mcp_handoff(app.state.bridge.supervisor,chat_id,**body.model_dump())
+
+
+class SupervisorMCPInvitationAck(SupervisorMCPRecipient):
+    delivery_id:str=Field(pattern=r"^[a-f0-9]{32}$")
+
+
+@app.post('/api/chats/{chat_id}/supervision/external-mcp-ack')
+async def execution_supervision_external_mcp_ack(chat_id:str,body:SupervisorMCPInvitationAck):
+    from .agent_runtime_v2.supervisor_chatgpt import acknowledge_mcp_invitation
+    return acknowledge_mcp_invitation(app.state.bridge.supervisor,chat_id,**body.model_dump())
+
+
+class SupervisorMCPReturn(SupervisorMCPRecipient):
+    reply_text:str=Field(max_length=12000)
+
+
+class SupervisorMCPConfirm(BaseModel):
+    expected_revision:int=Field(ge=1)
+    submission_id:str=Field(pattern=r"^[a-f0-9]{32}$")
+    user_confirmed:bool=False
+
+
+@app.post('/api/chats/{chat_id}/supervision/external-mcp-submit')
+async def execution_supervision_external_mcp_submit(chat_id:str,body:SupervisorMCPReturn):
+    from .agent_runtime_v2.supervisor_chatgpt import submit_mcp_handoff
+    return submit_mcp_handoff(app.state.bridge.supervisor,chat_id,**body.model_dump())
+
+
+@app.post('/api/chats/{chat_id}/supervision/external-mcp-confirm')
+async def execution_supervision_external_mcp_confirm(chat_id:str,body:SupervisorMCPConfirm,request:Request):
+    _require_review_owner_ui(request)
+    from .agent_runtime_v2.supervisor_chatgpt import confirm_mcp_submission
+    data=body.model_dump()
+    return confirm_mcp_submission(app.state.bridge.supervisor,chat_id,data.pop("expected_revision"),**data)
+
+
+class SupervisorAPIReview(BaseModel):
+    expected_revision:int=Field(ge=1)
+    review_id:str=Field(min_length=1,max_length=80)
+    context_digest:str=Field(min_length=64,max_length=64)
+    model:str=Field(default="gpt-4.1-mini",max_length=84)
+    user_confirmed:bool=False
+
+
+@app.post('/api/chats/{chat_id}/supervision/external-api-review')
+async def execution_supervision_external_api_review(chat_id:str,body:SupervisorAPIReview):
+    from .agent_runtime_v2.supervisor_chatgpt import run_api_review
+    data=body.model_dump()
+    return await run_api_review(app.state.bridge.supervisor,chat_id,data.pop("expected_revision"),**data)
+
+
+class SupervisorReviewerCreate(BaseModel):
+    expected_revision:int=Field(ge=1)
+    request_id:str=Field(pattern=r"^[A-Za-z0-9_.:-]{8,120}$")
+    user_confirmed:bool=False
+    mode:Literal["auto","saved","manual"]="auto"
+    target:str|None=Field(default=None,max_length=512)
+
+class SupervisorAutonomousHandoff(BaseModel):
+    expected_revision:int=Field(ge=1)
+    request_id:str=Field(pattern=r"^[A-Za-z0-9_.:-]{8,120}$")
+    user_confirmed:bool=False
+
+class SupervisorWorkerConnect(BaseModel):
+    request_id:str=Field(pattern=r"^[A-Za-z0-9_.:-]{8,120}$")
+    expected_url:str|None=Field(default=None,min_length=1,max_length=512)
+    expected_target_id:str|None=Field(default=None,pattern=r"^[A-Za-z0-9_-]{1,128}$")
+    expected_revision:int|None=Field(default=None,ge=1)
+    user_confirmed:bool=False
+
+@app.post('/api/chats/{chat_id}/supervision/worker-connect')
+async def execution_supervision_worker_connect(chat_id:str,body:SupervisorWorkerConnect,request:Request):
+    """Open only the actual user-confirmed worker locator; never send."""
+    from .agent_runtime_v2.supervisor_sessions import paired_identity
+    from .bridge_transcript import conversation_identity
+    from .desktop_runtime import open_desktop
+    bridge=app.state.bridge
+    supervisor=bridge.supervisor
+    if body.user_confirmed is not True:
+        raise ValueError("Explicit user authorization to open the exact worker conversation required")
+    saved_url=bridge.transcript.remote(chat_id)
+    reported=bridge.transcript.identity_status(chat_id)
+    if reported['report_status']=='conflict':raise Conflict('Conflicting worker identity; reconcile before opening')
+    expected_url=body.expected_url or saved_url or reported.get('candidate_url')
+    if not expected_url:
+        return {"state":"worker_url_required","identity_exchange":paired_identity(supervisor,chat_id),"opened":False,"binding_verified":False,"remote_sent":False}
+    identity=conversation_identity(expected_url)
+    state=supervisor.read(chat_id)
+    from .central_authorization import Authority,authorize
+    authorization=authorize(
+        chat_id=chat_id,authority=Authority.AUTOMATION,action="simple.connect",
+        task_id=state.get("task_id",""),task_revision=state.get("revision",0),
+        target=expected_url,arguments={
+            "expected_target_id":body.expected_target_id or "",
+            "reported_candidate":bool(reported.get("candidate_url")),
+        },scope="simple_supervisor")
+    # Policy authorizes the operation. Exact identity and browser checks remain.
+    if body.expected_target_id and not authorization.allowed:
+        _require_review_owner_ui(request)
+    if not saved_url and reported['candidate_url']:
+        if conversation_identity(reported['candidate_url'])!=identity:
+            raise Conflict('Worker locator differs from reported candidate')
+        if not authorization.allowed:
+            _require_review_owner_ui(request)
+    if body.expected_revision is not None and state.get("revision")!=body.expected_revision:
+        raise Conflict("Supervisor changed; refresh before opening")
+    if not state.get("enabled") or (state.get("review_provider")!="chatgpt" and state.get("supervision_mode")!="simple"):
+        raise Conflict("Current active ChatGPT worker supervision required")
+    if engine.lock.locked():raise Conflict("Browser busy; no tab opened")
+    async with engine.lock:
+        state=supervisor.read(chat_id)
+        if body.expected_revision is not None and state.get("revision")!=body.expected_revision:
+            raise Conflict("Supervisor changed; refresh before opening")
+        if (not state.get("enabled") or state.get("pending_feedback")
+                or bridge.state.get("enabled") or bridge.state.get("pending_outbound_text")
+                or getattr(bridge.bridge,"pending",None)
+                or supervisor.feedback_delivery_pending()
+                or any(not job.done() for job in engine.jobs.values())):
+            raise Conflict("Resolve active or uncertain work before opening a worker")
+        reviewer=(state.get("reviewer_session") or {}).get("reviewer_url")
+        if reviewer and conversation_identity(reviewer)==identity:
+            raise Conflict("Worker and reviewer must be distinct")
+        if bridge.transcript.connection(chat_id)["transport"]!="mcp":
+            raise Conflict("Use the authenticated MCP worker connection")
+        if bridge.transcript.remote(chat_id)!=saved_url or bridge.transcript.identity_status(chat_id)!=reported:
+            raise Conflict('Worker identity changed; refresh before opening')
+        if body.expected_target_id:
+            from .bridge_transcript import selected_conversation_url
+            selected_conversation_url(await bridge.bridge.browser.identity_inventory(),
+                                      body.expected_target_id,expected_url)
+        bridge.transcript.bind_mcp_url(chat_id,expected_url)
+        url=bridge.transcript.remote(chat_id)
+        pair=paired_identity(supervisor,chat_id)
+        if pair["status"]=="identity_conflict":
+            return {"identity_exchange":pair,"opened":False,"remote_sent":False}
+        runtime=await asyncio.to_thread(open_desktop,"worker:"+chat_id+":"+body.request_id,False)
+        if not runtime.get("ready"):
+            return {"identity_exchange":pair,"desktop":runtime,"opened":False,"binding_verified":False,
+                    "remote_sent":False,"state":"desktop_not_ready"}
+        browser=bridge.bridge.browser
+        try:
+            inventory=await browser.identity_inventory()
+        except Exception as exc:
+            return {"identity_exchange":pair,"opened":False,"binding_verified":False,"remote_sent":False,
+                    "state":"browser_inventory_unavailable","error":type(exc).__name__}
+        matches=[t for t in inventory["tabs"] if t["url"]==url]
+        if body.expected_target_id and not any(t["id"]==body.expected_target_id for t in matches):
+            return {"identity_exchange":pair,"opened":False,"remote_sent":False,
+                    "binding_verified":False,"state":"selected_target_changed"}
+        if len(matches)>1:
+            raise Conflict("Multiple exact worker tabs; select the intended tab")
+        # Reserve the request durably before opening. A timeout or restart must
+        # never replay an uncertain native effect.
+        from .config import STATE
+        import hashlib,json
+        request_key=hashlib.sha256((chat_id+":"+body.request_id).encode()).hexdigest()
+        path=STATE/"worker-tab-operations"/(request_key+".json")
+        path.parent.mkdir(parents=True,exist_ok=True)
+        old=None
+        if path.exists():
+            old=json.loads(path.read_text(encoding="utf-8"))
+            if old.get("url")!=url:raise Conflict("Request already used for another URL")
+        opened=None
+        if not matches and old is None:
+            try:
+                with path.open("x",encoding="utf-8") as handle:
+                    json.dump({"url":url,"state":"opening"},handle)
+            except FileExistsError:
+                raise Conflict("Existing worker open reservation; inspect tabs")
+            try:opened=await browser.new_tab(url,background=True)
+            except Exception as exc:
+                return {"identity_exchange":pair,"opened":False,"state":"outcome_unknown",
+                        "error":type(exc).__name__,"remote_sent":False,
+                        "next_action":"Inspect existing exact tab; do not replay this request."}
+        # Native background creation acknowledges a target before its renderer
+        # is ready. Observe that exact URL for a bounded interval, never reopen.
+        sample=None
+        ready=False
+        for attempt in range(8 if opened else 1):
+            try:
+                sample=(await browser.observe_linked_conversations({url})).get(url)
+            except Exception as exc:
+                return {"identity_exchange":pair,"opened":bool(opened),"binding_verified":False,"remote_sent":False,
+                        "state":"browser_observation_unavailable","error":type(exc).__name__}
+            ready=bool(sample and sample.get("composer") and not any(sample.get(k) for k in
+                       ("login_required","conversation_load_error","rate_limited","overlay")))
+            if ready or (sample and any(sample.get(k) for k in
+                       ("login_required","conversation_load_error","rate_limited","overlay"))):
+                break
+            if attempt<7 and opened:await asyncio.sleep(.5)
+        bound=False
+        if ready and state.get("supervision_mode")=="simple":
+            # Existing connection path, no send or feedback grant.
+            try:
+                await bridge.select_context(chat_id,feedback_only=True,existing_only=True)
+                observed=await bridge.bridge.read()
+            except Exception as exc:
+                return {"identity_exchange":pair,"opened":bool(opened),"binding_verified":False,"remote_sent":False,
+                        "state":"browser_binding_unavailable","error":type(exc).__name__}
+            bound=bool(observed.get("url")==url and observed.get("composer")
+                and bridge.state.get("chat_id")==chat_id and bridge.bridge.bound_url==url)
+        return {"identity_exchange":paired_identity(supervisor,chat_id),
+                "binding_verified":bound,"worker_browser_observed":bool(sample),"worker_browser_ready":ready,
+                "opened":bool(opened),"remote_sent":False,
+                "target_id":matches[0]["id"] if matches else (opened or {}).get("opened_target_id"),
+                "state":("binding_required" if ready and state.get("supervision_mode")=="simple" and not bound else
+                         "observed" if ready else "observation_required"),
+                "execution_authorized":False,
+                "authorization":authorization.public()}
+
+
+class SimpleSupervisorActivation(BaseModel):
+    expected_revision:int=Field(ge=1)
+    expected_url:str=Field(min_length=1,max_length=512)
+    expected_target_id:str|None=Field(default=None,pattern=r"^[A-Za-z0-9_-]{1,128}$")
+    continue_remaining:bool=False
+    user_confirmed:bool=False
+
+@app.post('/api/chats/{chat_id}/supervision/simple-activate')
+async def execution_supervision_simple_activate(chat_id:str,body:SimpleSupervisorActivation,request:Request):
+    """Bind then grant from reusable owner policy; never send inline."""
+    if body.user_confirmed is not True:raise Conflict('Explicit owner confirmation required')
+    bridge=app.state.bridge;svc=bridge.supervisor
+    from .agent_runtime_v2 import supervisor_simple as simple
+    from .bridge_transcript import conversation_identity
+    from .central_authorization import Authority,authorize
+    state=svc.read(chat_id)
+    if state['revision']!=body.expected_revision or not simple.is_simple(state) or not state.get('enabled'):
+        raise Conflict('Current active Simple supervisor required')
+    authorization=authorize(
+        chat_id=chat_id,authority=Authority.AUTOMATION,action="simple.activate",
+        task_id=state.get("task_id",""),task_revision=state.get("revision",0),
+        target=body.expected_url,arguments={
+            "continue_remaining":body.continue_remaining,
+            "expected_target_id":body.expected_target_id or "",
+        },scope="simple_supervisor")
+    if not authorization.allowed:
+        _require_review_owner_ui(request)
+    if state.get('pending_feedback'):raise Conflict('Resolve uncertain feedback before activation')
+    url=bridge.transcript.remote(chat_id)
+    report=bridge.transcript.identity_status(chat_id)
+    if report['report_status']=='conflict':raise Conflict('Resolve identity conflict before activation')
+    if url and url!=body.expected_url:raise Conflict('Saved target changed')
+    if not url and not body.expected_target_id and report.get('candidate_url')!=body.expected_url:
+        raise Conflict('Select the actual existing worker tab or confirm its reported candidate')
+    conversation_identity(body.expected_url)
+    # A stable objective-scoped reservation prevents uncertain open replay.
+    import hashlib
+    op='simple-'+hashlib.sha256((chat_id+':'+state['task_id']+':'+str(state['plan_version'])+':'+body.expected_url).encode()).hexdigest()
+    linked=await execution_supervision_worker_connect(chat_id,SupervisorWorkerConnect(
+        request_id=op,expected_url=body.expected_url,expected_target_id=body.expected_target_id,
+        user_confirmed=True),request)
+    if not linked.get('binding_verified'):
+        return {"state":linked.get('state','connection_required'),"connection":linked,
+                "automatic_status_requests":False,"continuation_authorized":False,"remote_sent":False,
+                "activation_granted":False}
+    current=svc.read(chat_id)
+    if current['revision']!=body.expected_revision or not current.get('enabled') or bridge.transcript.remote(chat_id)!=body.expected_url:
+        raise Conflict('Supervisor changed during connection; refresh before granting')
+    if not current.get('automatic_feedback'):
+        current=svc.configure(chat_id,current['revision'],automatic_feedback=True)
+    current=svc.configure_status_requests(chat_id,current['revision'],body.expected_url,True,
+                                         continue_remaining=body.continue_remaining)
+    grant=svc.status_request_grant(current)
+    return {"state":"monitoring","revision":current['revision'],"connection":linked,
+            "automatic_status_requests":bool(grant),"continuation_authorized":bool((grant or {}).get('continue_remaining')),
+            "activation_granted":bool(grant),"remote_sent":False,
+            "authorization":authorization.public()}
+
+class SupervisorRemoteOwnerRequest(BaseModel):
+    expected_revision:int=Field(ge=1)
+    operation:Literal["share_review","confirm_review"]
+    connector_fingerprint:str=Field(pattern=r"^[a-f0-9]{64}$")
+
+class SupervisorReviewerSend(BaseModel):
+    expected_revision:int=Field(ge=1)
+    connector_fingerprint:str=Field(pattern=r"^[a-f0-9]{64}$")
+
+class SupervisorRemoteOwnerComplete(BaseModel):
+    ticket:str=Field(pattern=r"^[a-f0-9]{64}$")
+    code:str=Field(pattern=r"^[0-9]{6}$")
+
+@app.get('/api/chats/{chat_id}/supervision/reviewer-candidates')
+async def execution_supervision_reviewer_candidates(chat_id:str):
+    from .agent_runtime_v2.supervisor_reviewer import reviewer_candidates
+    return {"reviewers":reviewer_candidates(app.state.bridge.supervisor,chat_id)}
+
+
+@app.post('/api/chats/{chat_id}/supervision/reviewer-create')
+async def execution_supervision_reviewer_create(chat_id:str,body:SupervisorReviewerCreate):
+    from .agent_runtime_v2.supervisor_reviewer import create_reviewer
+    result=await create_reviewer(app.state.bridge,chat_id,body.expected_revision,body.request_id,body.user_confirmed,body.mode,body.target)
+    from .agent_runtime_v2.supervisor_sessions import paired_identity
+    return {**result,"identity_exchange":paired_identity(app.state.bridge.supervisor,chat_id)}
+
+@app.post('/api/chats/{chat_id}/supervision/autonomous-handoff')
+async def execution_supervision_autonomous_handoff(chat_id:str,body:SupervisorAutonomousHandoff):
+    if body.user_confirmed is not True:
+        raise ValueError('The current user request must explicitly authorize autonomous advisory handoff')
+    from .agent_runtime_v2.supervisor_reviewer import create_reviewer
+    supervisor=app.state.bridge.supervisor
+    state=supervisor.enable_autonomous_handoff(chat_id,body.expected_revision)
+    reviewer=await create_reviewer(app.state.bridge,chat_id,state['revision'],body.request_id,True)
+    from .agent_runtime_v2.supervisor_sessions import paired_identity
+    return {**reviewer,"worker_chat_id":chat_id,"autonomous_handoff":True,
+            "identity_exchange":paired_identity(supervisor,chat_id),
+            "execution_authorized":False,"continuation_authorized":False}
+
+@app.post('/api/chats/{chat_id}/supervision/reviewer-observe')
+async def execution_supervision_reviewer_observe(chat_id:str):
+    from .agent_runtime_v2.supervisor_reviewer import observe_reviewer
+    result=await observe_reviewer(app.state.bridge,chat_id)
+    from .agent_runtime_v2.supervisor_sessions import paired_identity
+    return {**result,"identity_exchange":paired_identity(app.state.bridge.supervisor,chat_id)}
+
+@app.post('/api/chats/{chat_id}/supervision/reviewer-send')
+async def execution_supervision_reviewer_send(chat_id:str,body:SupervisorReviewerSend):
+    from .agent_runtime_v2.supervisor_reviewer_delivery import send_review
+    return await send_review(app.state.bridge,chat_id,body.expected_revision,body.connector_fingerprint)
+
+@app.post('/api/chats/{chat_id}/supervision/reviewer-collect')
+async def execution_supervision_reviewer_collect(chat_id:str):
+    from .agent_runtime_v2.supervisor_reviewer_delivery import observe_review
+    return await observe_review(app.state.bridge,chat_id)
+
+@app.get('/api/supervisor/remote-owner/status')
+async def execution_supervision_remote_owner_status():
+    from .agent_runtime_v2.supervisor_remote_owner import status
+    return await asyncio.to_thread(status)
+
+@app.post('/api/chats/{chat_id}/supervision/remote-owner-request')
+async def execution_supervision_remote_owner_request(chat_id:str,body:SupervisorRemoteOwnerRequest):
+    from .agent_runtime_v2.supervisor_remote_owner import request
+    return await asyncio.to_thread(request,app.state.bridge.supervisor,chat_id,
+        body.expected_revision,body.operation,body.connector_fingerprint)
+
+@app.get('/api/supervisor/remote-owner/tickets/{ticket}')
+async def execution_supervision_remote_owner_ticket(ticket:str):
+    from .agent_runtime_v2.supervisor_remote_owner import ticket_view
+    return await asyncio.to_thread(ticket_view,ticket)
+
+@app.post('/api/supervisor/remote-owner/complete')
+async def execution_supervision_remote_owner_complete(body:SupervisorRemoteOwnerComplete):
+    # This is reached by the HTTPS human confirmation form, not an MCP tool.
+    # The protected broker independently verifies the enrolled factor. The
+    # ordinary Hub key, an OAuth grant or a boolean is never owner proof.
+    from .agent_runtime_v2.supervisor_remote_owner import complete
+    return await asyncio.to_thread(complete,app.state.bridge.supervisor,body.ticket,body.code)
+
 
 # Owner-approved frozen Safe Mode is managed by an independent offline runtime.
 SAFE_MODE_ROOT = Path('E:/AI/safe-mode')
@@ -257,8 +957,10 @@ async def owner_permission_status(chat_id: str = ''):
     # STATUS ONLY. MCP/agent/Guard have no permission-write API.
     from .owner_policy import BrokerReadOnly, public_status
     from .owner_broker import owner_status, owner_snapshot
+    from .central_authorization import policy_capabilities
     status = public_status(owner_snapshot(chat_id), chat_id)
-    return {**status, 'broker': owner_status()}
+    return {**status, 'broker': owner_status(),
+            'capabilities':policy_capabilities(chat_id)}
 
 
 @app.post('/api/lifecycle/shutdown')
@@ -517,6 +1219,10 @@ async def review(task_id: str,body: Review):
         raise Conflict('Task is not awaiting this revision of review')
     if body.decision=='request_changes' and any(a['state']=='pending' for a in store.actions(task_id)):
         raise Conflict('Reconcile uncertain actions before resuming this task')
+    if body.decision=='request_changes':
+        exact=store.latest_event(task_id,'director_exact_command')
+        if exact:
+            raise Conflict('Use direct_command_correct for normal exact commands or selfdevelop_command_correct for SelfDevelop exact commands; provide the corrected command explicitly')
     checks=engine.verify(task)
     if body.decision=='approve' and any(not c['passed'] for c in checks):
         raise Conflict('Acceptance criteria still fail')
@@ -948,6 +1654,15 @@ async def selfdevelop_command_correct(chat_id:str,body:SelfDevelopCorrection):
     if task['state']=='queued':engine.enqueue(task['id'])
     return public_task(task)
 
+@app.post('/api/chats/{chat_id}/direct-command/correct')
+async def mcp_direct_command_correct(chat_id:str,body:SelfDevelopCorrection):
+    if conversations().mode_status(chat_id)['mode']!='normal':
+        raise Conflict('Normal direct command correction requires normal chat mode')
+    from .development.commands import correct
+    task=correct(store,chat_id,**body.model_dump(),normal_direct=True)
+    if task['state']=='queued':engine.enqueue(task['id'])
+    return public_task(task)
+
 @app.post('/api/selfdevelop/start')
 async def selfdevelop_start(body:SelfDevelopStart):
     from .development.selfdevelop import SelfDevelop
@@ -1253,6 +1968,39 @@ async def chat_connection_save(chat_id:str,body:ChatConnectionInput):
             return result
         return bridge.transcript.configure(chat_id,**body.model_dump())
 
+class ChatConnectionTabInput(BaseModel):
+    tab_id:str=Field(min_length=1,max_length=200)
+    expected_url:str=Field(min_length=1,max_length=600)
+
+
+@app.get('/api/chats/{chat_id}/connection/tabs')
+async def chat_connection_tabs(chat_id:str):
+    from .bridge_transcript import existing_conversation_tabs
+    bridge=app.state.bridge
+    bridge.transcript.connection(chat_id)
+    return {"items":existing_conversation_tabs(await bridge.bridge.browser.identity_inventory()),
+            "read_only":True,"connected":False}
+
+
+@app.post('/api/chats/{chat_id}/connection/tab')
+async def chat_connection_select_tab(chat_id:str,body:ChatConnectionTabInput):
+    from .bridge_transcript import selected_conversation_url
+    bridge=app.state.bridge
+    async with engine.lock:
+        current=bridge.transcript.connection(chat_id)
+        if bridge.state.get('chat_id')==chat_id and (
+                bridge.state.get('enabled') or bridge.state.get('pending_outbound_text')):
+            raise Conflict('Stop active handoff and reconcile any uncertain send before changing its connection')
+        url=selected_conversation_url(await bridge.bridge.browser.tabs(),body.tab_id,body.expected_url)
+        if current["url"] and current["url"]!=url:
+            raise Conflict("Existing link differs; use explicit connection reconfiguration")
+        result=bridge.transcript.configure(chat_id,url=url)
+        if bridge.state.get('chat_id')==chat_id:
+            bridge.state['chat_id']=None
+            bridge.save()
+        return {**result,"remote_sent":False,"source":"user_selected_existing_tab"}
+
+
 class InputPreference(BaseModel):
     mode:Literal['auto','quiet','physical']
 
@@ -1329,28 +2077,70 @@ class MCPObservation(BaseModel):
     payload:dict
 
 class MCPConversationMessage(BaseModel):
+    parent_message_id:str|None=None
     project_id:str
-    conversation_key:str
+    conversation_key:str|None=None
     message_id:str
     text:str
     speaker:Literal['user','chatgpt']
     conversation_url:str|None=None
+    local_chat_id:str|None=Field(default=None,pattern=r'^[a-f0-9]{32}$')
+    # Internal gateway-derived correlation, never exposed as an MCP tool argument.
+    mcp_session_key:str|None=Field(default=None,pattern=r'^[a-f0-9]{64}$')
+
+
+class MCPConversationLocatorTest(BaseModel):
+    chat_id:str=Field(pattern=r'^[a-f0-9]{32}$')
+    mcp_session_key:str=Field(pattern=r'^[a-f0-9]{64}$')
+    window_task_id:str=Field(pattern=r'^[a-f0-9]{32}$')
+    search_task_id:str=Field(pattern=r'^[a-f0-9]{32}$')
+    opened_task_id:str=Field(pattern=r'^[a-f0-9]{32}$')
+    query:str=Field(min_length=24,max_length=240)
+    opened_marker:str|None=Field(default=None,min_length=24,max_length=240)
+
+@app.post('/api/mcp/conversation-locator-test')
+async def mcp_conversation_locator_test(body:MCPConversationLocatorTest):
+    from .mcp_locator import resolve
+    return resolve(store,body.chat_id,body.mcp_session_key,body.window_task_id,body.search_task_id,
+                   body.opened_task_id,body.query,body.opened_marker)
+
 
 @app.post('/api/mcp/conversation-message')
 async def mcp_conversation_message(body:MCPConversationMessage):
     if not body.message_id.strip() or not body.text.strip():raise ValueError('Message ID and text are required')
-    from .bridge_transcript import mcp_conversation_url
-    url=mcp_conversation_url(body.conversation_key,body.conversation_url)
+    from .bridge_transcript import mcp_conversation_url, IDENTITY_PROMPT, parse_identity_report
     transcript=app.state.bridge.transcript
-    # Reject a conflicting saved URL before creating a local conversation.
-    if url:
-        linked=transcript.local(url)
-        if linked:
-            with store.connect() as db:
-                binding=db.execute('SELECT chat_id FROM external_chat_bindings WHERE conversation_key=?',(body.conversation_key.strip(),)).fetchone()
-            if not binding or binding[0]!=linked:
-                raise Conflict('Conversation URL is already bound; use the existing conversation key')
-    chat=conversations().create(body.project_id,title=body.text[:80],conversation_key=body.conversation_key)
+    report=parse_identity_report(body.text) if body.speaker=='chatgpt' else None
+    if body.local_chat_id is not None:
+        chat=conversations().get(body.local_chat_id)
+        if chat['project_id']!=body.project_id or body.speaker!='chatgpt' or body.conversation_url is not None:
+            raise Conflict('Existing assistant reply and matching project required; no URL binding')
+        with store.connect() as db:
+            binding=db.execute('SELECT conversation_key FROM external_chat_bindings WHERE chat_id=?',(chat['id'],)).fetchone()
+            parent=db.execute("SELECT id,dedupe_key FROM bridge_messages WHERE chat_id=? AND speaker='user' ORDER BY rowid DESC LIMIT 1",(chat['id'],)).fetchone()
+            prior=db.execute('SELECT text,speaker FROM bridge_messages WHERE dedupe_key=?',(chat['id']+':mcp-message:'+body.message_id,)).fetchone()
+        if (not binding or transcript.connection(chat['id'])['transport']!='mcp'
+                or (body.conversation_key is not None and binding[0]!=body.conversation_key.strip())
+                or not parent or not body.parent_message_id
+                or body.parent_message_id not in (parent[0],(parent[1] or '').removeprefix(chat['id']+':mcp-message:'))):
+            raise Conflict('Exact existing MCP chat and latest mirrored user parent required')
+        if prior and (prior[0]!=body.text or prior[1]!=body.speaker):raise Conflict('Message identity reused')
+        if report and report.get('local_chat_id') not in (None,chat['id']):raise Conflict('Identity report refers to a different local chat')
+        if body.mcp_session_key:
+            correlated=conversations().create(body.project_id,conversation_key=binding[0],mcp_session_key=body.mcp_session_key)
+            if correlated['id']!=chat['id']:raise Conflict('MCP reply session differs from exact local chat')
+        url=None
+    else:
+        if not body.conversation_key and not body.mcp_session_key:raise ValueError('Initial correspondence requires a stable conversation key or authenticated MCP session correlation')
+        url=mcp_conversation_url(body.conversation_key or '',body.conversation_url)
+        if url and not body.mcp_session_key:
+            linked=transcript.local(url)
+            if linked:
+                with store.connect() as db:
+                    binding=db.execute('SELECT chat_id FROM external_chat_bindings WHERE conversation_key=?',(body.conversation_key.strip(),)).fetchone()
+                if not binding or binding[0]!=linked:raise Conflict('Conversation URL is already bound; use the existing conversation key')
+        chat=conversations().create(body.project_id,title=body.text[:80],conversation_key=body.conversation_key,
+                                    mcp_session_key=body.mcp_session_key,mcp_url=url if body.mcp_session_key else None)
     state=app.state.bridge.state
     if state.get('chat_id')==chat['id'] and (state.get('enabled') or state.get('pending_outbound_text')):
         if transcript.connection(chat['id'])['transport']!='mcp' or (url and transcript.remote(chat['id'])!=url):
@@ -1358,8 +2148,29 @@ async def mcp_conversation_message(body:MCPConversationMessage):
     if url:transcript.bind_mcp_url(chat['id'],url)
     else:transcript.configure(chat['id'],transport='mcp')
     transcript.append(chat['id'],body.speaker,'user_to_chatgpt' if body.speaker=='user' else 'chatgpt_to_agent',body.text,key='mcp-message:'+body.message_id)
-    return {'chat_id':chat['id'],'recorded':True,'continue_in_this_chat':True,
+    identity=transcript.identity_status(chat['id'])
+    from .agent_runtime_v2.supervisor_sessions import paired_identity
+    from . import __version__
+    supervisor=app.state.bridge.supervisor
+    supervision=supervisor.read(chat['id'])
+    from .agent_runtime_v2 import supervisor_simple as simple
+    if body.speaker=='chatgpt' and report is None and simple.is_simple(supervision):
+        try:supervision=simple.ingest_mcp(supervisor,chat['id'],body.message_id,body.parent_message_id)
+        except Conflict:supervision=supervisor.read(chat['id'])
+    return {'mission_contract':simple.contract(supervision) if simple.is_simple(supervision) else None,
+            'chat_id':chat['id'],'recorded':True,'continue_in_this_chat':True,
+            'runtime_version':__version__,
+            'identity_exchange':paired_identity(supervisor,chat['id'],supervision) if supervision.get('revision') else None,
             'conversation_url':transcript.remote(chat['id']),
+            'conversation_identity':identity,
+            'mcp_session_correlation':{
+                'metadata_received':bool(body.mcp_session_key),
+                'bound':identity['mcp_session_correlated'],
+                'current_request_matched':bool(body.mcp_session_key and identity['mcp_session_correlated']),
+                'canonical_url_available':bool(transcript.remote(chat['id'])),
+                'authorization_granted':False},
+            'identity_prompt':IDENTITY_PROMPT if not identity['verified'] else None,
+            'identity_report_context':transcript.identity_report_context(chat['id']),
             'feedback_connection':'url_saved_not_connected' if transcript.remote(chat['id']) else 'url_required'}
 
 @app.post('/api/chats/{chat_id}/mcp-observation')
@@ -1481,7 +2292,9 @@ async def gpt_new_conversation(body:GPTListen):
             await asyncio.wait_for(controller.select_context(chat['id']),45)
             return await controller.listen(body.project_id,body.max_steps,chat_id=chat['id'],already_locked=True)
         except Exception as exc:
-            detail=str(exc) or 'Browser setup timed out. Inspect the newly opened ChatGPT tab and complete login if required; no automatic retry was made.'
+            stage=getattr(controller.bridge,'opening_stage','unknown')
+            detail=str(exc) or ('Browser setup timed out at '+stage+'. Inspect the existing ChatGPT tab; no automatic retry was made.')
+            controller.state['play_setup_stage']=stage
             if controller.state.get('phase')!='send_uncertain':controller.state.update(enabled=False,phase='connection_attention',error=detail)
             controller.save()
             controller.transcript.append(chat['id'],'local_agent','agent_status','PLAY setup requires attention: '+detail,status='needs_review')

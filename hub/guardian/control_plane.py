@@ -40,6 +40,39 @@ def version_only_pyproject_change(before: bytes, after: bytes) -> bool:
         project.pop('version')
     return old==new
 
+def classify_changes(live, source, files):
+    """Describe release content independently of the installer used for it."""
+    kinds=set()
+    for rel in files:
+        previous=safe(live,rel)
+        if not previous.is_file():kinds.add('added_file')
+        elif previous.read_bytes()!=safe(source,rel).read_bytes():kinds.add('code_or_config')
+        if rel=='requirements.lock.txt':kinds.add('environment')
+        elif rel=='pyproject.toml':
+            if previous.is_file() and version_only_pyproject_change(previous.read_bytes(),safe(source,rel).read_bytes()):
+                kinds.add('version')
+            else:kinds.add('environment')
+        elif rel.startswith('hub/development/') or rel.startswith('hub/guardian/'):
+            kinds.add('self_development')
+        elif rel.startswith('guard_runtime/'):
+            kinds.add('guard_release')
+    return sorted(kinds)
+
+def prepare_environment(root, job, lock_bytes):
+    """Build the next interpreter outside the active environment."""
+    uv=root/'tools'/'uv'/'uv.exe'
+    base=Path(getattr(sys,'_base_executable',sys.executable)).resolve()
+    if not uv.is_file() or not base.is_file():
+        raise ValueError('Pinned uv and base Python are required for dependency updates')
+    lock=job/'environment.lock.txt'
+    lock.write_bytes(lock_bytes)
+    target=job/'environment'
+    python=target/'Scripts'/'python.exe'
+    subprocess.run([str(uv),'venv','--python',str(base),str(target)],check=True,timeout=180)
+    subprocess.run([str(uv),'pip','sync','--python',str(python),str(lock)],check=True,timeout=900)
+    if not python.is_file():raise RuntimeError('Prepared interpreter missing')
+    return {'python':str(python),'python_sha256':sha(python.read_bytes()),'lock_sha256':sha(lock_bytes)}
+
 def stage(root,live,source,files,evidence,ports=(8876,8897)):
     root=Path(root).resolve();live=Path(live).resolve();source=Path(source).resolve()
     if not evidence.get('verified'):raise ValueError('Verified candidate tests required')
@@ -47,7 +80,9 @@ def stage(root,live,source,files,evidence,ports=(8876,8897)):
         data=safe(source,rel).read_bytes()
         if sha(data)!=digest:raise ValueError('Candidate changed')
         if rel.endswith('.py'):ast.parse(data,filename=rel)
+    kinds=classify_changes(live,source,files)
     # Dependency/environment replacement requires an independently prepared venv.
+    needs_environment=False
     for rel in ('requirements.lock.txt','pyproject.toml'):
         if rel in files:
             baseline=safe(live,rel)
@@ -55,7 +90,9 @@ def stage(root,live,source,files,evidence,ports=(8876,8897)):
                 raise ValueError('Dependency metadata missing from live environment')
             old=baseline.read_bytes();new=safe(source,rel).read_bytes()
             if old!=new and (rel!='pyproject.toml' or not version_only_pyproject_change(old,new)):
-                raise ValueError('Dependency changes need a separately prepared environment')
+                needs_environment=True
+    if needs_environment and not safe(source,'requirements.lock.txt').is_file():
+        raise ValueError('Candidate dependency lock missing')
     parent=root/'control-plane-updates';parent.mkdir(exist_ok=True)
     identifier=uuid.uuid4().hex;job=parent/identifier;job.mkdir()
     changes=[]
@@ -68,9 +105,12 @@ def stage(root,live,source,files,evidence,ports=(8876,8897)):
                 p=safe(job/folder,rel);p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(data)
         changes.append({'path':rel,'old':sha(old) if old is not None else None,'new':digest})
     if not changes:raise ValueError('No changes to stage')
+    environment=None
+    if needs_environment:
+        environment=prepare_environment(root,job,safe(source,'requirements.lock.txt').read_bytes())
     (job/'supervisor.py').write_bytes(Path(__file__).read_bytes())
-    manifest={'id':identifier,'live':str(live),'root':str(root),'python':sys.executable,'runtime_python':str(Path(getattr(sys,'_base_executable',sys.executable)).resolve()),
-              'ports':list(ports),'changes':changes,'supervisor_sha256':sha((job/'supervisor.py').read_bytes())}
+    manifest={'id':identifier,'live':str(live),'root':str(root),'kinds':kinds,'verified_candidate':True,'python':sys.executable,'runtime_python':str(Path(getattr(sys,'_base_executable',sys.executable)).resolve()),
+              'ports':list(ports),'changes':changes,'environment':environment,'supervisor_sha256':sha((job/'supervisor.py').read_bytes())}
     atomic(job/'manifest.json',manifest)
     atomic(job/'status.json',{'state':'PREPARED','id':identifier})
     return {'id':identifier,'state':'PREPARED','changed_paths':[c['path'] for c in changes]}
@@ -79,11 +119,32 @@ def read(job):
     manifest=json.loads((job/'manifest.json').read_text())
     if manifest['id']!=job.name:raise ValueError('Release identity mismatch')
     if sha((job/'supervisor.py').read_bytes())!=manifest['supervisor_sha256']:raise ValueError('Supervisor changed')
+    environment=manifest.get('environment')
+    if environment:
+        if sha((job/'environment.lock.txt').read_bytes())!=environment['lock_sha256']:
+            raise ValueError('Prepared dependency lock changed')
+        python=Path(environment['python'])
+        if not python.resolve().is_relative_to(job.resolve()) or sha(python.read_bytes())!=environment['python_sha256']:
+            raise ValueError('Prepared interpreter changed')
     for c in manifest['changes']:
         for version in ('new','old'):
             if c[version] and sha(safe(job/version,c['path']).read_bytes())!=c[version]:
                 raise ValueError('Release backup/content changed')
     return manifest
+
+def owner_environment_selected(manifest):
+    environment=manifest.get('environment')
+    if not environment:return True
+    home=Path(os.environ.get('MELLOW_GUARD_HOME',str(Path(os.environ.get('PROGRAMDATA','C:/ProgramData'))/'MellowGuard')))
+    config=home/'current.json'
+    if not config.is_file():return False
+    journal=home/'history'/('hub-python-'+manifest['id']+'.json')
+    if not journal.is_file():return False
+    transition=json.loads(journal.read_text(encoding='utf-8'))
+    if transition.get('state')!='SELECTED' or transition.get('prepared_python')!=environment['python']:
+        return False
+    selected=json.loads(config.read_text(encoding='utf-8')).get('hub_python')
+    return bool(selected) and Path(selected).resolve()==Path(environment['python']).resolve()
 
 def record(job,state,**fields):
     old=json.loads((job/'status.json').read_text())
@@ -134,7 +195,9 @@ class Services:
             try:
                 args=p.cmdline()
                 if p.pid==os.getpid() or not args:continue
-                if Path(p.exe()).resolve() not in {Path(self.m['python']).resolve(),Path(self.m.get('runtime_python',self.m['python'])).resolve()}:continue
+                accepted={Path(self.m['python']).resolve(),Path(self.m.get('runtime_python',self.m['python'])).resolve()}
+                if self.m.get('environment'):accepted.add(Path(self.m['environment']['python']).resolve())
+                if Path(p.exe()).resolve() not in accepted:continue
                 if Path(p.cwd()).resolve()!=Path(self.m['live']).resolve():continue
                 if 'hub.app:app' in args or 'hub.mcp_gateway:app' in args or ('-m' in args and 'hub.mcp_gateway' in args):result.append(p)
             except (psutil.Error,OSError):continue
@@ -150,7 +213,7 @@ class Services:
     def gateway_managed_by_hub(self):
         config=Path(self.m['root'])/'state'/'relay.json'
         return config.is_file() and bool(json.loads(config.read_text(encoding='utf-8')).get('enabled'))
-    def start(self):
+    def start(self,python=None):
         import psutil
         if self.owned():raise RuntimeError('Existing owned services still running')
         env=os.environ.copy();env['LOCAL_AGENT_ROOT']=self.m['root'];env['PYTHONUTF8']='1'
@@ -167,7 +230,7 @@ class Services:
         log.parent.mkdir(parents=True,exist_ok=True)
         with log.open('ab') as output:
             for args in commands:
-                p=subprocess.Popen([self.m['python'],*args],cwd=self.m['live'],env=env,
+                p=subprocess.Popen([python or self.m['python'],*args],cwd=self.m['live'],env=env,
                     stdin=subprocess.DEVNULL,stdout=output,stderr=output,
                     creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
                 self.started.append((p.pid,psutil.Process(p.pid).create_time()))
@@ -196,6 +259,8 @@ class Services:
 
 def activate(job,driver=None,recover=False):
     job=Path(job);m=read(job);driver=driver or Services(m)
+    if m.get('environment') and not recover and not owner_environment_selected(m):
+        raise ValueError('Dependency environment activation requires owner hub_python handover')
     # All updaters use the same OS-owned fence, outside the replaceable source.
     import msvcrt
     lock=job.parent/'update.lock'
@@ -215,13 +280,16 @@ def activate(job,driver=None,recover=False):
             record(job,'STOPPING');driver.stop()
             if recover:raise RuntimeError('Recovering interrupted update')
             record(job,'INSTALLING');install(job,m)
-            record(job,'STARTING');driver.start()
+            record(job,'STARTING');driver.start(m['environment']['python'] if m.get('environment') else m['python'])
             if not driver.healthy():raise RuntimeError('Updated services failed health check')
             return record(job,'ACTIVE_VERIFIED')
         except Exception as exc:
             record(job,'ROLLING_BACK',error=str(exc))
             try:
-                driver.stop();install(job,m,rollback=True);driver.start()
+                driver.stop();install(job,m,rollback=True)
+                if m.get('environment') and owner_environment_selected(m):
+                    return record(job,'RECOVERY_REQUIRED',rollback_error='Owner must restore previous Guard hub_python before recovery completion')
+                driver.start(m['python'])
                 if not driver.healthy():raise RuntimeError('Previous services failed health check')
                 return record(job,'ROLLED_BACK')
             except Exception as rollback:

@@ -14,10 +14,14 @@ class Work(QRunnable):
 class HealthPanel(QDialog):
  summary=Signal(str)
  mcp_status=Signal(bool,str)
+ shutdown_complete=Signal()
  def __init__(self,parent=None):
   super().__init__(parent);self.setWindowTitle('MellowCodex — בריאות ושירותים');self.resize(1050,700);self.setLayoutDirection(Qt.RightToLeft)
   self.setStyleSheet('QDialog {background:#f5f7fb;color:#172033} QLabel,QTableWidget,QTextEdit,QComboBox {color:#172033;background:white} QPushButton {color:#172033;background:#e6edf8;padding:8px;border:1px solid #b8c8df;border-radius:5px} QPushButton:disabled {color:#8893a5} QHeaderView::section {color:#172033;background:#e6edf8;padding:5px}')
   box=QVBoxLayout(self);self.banner=QLabel('מצב לא ידוע — טרם נבדק');self.banner.setWordWrap(True);box.addWidget(self.banner)
+  self.shutdown_progress=QLabel();self.shutdown_progress.setTextFormat(Qt.PlainText)
+  self.shutdown_progress.setStyleSheet('padding: 12px; background: #e6edf8; border-radius: 6px;')
+  self.shutdown_progress.hide();box.addWidget(self.shutdown_progress)
   from .i18n import t
   from PySide6.QtCore import QLocale
   language=QLocale.system().name().split('_')[0]
@@ -58,6 +62,8 @@ class HealthPanel(QDialog):
   def failed(error):
    self.workers.remove(task)
    if generation!=self.generation:return
+   if self.shutdown_progress.isVisible():
+    self.shutdown_progress.setText('כיבוי MellowCodex\nלא ניתן היה לקבל עדכון על הכיבוי. הממשק נשאר פתוח.')
    self.busy=False;self.enable(True);self.banner.setText('בדיקה/פעולה נכשלה: '+error);self.summary.emit('⚠ בריאות: נדרשת בדיקה')
   task.events.done.connect(done);task.events.failed.connect(failed);QThreadPool.globalInstance().start(task)
  def enable(self,yes):
@@ -118,8 +124,10 @@ class HealthPanel(QDialog):
   if item:
    index=self.target.findData(item.data(Qt.UserRole))
    if index>=0:self.target.setCurrentIndex(index)
- def act(self,action,service=None):
-  if self.busy:return
+ def act(self,action,service=None,close_on_success=False):
+  if self.busy:
+   self.banner.setText('פעולת שירות קודמת עדיין מתבצעת; הכיבוי לא נשלח.')
+   self.show();self.raise_();return
   service=service or self.target.currentData()
   if action=='Check' and service not in ('mcp','all','relay'):self.refresh();return
   if action=='Reset':
@@ -140,6 +148,9 @@ class HealthPanel(QDialog):
    if QMessageBox.question(self,'השפעה על עבודות','כיבוי כלל השירותים עשוי להפסיק '+str(count)+' משימות. האם להמשיך?',QMessageBox.Yes|QMessageBox.No,QMessageBox.No)!=QMessageBox.Yes:return
    confirm=True
   else:confirm=False
+  self.close_on_stop=close_on_success and action=='Stop' and service=='all'
+  self.shutdown_progress.setVisible(self.close_on_stop)
+  if self.close_on_stop:self.shutdown_progress.setText('כיבוי MellowCodex\nשולח בקשת עצירה למבצע המקומי…')
   self.generation+=1;self.busy=True;self.enable(False);self.banner.setText('הפעולה נשלחת למבצע מקומי מתמשך…')
   self.dispatch(lambda:health.submit(action,service,uuid.uuid4().hex,confirm),self.accepted)
  def power_action(self,action):
@@ -178,13 +189,28 @@ class HealthPanel(QDialog):
   if self.last_check and time.time()-self.last_check>60:
    self.summary.emit('⚠ נתוני בריאות ישנים — יש לרענן');self.banner.setToolTip('גיל הראיות: '+str(int(time.time()-self.last_check))+' שניות')
  def progress(self,result):
+  if getattr(self,'close_on_stop',False):
+   phase={'queued':'ממתין לביצוע','running':'עצירת שירותים ובדיקת בעלות','completed':'עצירת השירותים אומתה. סוגר את הממשק…','failed':'הכיבוי נכשל. הממשק נשאר פתוח.'}.get(result['state'],result['state'])
+   if result['state']=='running' and result.get('phase')=='postconditions':phase='פקודת העצירה הסתיימה. מאמת את מצב השירותים…'
+   rows={row['id']:row for row in (result.get('result') or {}).get('services',[])}
+   lines=['כיבוי MellowCodex',phase,'']
+   for key in health.lifecycle_targets('Stop','all'):
+    row=rows.get(key)
+    if row and (row.get('port_open') or row.get('process_exists')):status='עדיין פעיל לפי הבדיקה האחרונה'
+    elif row and row.get('state') in ('stopped','idle'):status='עצירה אומתה'
+    else:status='ממתין לאימות'
+    lines.append(health.LABELS[key][0]+'  ·  '+status)
+   self.shutdown_progress.setText('\n'.join(lines))
   self.banner.setText('פעולה '+result['id']+' — '+result['state']+'\n'+result.get('reason',''));self.detail.setPlainText(json.dumps(result,ensure_ascii=False,indent=2))
   if result['state'] not in ('queued','running'):
    self.job=None;self.busy=False;self.enable(True)
+   close_on_stop=getattr(self,'close_on_stop',False)
+   self.close_on_stop=False
    if result.get('result'):
     self.render(result['result'])
     self.banner.setText(result['id']+' / '+result['state']+'\n'+self.banner.text())
     self.detail.setPlainText(json.dumps(result,ensure_ascii=False,indent=2))
+   if close_on_stop and result['state']=='completed':self.shutdown_complete.emit()
  def open(self):
   self.show();self.raise_();self.activateWindow();self.refresh()
 def main():

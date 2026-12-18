@@ -6,11 +6,14 @@ from pathlib import Path
 from typing import Literal
 from urllib.parse import urlsplit
 import httpx
-from fastapi import FastAPI,HTTPException
+from fastapi import FastAPI,HTTPException,Request
 from fastapi.responses import HTMLResponse,RedirectResponse,FileResponse
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.context import Context
+from mcp.server.auth.middleware.auth_context import get_access_token
 from mcp.server.auth.settings import AuthSettings,ClientRegistrationOptions,RevocationOptions
+from mcp.server.auth.routes import build_metadata
+from pydantic import AnyHttpUrl
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import ToolAnnotations,CallToolResult,TextContent,ImageContent
 from . import __version__,mcp_auth as auth
@@ -215,10 +218,148 @@ async def task_handoff_cancel(source_chat:str,target_chat:str,handoff_id:str,bac
     """Original chat: cancel an unaccepted Handoff when its one-time token was lost or the destination changed. A cancelled Handoff cannot transfer work; prepare a fresh one. Accepted transfers cannot be cancelled."""
     return await local('/api/task-handoff/cancel',dict(source_chat=ident(source_chat),target_chat=ident(target_chat),handoff_id=ident(handoff_id),backend=backend),timeout=30)
 
+_IDENTITY_PROBE_FIELDS = (
+    "openai/session", "openai/subject", "openai/conversation_id",
+    "openai/conversationId", "openai/project_id", "openai/projectId",
+    "openai/conversation_url", "openai/conversationUrl",
+)
+_IDENTITY_PROBE_PREFIX = "mcp-identity-probe:"
+
+
+def _identity_request_metadata(ctx):
+    """Extract request metadata in memory; callers must allowlist outputs."""
+    from collections.abc import Mapping
+    source = None
+    meta = None
+    request_context = None
+    if ctx is not None:
+        try:
+            request_context = ctx.request_context
+        except (AttributeError, ValueError):
+            pass
+        if request_context is not None:
+            meta = getattr(request_context, "meta", None)
+            if meta is not None:
+                source = "request_context.meta"
+        if meta is None:
+            meta = getattr(ctx, "meta", None)
+            if meta is not None:
+                source = "context.meta"
+    if meta is None:
+        fields = {}
+    elif isinstance(meta, Mapping):
+        fields = meta
+    elif callable(getattr(meta, "model_dump", None)):
+        fields = meta.model_dump(by_alias=True, exclude_none=True)
+    else:
+        fields = {}
+    if not isinstance(fields, Mapping):
+        fields = {}
+    return fields,meta is not None,source,request_context is not None
+
+
+def _identity_field_present(fields,key):
+    return (isinstance(fields.get(key),str) and 0<len(fields[key])<=4096 and bool(fields[key].strip()))
+
+
+def _mcp_session_key(ctx):
+    """Correlation only, scoped to the currently authenticated local connector."""
+    fields,_,_,_=_identity_request_metadata(ctx)
+    if not all(_identity_field_present(fields,k) for k in ("openai/session","openai/subject")):return None
+    connector=auth.authenticated_connector_fingerprint(get_access_token())
+    if not connector:return None
+    material=json.dumps(["mellow-mcp-session-v1",connector,fields["openai/subject"],fields["openai/session"]],ensure_ascii=True,separators=(",",":"))
+    return hashlib.sha256(material.encode("utf-8")).hexdigest()
+
+
+def _identity_probe_result(ctx):
+    fields,metadata_available,source,context_available=_identity_request_metadata(ctx)
+    presence={key:_identity_field_present(fields,key) for key in _IDENTITY_PROBE_FIELDS}
+    session = fields.get("openai/session") if presence["openai/session"] else None
+    fingerprint = hashlib.sha256(session.encode("utf-8")).hexdigest()[:32] if session else None
+    return {
+        "probe_version": 1,
+        "runtime_version": __version__,
+        "request_context_available": context_available,
+        "metadata_available": metadata_available,
+        "metadata_source": source,
+        "fields_present": presence,
+        "session_fingerprint": fingerprint,
+        "session_fingerprint_algorithm": "sha256-128" if fingerprint else None,
+        "url_field_present": presence["openai/conversation_url"] or presence["openai/conversationUrl"],
+        "raw_values_returned": False,
+        "identity_bound": False,
+    }
+
+
+@mcp.tool(annotations=READ)
+async def mcp_identity_probe(ctx:Context=None)->dict:
+    """Read-only diagnostic of the current inbound MCP request. Returns only
+    allowlisted identity-field presence and a truncated SHA-256 fingerprint of
+    openai/session. No browser, raw IDs, credentials, persistence or binding.
+    An anonymous session fingerprint is not a canonical conversation URL."""
+    return _identity_probe_result(ctx)
+
+
+
+@mcp.tool(annotations=READ)
+async def mcp_conversation_locator_test(chat_id:str,window_task_id:str,search_task_id:str,opened_task_id:str,query:str,opened_marker:str|None=None,ctx:Context=None)->dict:
+    """Experimental browser-free locator candidate test. First mirror this user's message with sync_conversation_message, then use existing direct_action list_windows and window_inspect / desktop_action in the native ChatGPT app. Search for a distinctive exact phrase of at least 24 characters from that mirrored user message, review the single search result, open it without submitting anything, and independently inspect the title and matching visible current-chat text. Review list_windows and both inspections with task_review. Pass those three actual same-chat reviewed task IDs, the exact search phrase, and an optional distinct opened_marker already mirrored in this chat. The server checks authenticated MCP session and recorded UI evidence, then reads only the fixed local desktop catalog. Returns a derived locator candidate, not an observed canonical URL, verified binding, or permission. No browser, Codex CLI, network conversation API, credential reads, model, writes or automatic clicks. Do not supply a provider ID or URL. If evidence unavailable or ambiguous, stop with the returned status."""
+    session=_mcp_session_key(ctx)
+    if not session:return {"status":"SESSION_REQUIRED","candidate":None,"identity_bound":False,"authorization_granted":False}
+    return await local('/api/mcp/conversation-locator-test',dict(chat_id=ident(chat_id),mcp_session_key=session,window_task_id=ident(window_task_id),search_task_id=ident(search_task_id),opened_task_id=ident(opened_task_id),query=query,opened_marker=opened_marker))
+
+
+def _locator_workflow(identity,correlation):
+    """Project the existing identity state; never execute or authorize native input."""
+    base={"production_tool":"mcp_conversation_locator",
+          "compatibility_tool":"mcp_conversation_locator_test",
+          "automatic_input":False,"authorization_granted":False}
+    if identity.get("verified") and identity.get("conversation_url"):
+        return {**base,"state":"VERIFIED","url":identity["conversation_url"],
+                "next_action":"Reuse the saved link and local chat; no locator search needed."}
+    if not correlation.get("current_request_matched"):
+        return {**base,"state":"SESSION_REQUIRED",
+                "next_action":"Do not guess an identity. Obtain authenticated MCP session correlation or an exact human-confirmed link."}
+    return {**base,"state":"NATIVE_EVIDENCE_REQUIRED",
+            "required_tools":["direct_action","get_task","task_review","mcp_conversation_locator"],
+            "required_evidence":["list_windows","search window_inspect","opened window_inspect"],
+            "confirmation_required":True,
+            "next_action":"For the authorized locator task, use a distinctive mirrored user phrase and the native ChatGPT application. Respect input mode and existing permissions. Review the three same-chat observations, then invoke the production locator. Stop on ambiguity; save only an exact human-confirmed link using chatgpt_conversation_connection."}
+
+
+@mcp.tool(annotations=READ)
+async def mcp_conversation_locator(chat_id:str,window_task_id:str,search_task_id:str,opened_task_id:str,query:str,opened_marker:str|None=None,ctx:Context=None)->dict:
+    """Production native ChatGPT conversation locator. Use the same authenticated, reviewed-evidence resolver as the compatibility test tool. Requires actual same-chat list_windows, unique exact native search and independently inspected opened-content task IDs, all reviewed, and an exact mirrored user phrase. No automatic clicks, browser, model, guessed identifiers or binding. A unique derived candidate requires human confirmation of the exact URL; only then use existing chatgpt_conversation_connection to save it. Ambiguity or missing evidence blocks."""
+    result=await mcp_conversation_locator_test(chat_id,window_task_id,search_task_id,opened_task_id,query,opened_marker,ctx=ctx)
+    if result.get("candidate"):
+        return {**result,"locator_state":"AWAITING_HUMAN_CONFIRMATION",
+                "confirmation_required":True,"binding_tool":"chatgpt_conversation_connection",
+                "next_action":"Show the exact derived URL and ask the owner to open it and confirm the same conversation before saving. This is not authorization."}
+    return {**result,"locator_state":"BLOCKED","confirmation_required":False,
+            "next_action":"Stop without saving or guessing; resolve the returned evidence blocker before a new attempt."}
+
+
 @mcp.tool(annotations=WRITE)
-async def sync_conversation_message(project_id:str,conversation_key:str,message_id:str,text:str,speaker:Literal['user','chatgpt']='user',conversation_url:str|None=None)->dict:
-    """Mirror the actual user request or your visible reply into the linked local conversation. Call for the first user request BEFORE context reads or tasks, and for subsequent requests and visible replies. Creates ONE local chat automatically, returning chat_id to reuse for every tool. Retain the same conversation_key throughout THIS external chat (provider-prefixed URL/ID, or a newly generated stable key); never reuse keys across unrelated chats. Retain message_id on retries. Send visible text only, never hidden reasoning. This records correspondence, not a command to execute. If the actual ChatGPT conversation URL is available from the user or client, supply conversation_url (exact https://chatgpt.com/c/...); never invent it from a local ID. A saved URL does not enable automatic feedback or change the browser session."""
-    return await local('/api/mcp/conversation-message',dict(project_id=ident(project_id),conversation_key=conversation_key,message_id=message_id,text=text,speaker=speaker,conversation_url=conversation_url))
+async def sync_conversation_message(project_id:str,conversation_key:str|None=None,message_id:str='',text:str='',speaker:Literal['user','chatgpt']='user',conversation_url:str|None=None,parent_message_id:str|None=None,local_chat_id:str|None=None,ctx:Context=None)->dict:
+    """Mirror the actual user request or your visible reply into the linked local conversation. Call for the first user request BEFORE context reads or tasks, and for subsequent requests and visible replies. Creates ONE local chat automatically, returning chat_id to reuse for every tool. Retain the same conversation_key throughout THIS external chat when available; never reuse keys across unrelated chats. Authenticated OpenAI session metadata can recover the same local chat without a supplied key. The opaque session is not a URL or consent. When message_id is omitted, a local key is generated and returned as client_message_id. Reuse that key for retries after receipt; if a response was lost, inspect the transcript before retrying. Retain explicit message_id on retries. Send visible text only, never hidden reasoning. This records correspondence, not a command to execute. For Simple Supervisor report replies, supply parent_message_id from the actual mirrored original user message and append the returned mission_contract JSON to the visible reply. Use the actual client-supplied conversation URL or URL-bearing conversation_key automatically when available, including ChatGPT Project /g/.../c/... routes. Do not ask for a pasted URL when client metadata supplies one. Opaque IDs do not identify a browser conversation; never guess from a local ID or active tab. A saved URL does not enable automatic feedback or change the browser session. If the returned identity_prompt is needed, report actual identity via this tool. If the original key is unavailable, use identity_report_context (project_id, local_chat_id, parent_message_id, speaker=chatgpt), omit conversation_key and conversation_url, and supply message_id and text. No new chat is created. Do not pass a model-reported URL as trusted client metadata. The engine retains it as a candidate until independently bound; it never grants sharing or execution."""
+    # This is a local message idempotency key, never a provider conversation ID.
+    generated=not message_id.strip()
+    if generated:
+        message_id="mcp-auto:"+secrets.token_hex(16)
+    payload=dict(project_id=ident(project_id),conversation_key=conversation_key,message_id=message_id,text=text,speaker=speaker,conversation_url=conversation_url,parent_message_id=parent_message_id,local_chat_id=ident(local_chat_id) if local_chat_id is not None else None)
+    correlation=_mcp_session_key(ctx)
+    if correlation:payload["mcp_session_key"]=correlation
+    result=await local('/api/mcp/conversation-message',payload)
+    if generated:
+        result={**result,"client_message_id":message_id,"message_id_generated":True}
+    identity=result.get("conversation_identity")
+    if isinstance(identity,dict):
+        result={**result,"locator_workflow":_locator_workflow(identity,result.get("mcp_session_correlation") or {})}
+    # Explicit opt-in for a client whose MCP tool catalogue is cached.
+    if message_id.startswith(_IDENTITY_PROBE_PREFIX):
+        result={**result,"mcp_identity_probe":_identity_probe_result(ctx)}
+    return result
 
 @mcp.tool(annotations=WRITE)
 async def skill_fast_install(chat_id:str,slug:str)->dict:
@@ -274,6 +415,14 @@ async def direct_command(chat_id:str,request_id:str,instruction:str,command:str,
         return _normal_direct_conflict(exc, chat_id)
     return await wait_for_task(task['id'])
 
+@mcp.tool(annotations=WRITE)
+async def direct_command_correct(chat_id:str,task_id:str,expected_revision:int,request_id:str,reason:str,command:str,shell:Literal['powershell','cmd']='powershell',timeout:int=60)->dict:
+    """Correct the SAME stopped normal direct-command task with an exact new command. Requires chat ownership, current revision, no pending action and a stable request ID. Inspect its previous action first; this is never an automatic replay."""
+    task=await local('/api/chats/'+ident(chat_id)+'/direct-command/correct',
+                     dict(task_id=ident(task_id),expected_revision=expected_revision,
+                          request_id=request_id,reason=reason,command=command,shell=shell,timeout=timeout))
+    return await wait_for_task(task['id'])
+
 @mcp.tool(annotations=READ)
 async def direct_request_audit(chat_id:str,after:int=0)->dict:
     """Read durable blocked direct-MCP requests and reasons, paginated by sequence. No inference."""
@@ -282,7 +431,13 @@ async def direct_request_audit(chat_id:str,after:int=0)->dict:
 
 @mcp.tool(annotations=WRITE)
 async def direct_action(chat_id:str,request_id:str,instruction:str,tool:str,arguments:dict)->dict:
-    """Direct MCP hands/eyes: execute ONE exact native tool without a local model. Allowed: list_files/read_file/write_file, list_windows/session_status/window_inspect/window_act/focus_window/observe_screen/capture_screenshot/desktop_action, app_find/app_open/app_close, browser_navigate/browser_observe/browser_act/browser_tabs/browser_select_tab/browser_close_tabs, files_list/file_copy/file_share. Use explicit paths, fresh observed handles and IDs, and existing owner permissions. For shell use direct_command. No inference fallback. Poll and review returned evidence; do not replay uncertain effects."""
+    """Direct MCP hands/eyes: execute ONE exact native tool without a local model. Allowed: list_files/read_file/write_file, list_windows/session_status/window_inspect/window_act/focus_window/observe_screen/capture_screenshot/desktop_action, app_find/app_open/app_close, browser_navigate/browser_observe/browser_act/browser_tabs/browser_select_tab/browser_close_tabs, files_list/file_copy/file_share. Use explicit paths, fresh observed handles and IDs, and existing owner permissions. For the embedded browser, browser_navigate supports new_tab/background, browser_select_tab supports show, and browser_act supports reload on a fresh idle target. Use desktop_open(show=false) when necessary; never replay an uncertain tab open. For shell use direct_command. No inference fallback. Poll and review returned evidence; do not replay uncertain effects."""
+    ident(chat_id)
+    from .preferences import input_mode_conflict
+    mismatch=input_mode_conflict(STATE,tool)
+    if mismatch:
+        return {**mismatch,"chat_id":chat_id,"request_id":request_id,
+                "model_inference":False,"admission_attempted":False}
     try:
         task=await local('/api/chats/'+ident(chat_id)+'/direct-action',
                          dict(request_id=request_id,instruction=instruction,tool=tool,arguments=arguments))
@@ -450,7 +605,7 @@ async def chatgpt_start_play(project_id:str,max_steps:int=8)->dict:
 
 @mcp.tool(annotations=WRITE)
 async def chatgpt_conversation_connection(chat_id:str,transport:Literal['play','mcp']|None=None,favorite:bool|None=None,url:str|None=None)->dict:
-    """Read or save this local chat's PLAY browser / MCP preference, favorite status and exact https://chatgpt.com/c/... link. Existing remote chats cannot be stolen from another local chat. Stop active handoff before relinking. Saving does not connect, send instructions or imply OAuth approval. MCP callers must keep using returned chat_id."""
+    """Read or save this local chat's PLAY browser / MCP preference, favorite status and exact ChatGPT conversation link (ordinary or Project route). Existing remote chats cannot be stolen from another local chat. Stop active handoff before relinking. Saving does not connect, send instructions or imply OAuth approval. MCP callers must keep using returned chat_id."""
     path='/api/chats/'+ident(chat_id)+'/connection'
     return await local(path,dict(transport=transport,favorite=favorite,url=url)) if any(v is not None for v in (transport,favorite,url)) else await local(path)
 
@@ -601,7 +756,29 @@ async def lifespan(app):
     require_standard_user("MellowCodex MCP Gateway")
     async with mcp.session_manager.run():yield
 
+from .ssh_mcp import register as register_ssh_tools
+register_ssh_tools(mcp,direct_action,get_task,cancel_task,local,ident,READ,WRITE)
 app=FastAPI(lifespan=lifespan,docs_url=None,redoc_url=None,openapi_url=None)
+
+@app.get('/.well-known/oauth-authorization-server')
+async def oauth_authorization_metadata():
+    metadata = build_metadata(
+        AnyHttpUrl(PUBLIC), None,
+        ClientRegistrationOptions(enabled=True, valid_scopes=['agent'], default_scopes=['agent']),
+        RevocationOptions(enabled=True),
+    )
+    metadata.token_endpoint_auth_methods_supported = ['none', 'client_secret_post', 'client_secret_basic']
+    return metadata.model_dump(mode='json', exclude_none=True)
+
+@app.middleware('http')
+async def advertise_oauth_for_missing_credentials(request: Request, call_next):
+    response = await call_next(request)
+    if request.url.path == '/mcp' and response.status_code == 401 and 'authorization' not in request.headers:
+        challenge = response.headers.get('www-authenticate', '')
+        metadata = f'{PUBLIC}/.well-known/oauth-protected-resource/mcp'
+        if challenge.lower().startswith('bearer ') and f'resource_metadata="{metadata}"' in challenge:
+            response.headers['www-authenticate'] = f'Bearer resource_metadata="{metadata}", scope="agent"'
+    return response
 
 async def _hub_ready():
     """Probe the cheap, owned loopback Hub UI, never its 120 KB OpenAPI schema.
@@ -671,6 +848,71 @@ def download(file_id:str,expires:int,signature:str):
     try:item=FileLibrary().get(file_id,ready=True)
     except (KeyError,ValueError):raise HTTPException(404)
     return FileResponse(item['path'],filename=item['name'],media_type='application/octet-stream',headers={'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'})
+
+
+def _owner_page(content,status=200):
+    return HTMLResponse('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>MellowCodex owner approval</title><h1>MellowCodex owner approval</h1>'+content+'</html>',
+        status_code=status,headers={'Cache-Control':'no-store','Referrer-Policy':'no-referrer',
+        'X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY',
+        'Content-Security-Policy':"default-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"})
+
+@app.get('/owner-review/{ticket}')
+async def owner_review_page(ticket:str):
+    if not re.fullmatch(r'[a-f0-9]{64}',ticket):
+        return _owner_page('<p>Invalid or expired request.</p>',404)
+    try:
+        result=await local('/api/supervisor/remote-owner/tickets/'+ticket)
+    except (ValueError,LocalStateConflict,httpx.HTTPError,OSError):
+        return _owner_page('<p>Approval unavailable or expired. Return to ChatGPT.</p>',409)
+    if result.get('state')!='pending':
+        return _owner_page('<p>This request has already been handled. Return to ChatGPT and inspect status.</p>',409)
+    b=result['binding']
+    labels={'share_review':'Approve sharing this exact advisory preview','confirm_review':'Confirm this exact returned review'}
+    fields=('worker_url','reviewer_url','objective_id','plan_version','supervisor_revision',
+            'review_id','context_digest','submission_id','connector_fingerprint')
+    details=''.join('<dt>'+html.escape(k)+'</dt><dd>'+html.escape(str(b.get(k,'')))+'</dd>' for k in fields)
+    return _owner_page('<h2>'+html.escape(labels.get(b['operation'],'Unknown operation'))+
+        '</h2><p>Inspect the full corresponding preview in ChatGPT. This approval grants no execution, browser feedback to the worker, or continuation.</p><dl>'+details+
+        '</dl><form method="post"><input type="hidden" name="proof" value="'+sign('owner-review:'+ticket,0)+'"><label>Authenticator code <input name="code" type="password" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required></label><button type="submit">Verify and approve this exact operation</button></form>')
+
+def _owner_form_provenance(headers):
+    origin=headers.get('origin')
+    # The isolated in-app browser sends Origin: null, and public relays can
+    # remove Fetch Metadata. The signed, ticket-bound form proof below is the
+    # CSRF check; still reject any explicitly foreign browser provenance.
+    return origin in (None,'','null',PUBLIC) and headers.get('sec-fetch-site') in (None,'same-origin')
+
+@app.post('/owner-review/{ticket}')
+async def owner_review_submit(ticket:str,request:Request):
+    from urllib.parse import parse_qs
+    if (not re.fullmatch(r'[a-f0-9]{64}',ticket) or not PUBLIC.startswith('https://')
+            or not _owner_form_provenance(request.headers)
+            or request.headers.get('content-type','').split(';')[0]!='application/x-www-form-urlencoded'):
+        return _owner_page('<p>Invalid origin or request.</p>',403)
+    body=b''
+    async for chunk in request.stream():
+        body+=chunk
+        if len(body)>256:return _owner_page('<p>Invalid request.</p>',400)
+    try:
+        form=parse_qs(body.decode('ascii'),strict_parsing=True,max_num_fields=2)
+        code=form['code'][0]
+        proof=form['proof'][0]
+        if (set(form)!={'code','proof'} or len(form['code'])!=1 or len(form['proof'])!=1
+                or not re.fullmatch(r'[0-9]{6}',code)
+                or not re.fullmatch(r'[a-f0-9]{64}',proof)
+                or not hmac.compare_digest(proof,sign('owner-review:'+ticket,0))):
+            raise ValueError('Invalid code format')
+    except (UnicodeError,KeyError,ValueError,IndexError):
+        return _owner_page('<p>Invalid request.</p>',400)
+    try:
+        result=await local('/api/supervisor/remote-owner/complete',dict(ticket=ticket,code=code),timeout=25)
+    except (LocalStateConflict,httpx.HTTPError,OSError,ValueError):
+        # A consumed proof or changed evidence is never replayed automatically.
+        return _owner_page('<p>Approval not confirmed. Return to ChatGPT and inspect the current status before any new request.</p>',409)
+    if result.get('owner_verified') is True and result.get('state')=='approved':
+        return _owner_page('<p>Exact advisory operation approved. Return to ChatGPT. No execution or continuation was authorized.</p>')
+    return _owner_page('<p>Authentication failed or rate limited. No operation was approved. Return to the request only if still valid.</p>',403)
+
 
 app.mount('/',mcp.streamable_http_app(stateless_http=True,json_response=True,transport_security=TransportSecuritySettings(allowed_hosts=[urlsplit(PUBLIC).netloc,f'127.0.0.1:{GATEWAY_PORT}','testserver'],allowed_origins=[PUBLIC])))
 
@@ -771,10 +1013,163 @@ async def desktop_open(request_id:str,show:bool=True)->dict:
     """Open/show MellowCodex's own UI and internal browser through running services. Use when the user requests the UI or a browser task needs it. No manual desktop launch, model call, service restart or arbitrary executable. Reuses existing instance and preserves profile/tasks. Stable request_id prevents duplicate attempts; check ready, state and desktop_status after uncertain response. Windows sign-in required; never unlocks or elevates."""
     return await local('/api/desktop/open',dict(request_id=request_id,show=show))
 
+# Compatibility for clients whose cached tool schema predates expected_basis.
+# Only reuse a basis actually returned to the same authenticated connector,
+# chat and revision. Never fetch a newer basis to make an old request pass.
+# This bounded process-local cache is not a credential or owner grant.
+_local_review_observations={}
+_LOCAL_REVIEW_OBSERVATION_TTL=120
+_LOCAL_REVIEW_OBSERVATION_LIMIT=512
+
+def _review_observation_key(chat_id,revision):
+    fingerprint=auth.authenticated_connector_fingerprint(get_access_token())
+    if not fingerprint or type(revision) is not int or revision<1:
+        return None
+    return (fingerprint,chat_id,revision)
+
+def _remember_review_observation(chat_id,view):
+    state=view.get("state") or {}
+    basis=view.get("local_review_basis")
+    if (state.get("review_provider")!="local" or state.get("enabled") is not True
+            or state.get("pending_feedback") or not isinstance(basis,str)
+            or not re.fullmatch(r"[a-f0-9]{64}",basis)):
+        return
+    key=_review_observation_key(chat_id,state.get("revision"))
+    if key is None:return
+    now=time.monotonic()
+    for k,(_,deadline) in list(_local_review_observations.items()):
+        if deadline<=now:del _local_review_observations[k]
+    prior=_local_review_observations.get(key)
+    # Two different observations at one revision are ambiguous. Do not choose.
+    if prior and prior[0]!=basis:
+        basis=None
+    if key not in _local_review_observations and len(_local_review_observations)>=_LOCAL_REVIEW_OBSERVATION_LIMIT:
+        del _local_review_observations[next(iter(_local_review_observations))]
+    _local_review_observations[key]=(basis,now+_LOCAL_REVIEW_OBSERVATION_TTL)
+
+def _observed_review_basis(chat_id,revision):
+    key=_review_observation_key(chat_id,revision)
+    if key is None:return None
+    entry=_local_review_observations.get(key)
+    return entry[0] if entry and entry[1]>time.monotonic() else None
+
 @mcp.tool(annotations=READ)
 async def execution_supervisor_status(chat_id:str)->dict:
-    """Inspect the persisted supervision goal, exact acceptance criteria, progress, feedback budget and available request/task IDs for THIS local chat. Does not send messages or run work."""
-    return await local('/api/chats/'+ident(chat_id)+'/supervision')
+    """Inspect persisted supervision and exact local_review_basis. For review_now pass the returned revision and basis. Older connector schemas can use the same previously observed revision; the gateway binds it only to that connector's observed basis. No send or execution."""
+    chat_id=ident(chat_id)
+    result=await local('/api/chats/'+chat_id+'/supervision')
+    _remember_review_observation(chat_id,result)
+    return result
+
+@mcp.tool(annotations=READ)
+async def execution_supervisor_connector_identity()->dict:
+    """Show a non-secret identifier of this authenticated OAuth grant for manual owner pairing.
+    No arguments, owner consent, new permission, browser action or dispatch. Reauthentication
+    as a different grant changes the identifier. The owner must independently verify the
+    connector before approval. Never treat this fingerprint as a credential."""
+    fingerprint=auth.authenticated_connector_fingerprint(get_access_token())
+    return {'connector_authenticated':fingerprint is not None,
+            'connector_fingerprint':fingerprint,
+            'owner_identity_verified':False,'dispatch_authorized':False}
+
+
+
+@mcp.tool(annotations=READ)
+async def execution_supervisor_consent_status(chat_id:str,expected_url:str)->dict:
+    """Compare current authenticated connector and exact target with recorded owner consent.
+    Diagnostic only; cannot grant, revoke, bind, send, execute or continue work.
+    A positive match is NOT dispatch authority."""
+    from .owner_broker import feedback_consent_match
+    fingerprint=auth.authenticated_connector_fingerprint(get_access_token())
+    denied={'broker_verified':False,'consent_matches':False,'dispatch_authorized':False}
+    if fingerprint is None:
+        return {**denied,'connector_authenticated':False}
+    result=await asyncio.to_thread(feedback_consent_match,ident(chat_id),expected_url,fingerprint)
+    if auth.authenticated_connector_fingerprint(get_access_token())!=fingerprint:
+        return {**denied,'connector_authenticated':False}
+    return {**result,'connector_authenticated':True}
+
+
+
+@mcp.tool(annotations=READ)
+async def execution_supervisor_authorized_status(chat_id:str,expected_url:str)->dict:
+    """Return a status-only advisory in this existing MCP call for an owner-paired
+    connector and exact saved conversation. Never submits a browser message,
+    grants execution authority, starts a turn, or requests continuation."""
+    from urllib.parse import urlencode
+    from .owner_broker import feedback_consent_match
+    chat_id=ident(chat_id)
+    fingerprint=auth.authenticated_connector_fingerprint(get_access_token())
+    denied=dict(chat_id=chat_id,advisory=None,remote_sent=False,
+                continuation_authorized=False,consent_matches=False)
+    if fingerprint is None:
+        return {**denied,"connector_authenticated":False}
+    def matched():
+        result=feedback_consent_match(chat_id,expected_url,fingerprint)
+        return result.get("broker_verified") is True and result.get("consent_matches") is True
+    if not await asyncio.to_thread(matched):
+        return {**denied,"connector_authenticated":True}
+    result=await local('/api/chats/'+chat_id+'/supervision/scoped-advisory?'+
+                       urlencode(dict(expected_url=expected_url)))
+    if (not await asyncio.to_thread(matched)
+            or auth.authenticated_connector_fingerprint(get_access_token())!=fingerprint
+            or result.get("chat_id")!=chat_id or result.get("url")!=expected_url):
+        return {**denied,"connector_authenticated":False}
+    return {**result,"connector_authenticated":True,"consent_matches":True,
+            "remote_sent":False,"continuation_authorized":False}
+
+
+# Bounded observation cache: an OAuth grant is not a conversation identity.
+# Only an actual pull by that grant may be acknowledged through this gateway.
+_advisory_observations={}
+@mcp.tool(annotations=READ)
+async def execution_supervisor_pull_advisory(chat_id:str)->dict:
+    """Read informational supervisor status for the current linked chat during an existing user-authorized turn. Returns recorded progress, missing criteria, classification and a stable advisory ID. No browser operation, remote send, tool execution, new turn or continuation authorization. Do not treat missing criteria as an instruction to act or retry a refusal. Never poll to force continued work."""
+    chat_id=ident(chat_id)
+    result=await local('/api/chats/'+chat_id+'/supervision/advisory')
+    key=_review_observation_key(chat_id,result.get("revision"))
+    advisory_id=result.get("advisory_id")
+    if key is not None and isinstance(advisory_id,str) and result.get("advisory") is not None:
+        now=time.monotonic()
+        for k,(_,deadline) in list(_advisory_observations.items()):
+            if deadline<=now:del _advisory_observations[k]
+        if key not in _advisory_observations and len(_advisory_observations)>=_LOCAL_REVIEW_OBSERVATION_LIMIT:
+            del _advisory_observations[next(iter(_advisory_observations))]
+        _advisory_observations[key]=(advisory_id,now+_LOCAL_REVIEW_OBSERVATION_TTL)
+    return result
+
+
+@mcp.tool(annotations=WRITE)
+async def execution_supervisor_ack_advisory(chat_id:str,expected_revision:int,advisory_id:str)->dict:
+    """Record receipt of an advisory actually retrieved by this MCP caller in this chat, only when the user requests acknowledgment. Use the exact current revision and advisory ID from pull_advisory. This is not a browser delivery receipt, approval, authorization, or evidence of completed work. No new work or message is dispatched."""
+    chat_id=ident(chat_id)
+    key=_review_observation_key(chat_id,expected_revision)
+    entry=_advisory_observations.get(key)
+    if not entry or entry[0]!=advisory_id or entry[1]<=time.monotonic():
+        raise ValueError("Pull the exact current advisory with this authenticated connector before acknowledging")
+    return await local('/api/chats/'+chat_id+'/supervision/advisory/ack',
+        dict(expected_revision=expected_revision,advisory_id=advisory_id))
+
+
+@mcp.tool(annotations=READ)
+async def execution_supervisor_list(include_deleted:bool=False)->dict:
+    """List persisted supervisors and their independent lifecycle states and revisions. No message contents, task execution or remote delivery."""
+    return await local('/api/execution-supervisors?include_deleted='+('true' if include_deleted else 'false'))
+
+
+@mcp.tool(annotations=WRITE)
+async def execution_supervisor_lifecycle(chat_id:str,expected_revision:int,operation:Literal["pause","resume","cancel","delete","restore"],user_confirmed:bool=False)->dict:
+    """On explicit human instruction only, pause, resume, cancel, archive/delete or restore the exact selected supervision record. Restore a user-deleted record to paused without enabling monitoring or feedback; resume and fresh feedback opt-in require separate explicit user instructions. Obtain its current revision with status. Delete preserves plan/evidence history and does not delete chats, tasks, source or artifacts. No new execution or delivery authority; unresolved delivery remains protected. Do not use to override a user stop, refusal, approval or policy boundary."""
+    return await local('/api/chats/'+ident(chat_id)+'/supervision/lifecycle',
+        dict(expected_revision=expected_revision,operation=operation,user_confirmed=user_confirmed))
+
+
+@mcp.tool(annotations=WRITE)
+async def execution_supervisor_edit_plan(chat_id:str,expected_revision:int,plan:dict,user_confirmed:bool=False)->dict:
+    """On explicit human instruction, revise ordered steps or remove a step of this objective. Use current status plan, same task_id, original goal, constraints and final criteria, next version and matching step plan_version. Adjust dependencies consistently. Edit pauses supervision, invalidates obsolete review grants and disables automatic feedback; evidence is reevaluated on resume. Never remove or weaken mandatory final evidence or an approval/authorization requirement. No new tool execution or remote send."""
+    return await local('/api/chats/'+ident(chat_id)+'/supervision/plan-edit',
+        dict(expected_revision=expected_revision,plan=plan,user_confirmed=user_confirmed))
+
 
 @mcp.tool(annotations=WRITE)
 async def execution_supervisor_draft(chat_id:str,request_message_id:str,anchor_task_id:str)->dict:
@@ -786,13 +1181,312 @@ async def execution_supervisor_review(chat_id:str,expected_revision:int)->dict:
     """On explicit human request only, use the configured local model to annotate recorded supervision evidence. First read execution_supervisor_status for the revision. No tool execution, remote messages, continuation dispatch, completion decision, or permission change. The annotation is saved only if its evidence is still current. The existing deterministic status remains available when inference is disabled."""
     return await local('/api/chats/'+ident(chat_id)+'/supervision/review',dict(expected_revision=expected_revision))
 
-@mcp.tool(annotations=WRITE)
-async def execution_supervisor_start(chat_id:str,request_message_id:str,plan:dict,idle_seconds:int=30,max_no_progress:int=3,max_feedback:int=20,automatic_feedback:bool=False,remind_index:bool=True,remind_checkpoint:bool=True,automatic_review:bool=False)->dict:
-    """Register a bounded, evidence-based objective on explicit human request. Read execution_supervisor_status first. Use the exact mirrored request text as plan.goal, an existing task ID in this chat as plan.task_id, version=1, ordered steps (id, plan_version=1, objective, dependencies, acceptance) and final completion_criteria. Each criterion: id, description, verifier_type='custom', expected={'tool': actual tool name, 'result_equals': concrete exact recorded result fields, optional 'source_task_id': existing task ID}. A generic success/exit code is insufficient. No tool execution or automatic permission grant. automatic_review is a separate opt-in for tool-free local annotations of newly recorded local work; it does not send remote messages. automatic_feedback is false by default; enable only on explicit user request with actual saved conversation URL. For an ordinary unfinished authorized goal where you voluntarily need another turn, the exact JSON reply {"supervisor_status":{"task_id": "<plan task ID>", "plan_version":1,"status":"ready_for_continuation"}} may request bounded continuation. Never use that packet for refusals, approval, policy restrictions, uncertainty or tool failures. A refusal or ordinary non-packet reply is never automatically retried. Do not claim success from an assistant declaration."""
-    return await local('/api/chats/'+ident(chat_id)+'/supervision/start',dict(request_message_id=request_message_id,plan=plan,idle_seconds=idle_seconds,max_no_progress=max_no_progress,max_feedback=max_feedback,automatic_feedback=automatic_feedback,remind_index=remind_index,remind_checkpoint=remind_checkpoint,automatic_review=automatic_review))
 
 @mcp.tool(annotations=WRITE)
-async def execution_supervisor_configure(chat_id:str,expected_revision:int,enabled:bool|None=None,automatic_feedback:bool|None=None,idle_seconds:int|None=None,max_no_progress:int|None=None,max_feedback:int|None=None,remind_index:bool|None=None,remind_checkpoint:bool|None=None,automatic_review:bool|None=None)->dict:
-    """Change only the selected objective's supervision settings using its current revision. Set enabled=false to stop. automatic_review=true permits bounded local model annotations only; it does not authorize remote feedback or task execution. automatic_feedback=true requires explicit user authorization; it cannot override refusals or approvals. No direct dispatch, new objective, owner permission change or replay of uncertain feedback."""
-    settings=dict(enabled=enabled,automatic_feedback=automatic_feedback,idle_seconds=idle_seconds,max_no_progress=max_no_progress,max_feedback=max_feedback,remind_index=remind_index,remind_checkpoint=remind_checkpoint,automatic_review=automatic_review)
+async def execution_supervisor_review_now(chat_id:str,expected_revision:int,expected_basis:str|None=None)->dict:
+    """On an explicit human request, review the selected active supervisor at its current revision. Local provider performs the existing tool-free review, subject to its inference and execution-boundary checks. ChatGPT provider returns the existing bounded preview for a separately user-initiated review exchange; it does not create a remote chat or send data. Present that preview before any sharing. No review text grants execution, approval or automatic continuation. First read session_status and current supervision status. For a local review pass the exact local_review_basis from that status as expected_basis, allowing only presentation-only revision drift. For a cached older schema, the gateway reuses only the exact unexpired basis returned to this authenticated connector at the requested chat/revision; otherwise strict revision admission remains. Do not pass a basis for external review; revision_conflict or review_outcome_unknown includes read-only reconciliation when available, never a retry. A returned existing annotation is readback, not proof that this invocation produced it."""
+    chat_id=ident(chat_id)
+    path='/api/chats/'+chat_id+'/supervision'
+    data=dict(expected_revision=expected_revision)
+    basis_source="explicit" if expected_basis is not None else "strict_revision"
+    if expected_basis is None:
+        expected_basis=_observed_review_basis(chat_id,expected_revision)
+        if expected_basis is not None:basis_source="observed_status"
+    if expected_basis is not None:
+        if not re.fullmatch(r"[a-f0-9]{64}",expected_basis):
+            raise ValueError("Invalid local review basis")
+        data["expected_basis"]=expected_basis
+    admission={"requested_revision":expected_revision,"expected_basis":expected_basis,
+               "basis_source":basis_source}
+    try:
+        result=await local(path+'/review-now',data,timeout=80)
+        return {**result,"review_admission":admission}
+    except (httpx.TimeoutException,LocalStateConflict) as exc:
+        # The Hub may already have stored a review. Never replay inference on
+        # a transport failure or silently substitute a different revision.
+        outcome={"state":"review_outcome_unknown" if isinstance(exc,httpx.TimeoutException)
+                 else "revision_conflict","requested_revision":expected_revision,
+                 "advisory_only":True,"retry_performed":False,
+                 "required_action":"inspect_current_supervision",
+                 "review_admission":admission}
+        if isinstance(exc,LocalStateConflict):
+            # Only the downstream conflict diagnostic; never replay a request.
+            outcome["conflict_reason"]=str(exc)[:300]
+        try:
+            current=await local(path)
+        except (httpx.HTTPError,LocalStateConflict,ValueError,OSError):
+            return outcome
+        outcome["current_revision"]=current.get("state",{}).get("revision")
+        outcome["semantic_review"]=current.get("semantic_review")
+        return outcome
+
+@mcp.tool(annotations=WRITE)
+async def execution_supervisor_start(chat_id:str,request_message_id:str,plan:dict,idle_seconds:int=30,max_no_progress:int=3,max_feedback:int=20,automatic_feedback:bool=False,remind_index:bool=True,remind_checkpoint:bool=True,automatic_review:bool=False)->dict:
+    """Register a bounded, evidence-based objective on explicit human request. Read execution_supervisor_status first. Use the exact mirrored request text as plan.goal, an existing task ID in this chat as plan.task_id, version=1, ordered steps (id, plan_version=1, objective, dependencies, acceptance) and final completion_criteria. Each criterion: id, description, verifier_type='custom', expected={'tool': actual tool name, 'result_equals': concrete exact recorded result fields, optional 'source_task_id': existing task ID, 'source_action_id': exact recorded action ID, 'args_equals': exact tool arguments (e.g. path or full command)}. Generic exit code, truncated, status and other operational metadata are insufficient without a concrete result or exact action/argument binding. Actions cannot verify distinct steps by default; explicit reuse requires reuse_from_step (direct prerequisite), reuse_reason and source_action_id. No tool execution or automatic permission grant. automatic_review is a separate opt-in for tool-free local annotations of newly recorded local work; it does not send remote messages. automatic_feedback is false by default; enable only on explicit user request with actual saved conversation URL. For an ordinary unfinished authorized goal where you voluntarily need another turn, the exact JSON reply {"supervisor_status":{"task_id": "<plan task ID>", "plan_version":1,"status":"ready_for_continuation"}} may request bounded continuation. Never use that packet for refusals, approval, policy restrictions, uncertainty or tool failures. A refusal or ordinary non-packet reply is never automatically retried. Do not claim success from an assistant declaration."""
+    return await local('/api/chats/'+ident(chat_id)+'/supervision/start',dict(request_message_id=request_message_id,plan=plan,idle_seconds=idle_seconds,max_no_progress=max_no_progress,max_feedback=max_feedback,automatic_feedback=automatic_feedback,remind_index=remind_index,remind_checkpoint=remind_checkpoint,automatic_review=automatic_review))
+
+@mcp.tool(annotations=READ)
+async def execution_supervisor_connections(include_deleted:bool=False)->dict:
+    """Inspect saved supervisor connection identities, existing exact browser target metadata and historical receipts in one read-only snapshot. No browser navigation, selection, message content read, send or permission change. Receipts have separate automatic, owner-requested and MCP acknowledgment fields; presence is not a current send grant."""
+    return await local('/api/execution-supervisors/connections?include_deleted='+('true' if include_deleted else 'false'))
+
+
+@mcp.tool(annotations=READ)
+async def execution_supervisor_connection_status(chat_id:str)->dict:
+    """Inspect the exact saved conversation and existing browser target for this local supervisor. Read-only: never opens, selects, reloads or sends to a tab. A bound target observation does not establish authenticated turn readiness or permission to send. Use an existing authorized binding; if missing, the existing owner-controlled binding route is required."""
+    return await local('/api/chats/'+ident(chat_id)+'/supervision/connection-status')
+
+
+@mcp.tool(annotations=READ)
+async def execution_supervisor_session_status(chat_id:str)->dict:
+    """Read the persisted worker supervision session, actual linked URL, provider capabilities, plan/profile revision and delivery receipt. Obtain chat_id through the normal authenticated conversation connection; never guess it from a URL. A linked URL is not a remote reviewer session, send permission or proof of identity. If connection_required, use the existing user-initiated MCP connection. The identity_exchange field contains both current identities and the missing-link reason. When identity is missing, use worker_identity_prompt and identity_report_context to submit actual observed identity or unavailable JSON with sync_conversation_message, without creating a new chat. A reported candidate needs independent confirmation in the owner UI. Do not infer a URL from an unrelated tab. execution_supervisor_worker_connect opens the saved exact worker when expressly authorized. This read does not create a chat, run a review, navigate or send."""
+    return await local('/api/chats/'+ident(chat_id)+'/supervision/session')
+
+
+@mcp.tool(annotations=WRITE)
+async def execution_supervisor_provision(chat_id:str,request_message_id:str|None=None,anchor_task_id:str|None=None,steps:list[dict]|None=None,completion:list[dict]|None=None,constraints:list[str]|None=None,template_ids:list[str]|None=None,guidance:str="",focus:dict[str,bool]|None=None,verification_emphasis:Literal["minimal","standard","quality"]|None=None,review_provider:Literal["local","chatgpt"]|None=None,expected_url:str|None=None,user_confirmed:bool=False,auto_reviewer:bool=False,reviewer_instruction:str|None=None,supervision_mode:Literal['simple','advanced']|None=None,deliverables:list[str]|None=None,poll_interval_seconds:int|None=None,idle_seconds:int|None=None,status_questions:list[str]|None=None,connect_worker:bool=False)->dict:
+    """On an explicit user request, establish supervision for a saved local worker chat. Get chat_id from the authenticated conversation connection or resolve an exact already-linked URL; never ask the user for an internal ID or guess the current URL. Existing unfinished supervision is reused without replacing its plan; supplied profile choices update that record through the existing revision gate. For Simple Supervisor set supervision_mode=simple; if your actual current conversation URL is available, pass it directly as expected_url in this same call, even before a saved URL exists. The supervisor records it as worker_received_url, without granting browser binding or sending permissions. If already saved, no URL argument is required. Never guess or use another conversation URL. Select the saved original request and anchor task, optionally supply deliverables as text, poll_interval_seconds (5-300, default 15), idle_seconds (10-3600, default 120), guidance and status_questions (completion, remaining, blockers, evidence, scope, loops). No V2 plan or reviewer is required. Advanced remains the legacy default and requires concrete criteria. Do not invent evidence. For an explicit request to create a reviewer and check model-setting persistence, set auto_reviewer=true and reviewer_instruction to the requested check, using the saved original request and task. This records intent, not owner approval. The current connector has no authenticated per-conversation context or addressed turn API; it reports capability_missing rather than creating, sending, or resuming. Read session_status for actual capabilities and connection state. Set connect_worker=true only when the human also explicitly requests opening the exact worker in the existing embedded browser; the saved locator is reused automatically, never a guessed or unverified candidate. Missing identity is reported, not guessed; owner sending consent remains separate."""
+    if connect_worker and (user_confirmed is not True or supervision_mode!='simple'):
+        raise ValueError('Explicit Simple worker connection request required')
+    result=await local('/api/chats/'+ident(chat_id)+'/supervision/provision',dict(
+        request_message_id=request_message_id,anchor_task_id=anchor_task_id,
+        steps=steps,completion=completion,constraints=constraints,
+        template_ids=template_ids,guidance=guidance,focus=focus,
+        verification_emphasis=verification_emphasis,review_provider=review_provider,
+        expected_url=expected_url,user_confirmed=user_confirmed,
+        auto_reviewer=auto_reviewer,reviewer_instruction=reviewer_instruction,supervision_mode=supervision_mode,deliverables=deliverables,poll_interval_seconds=poll_interval_seconds,idle_seconds=idle_seconds,status_questions=status_questions))
+    if connect_worker:
+        if not result.get('worker_chat_url'):
+            return {**result,'worker_connect_state':'identity_required'}
+        request_id='simple-'+chat_id+'-'+result['objective_id']+'-'+str(result['plan_version'])
+        connection=await execution_supervisor_worker_connect(chat_id,request_id,user_confirmed=True)
+        return {**result,'worker_connection':connection}
+    return result
+
+@mcp.tool(annotations=WRITE)
+async def execution_supervisor_enable_autonomous_handoff(chat_id:str,expected_revision:int,request_id:str,user_confirmed:bool=False)->dict:
+    """After an explicit natural-language request, enable one bounded advisory handoff.
+
+    The local agent creates/reuses a reviewer through its existing browser.
+    An actual client URL or URL-bearing key is linked by sync_conversation_message.
+    When absent, reviewer setup works but feedback remains disabled until an
+    exact worker link and explicit authorization exist. This is advisory only: it
+    cannot execute tools, change permissions, bypass a refusal or continue
+    after a user stop. Set user_confirmed=true only when the current user
+    explicitly requested autonomous supervision for this objective.
+    """
+    if user_confirmed is not True:
+        raise ValueError("Explicit user request for autonomous handoff required")
+    if not isinstance(request_id,str) or not request_id.strip():
+        raise ValueError("Stable request ID required")
+    return await _reviewer_operation('/api/chats/'+ident(chat_id)+'/supervision/autonomous-handoff',
+        dict(expected_revision=expected_revision,request_id=request_id,user_confirmed=True),150)
+
+
+@mcp.tool(annotations=WRITE)
+async def execution_supervisor_register_proposal(chat_id:str,request_message_id:str,anchor_task_id:str,steps:list[dict],completion:list[dict],constraints:list[str]|None=None,user_confirmed:bool=False,template_ids:list[str]|None=None,guidance:str="",focus:dict[str,bool]|None=None,verification_emphasis:Literal["minimal","standard","quality"]|None=None,review_provider:Literal["local","chatgpt"]="local",expected_url:str|None=None)->dict:
+    """When the human explicitly asks to create a supervisor in natural language, read status for the exact saved original request and existing task in this chat. Translate the user's requirements into ordered steps [{objective, criteria:[{description,tool,result_equals,optional source_task_id,optional source_action_id,optional args_equals,optional continuity_kind}]}] and completion criteria of the same shape. Preserve all user constraints. Server supplies exact saved goal, IDs and dependencies and validates the existing V2 plan. Use concrete expected result fields or exact argument/action binding (args_equals, source_action_id); generic success metadata is insufficient. Each independent step needs its own action. Explicit reuse requires reuse_from_step (direct prerequisite), reuse_reason and source_action_id. Never fabricate evidence or infer permissions. If required criteria or anchor are unknown, do not register a guessed plan. user_confirmed=true only for an explicit human request. Optional template_ids (list first), guidance (up to 900 characters), focus and verification_emphasis set advisory preferences atomically; expected_url must match an existing saved target. ChatGPT provider uses the existing human-controlled review exchange. No local inference, task execution, automatic feedback, or remote messages. Existing lifecycle/settings tools manage the resulting record."""
+    return await local('/api/chats/'+ident(chat_id)+'/supervision/register-proposal',
+        dict(request_message_id=request_message_id,anchor_task_id=anchor_task_id,steps=steps,
+             completion=completion,constraints=constraints or [],user_confirmed=user_confirmed,
+             template_ids=template_ids or [],guidance=guidance,focus=focus,
+             verification_emphasis=verification_emphasis,review_provider=review_provider,expected_url=expected_url))
+
+
+@mcp.tool(annotations=READ)
+async def execution_supervisor_templates()->dict:
+    """List reusable built-in and custom advisory profiles, including exact revisions and focus preferences."""
+    return await local('/api/execution-supervisors/templates')
+
+
+@mcp.tool(annotations=WRITE)
+async def execution_supervisor_template_save(template_id:str,expected_revision:int,name:str,guidance:str="",focus:dict[str,bool]|None=None,verification_emphasis:Literal["minimal","standard","quality"]|None=None,user_confirmed:bool=False)->dict:
+    """On explicit human request save a custom supervision template, or replace it at its current revision. Create with revision 0 and a new lowercase ID. Guidance is optional advisory text, not permission. Focus keys: repeated_reads, repeated_tests, scope_review, documentation. Verification emphasis minimal/standard/quality never changes mandatory tests or evidence. Built-ins are immutable; copy to a new ID. Existing applied snapshots are unchanged."""
+    return await local('/api/execution-supervisors/templates/save',dict(template_id_value=template_id,expected_revision=expected_revision,name=name,guidance=guidance,focus=focus,verification_emphasis=verification_emphasis,user_confirmed=user_confirmed))
+
+
+@mcp.tool(annotations=WRITE)
+async def execution_supervisor_template_delete(template_id:str,expected_revision:int,user_confirmed:bool=False)->dict:
+    """Delete only an explicitly selected custom template at its current revision. Existing supervisors and their snapshots are unaffected."""
+    return await local('/api/execution-supervisors/templates/delete',dict(template_id_value=template_id,expected_revision=expected_revision,user_confirmed=user_confirmed))
+
+
+@mcp.tool(annotations=READ)
+async def execution_supervisor_resolve_target(expected_url:str)->dict:
+    """Resolve an exact already mirrored ChatGPT URL to its local chat ID. Does not create a remote chat, bind a browser or grant delivery permission. If missing, the target must be linked through the normal user-initiated MCP connection."""
+    from urllib.parse import quote
+    return await local('/api/execution-supervisors/resolve-target?expected_url='+quote(expected_url,safe=''))
+
+
+@mcp.tool(annotations=WRITE)
+async def execution_supervisor_apply_profile(chat_id:str,expected_revision:int,template_ids:list[str]|None=None,guidance:str="",focus:dict[str,bool]|None=None,verification_emphasis:Literal["minimal","standard","quality"]|None=None,review_provider:Literal["local","chatgpt"]|None=None,user_confirmed:bool=False)->dict:
+    """On explicit human request replace the selected supervisor's advisory preferences with a snapshot of ordered templates and custom guidance. List templates and read supervisor status first. Later templates override explicit focus, then custom focus wins. Empty IDs reset to defaults. Focus keys repeated_reads, repeated_tests, scope_review, documentation. Minimal/standard/quality affects advice only; mandatory verification, pause, consent, feedback and execution authority stay unchanged. Invalidates stale review previews, does not resume a paused supervisor. ChatGPT review remains user-controlled."""
+    return await local('/api/chats/'+ident(chat_id)+'/supervision/profile',dict(expected_revision=expected_revision,template_ids=template_ids or [],guidance=guidance,focus=focus,verification_emphasis=verification_emphasis,review_provider=review_provider,user_confirmed=user_confirmed))
+
+
+@mcp.tool(annotations=WRITE)
+async def execution_supervisor_configure(chat_id:str,expected_revision:int,enabled:bool|None=None,automatic_feedback:bool|None=None,idle_seconds:int|None=None,max_no_progress:int|None=None,max_feedback:int|None=None,remind_index:bool|None=None,remind_checkpoint:bool|None=None,automatic_review:bool|None=None,poll_interval_seconds:int|None=None,status_questions:list[str]|None=None,simple_guidance:str|None=None)->dict:
+    """Change only the selected objective's supervision settings using its current revision. Simple supports poll_interval_seconds, status_questions and simple_guidance (local only); changing status questions revokes the old status-only grant. Set enabled=false to stop. automatic_review=true permits bounded local model annotations only; it does not authorize remote feedback or task execution. automatic_feedback=true requires explicit user authorization; it cannot override refusals or approvals. No direct dispatch, new objective, owner permission change or replay of uncertain feedback."""
+    settings=dict(enabled=enabled,automatic_feedback=automatic_feedback,idle_seconds=idle_seconds,max_no_progress=max_no_progress,max_feedback=max_feedback,remind_index=remind_index,remind_checkpoint=remind_checkpoint,automatic_review=automatic_review,poll_interval_seconds=poll_interval_seconds,status_questions=status_questions,simple_guidance=simple_guidance)
     return await local('/api/chats/'+ident(chat_id)+'/supervision/settings',dict(expected_revision=expected_revision,**{k:v for k,v in settings.items() if v is not None}))
+
+
+@mcp.tool(annotations=WRITE)
+async def execution_supervisor_provider(chat_id:str,expected_revision:int,provider:Literal["local","chatgpt"],role_prompt:str="")->dict:
+    """On explicit human request, choose local or independent ChatGPT advisory review. ChatGPT mode disables local automatic inference and supports a user-operated review exchange; does not open or send to any chat. Read current status first. Optional role guidance is bounded; cannot grant permissions."""
+    return await local('/api/chats/'+ident(chat_id)+'/supervision/provider',dict(expected_revision=expected_revision,provider=provider,role_prompt=role_prompt))
+
+
+@mcp.tool(annotations=WRITE)
+async def execution_supervisor_external_preview(chat_id:str,expected_revision:int)->dict:
+    """On explicit human request prepare an advisory review preview for a separate ChatGPT conversation. Present it for human inspection and sharing; no remote message is sent. The packet is bound to current evidence and has no execution authority."""
+    return await local('/api/chats/'+ident(chat_id)+'/supervision/external-preview',dict(expected_revision=expected_revision))
+
+
+@mcp.tool(annotations=WRITE)
+async def execution_supervisor_external_import(chat_id:str,expected_revision:int,reply_text:str,user_confirmed:bool=False)->dict:
+    """Import structured advisory JSON supplied and explicitly confirmed by the human from a separate ChatGPT review. Use current revision. Reject stale, wrong or duplicate packet; no dispatch, execution or completion decision. Never invent a provider reply or confirmation."""
+    return await local('/api/chats/'+ident(chat_id)+'/supervision/external-import',dict(expected_revision=expected_revision,reply_text=reply_text,user_confirmed=user_confirmed))
+
+
+@mcp.tool(annotations=WRITE)
+async def execution_supervisor_external_api_review(chat_id:str,expected_revision:int,review_id:str,context_digest:str,model:str="gpt-4.1-mini",user_confirmed:bool=False)->dict:
+    """Run ONE independent advisory review through the official OpenAI Responses API, without tools. First show the exact current preview to the human. Only after explicit human approval to disclose it and incur API charges set user_confirmed=true. Requires OPENAI_API_KEY in the Hub environment, not passed in chat. Refusal, uncertain transport, or stale evidence is not retried. No execution, continuation or completion authority."""
+    return await local('/api/chats/'+ident(chat_id)+'/supervision/external-api-review',dict(expected_revision=expected_revision,review_id=review_id,context_digest=context_digest,model=model,user_confirmed=user_confirmed),timeout=80)
+
+
+@mcp.tool(annotations=READ)
+async def execution_supervisor_external_mcp_fetch(chat_id:str,review_id:str,context_digest:str,reviewer_chat_id:str|None=None,invitation_token:str|None=None)->dict:
+    """Retrieve the exact current advisory preview explicitly approved in the local supervisor UI. For a recipient-bound MCP invitation provide your own registered reviewer_chat_id and the private owner-issued invitation_token; URLs are not required. A local ID alone is not authentication. Only for a user-initiated authenticated MCP review. No automatic connection, execution, browser action, or continuation authority. Expired, stale or unapproved handoffs are rejected. Return advisory JSON for human inspection; existing external-import requires explicit confirmation."""
+    if (len(review_id)!=32 or len(context_digest)!=64 or
+        any(c not in "0123456789abcdef" for c in review_id+context_digest)):
+        raise ValueError("Invalid review identifiers")
+    if reviewer_chat_id is not None or invitation_token is not None:
+        if reviewer_chat_id is None or invitation_token is None or not 32<=len(invitation_token)<=128:
+            raise ValueError("Exact owner-issued recipient invitation required")
+        return await local('/api/chats/'+ident(chat_id)+'/supervision/external-mcp-fetch',
+            dict(review_id=review_id,context_digest=context_digest,
+                 reviewer_chat_id=ident(reviewer_chat_id),invitation_token=invitation_token))
+    return await local('/api/chats/'+ident(chat_id)+'/supervision/external-mcp/'+review_id+'/'+context_digest)
+
+
+@mcp.tool(annotations=WRITE)
+async def execution_supervisor_external_mcp_submit(chat_id:str,review_id:str,context_digest:str,reply_text:str,reviewer_chat_id:str|None=None,invitation_token:str|None=None)->dict:
+    """Return one structured advisory review for the exact human-approved invitation in an independently initiated review chat. Provide matching review_id and context_digest plus bounded ExternalReviewReply JSON as reply_text. A recipient-bound invitation also requires the exact reviewer_chat_id and private invitation_token from the owner. Never publish the token. No automatic dispatch, execution, completion or confirmation authority. The local owner must inspect and confirm the draft. Reject stale, expired, mismatched or conflicting submissions; never invent a provider identity or retry uncertain effects."""
+    if (len(review_id)!=32 or len(context_digest)!=64 or
+        any(c not in "0123456789abcdef" for c in review_id+context_digest)):
+        raise ValueError("Invalid review identifiers")
+    if not isinstance(reply_text,str) or len(reply_text)>12000:
+        raise ValueError("Expected bounded review JSON")
+    data=dict(review_id=review_id,context_digest=context_digest,reply_text=reply_text)
+    if reviewer_chat_id is not None or invitation_token is not None:
+        if reviewer_chat_id is None or invitation_token is None or not 32<=len(invitation_token)<=128:
+            raise ValueError("Exact owner-issued recipient invitation required")
+        data.update(reviewer_chat_id=ident(reviewer_chat_id),invitation_token=invitation_token)
+    return await local('/api/chats/'+ident(chat_id)+'/supervision/external-mcp-submit',data)
+
+@mcp.tool(annotations=WRITE)
+async def execution_supervisor_external_mcp_ack(chat_id:str,review_id:str,context_digest:str,reviewer_chat_id:str,invitation_token:str,delivery_id:str)->dict:
+    """Record explicit receipt of a previously fetched owner-approved MCP invitation. Use the exact private invitation and delivery_id from fetch. This proves possession of the recipient capability only, not the remote chat identity, approval, execution or continuation. Never use it to restart a stopped task."""
+    if not re.fullmatch(r"[a-f0-9]{64}",context_digest) or not 32<=len(invitation_token)<=128:
+        raise ValueError("Exact recipient capability and digest required")
+    return await local('/api/chats/'+ident(chat_id)+'/supervision/external-mcp-ack',
+        dict(review_id=ident(review_id),context_digest=context_digest,reviewer_chat_id=ident(reviewer_chat_id),
+             invitation_token=invitation_token,delivery_id=ident(delivery_id)))
+
+
+async def _reviewer_operation(path,data,timeout):
+    try:
+        return await local(path,data,timeout=timeout)
+    except httpx.TimeoutException:
+        return dict(state="outcome_unknown",required_action="inspect existing session status",
+                    retry_performed=False,execution_authorized=False)
+
+@mcp.tool(annotations=READ)
+async def execution_supervisor_remote_owner_status()->dict:
+    """Check independent protected owner authenticator capability and enrollment. No credential, identity proof, approval or write."""
+    return await local('/api/supervisor/remote-owner/status')
+
+@mcp.tool(annotations=READ)
+async def execution_supervisor_reviewer_candidates(chat_id:str)->dict:
+    """List available saved advisory reviewers in the worker's project. Read only; no sends or grants."""
+    return await local('/api/chats/'+ident(chat_id)+'/supervision/reviewer-candidates')
+
+
+@mcp.tool(annotations=WRITE)
+async def execution_supervisor_reviewer_create(chat_id:str,expected_revision:int,request_id:str,user_confirmed:bool=False,mode:Literal["auto","saved","manual"]="auto",target:str|None=None)->dict:
+    """On explicit human request select an advisory-only reviewer. Auto creates a distinct conversation with fixed non-sensitive bootstrap before worker linking; saved takes an available candidate chat_id; manual takes an exact URL or existing local chat ID. Attachment observes the exact idle conversation without sending. Exact worker identity and protected owner approval still required for sharing. Stable request_id; observe uncertain creation, never resend."""
+    return await _reviewer_operation('/api/chats/'+ident(chat_id)+'/supervision/reviewer-create',
+        dict(expected_revision=expected_revision,request_id=request_id,user_confirmed=user_confirmed,mode=mode,target=target),140)
+
+@mcp.tool(annotations=WRITE)
+async def execution_supervisor_worker_connect(chat_id:str,request_id:str,expected_url:str|None=None,user_confirmed:bool=False)->dict:
+    """Link and observe the existing MCP worker in the embedded browser after explicit user authorization of its actual URL. Omit expected_url to use the saved exact locator or reported candidate; otherwise use only client-observed or human-supplied exact URL. A protected reusable Automation policy may satisfy operation authorization while exact URL and browser observation still establish identity. If policy is absent, owner_confirmation_required retains the existing connect-only local action. No automatic sends are enabled. Never infer from an opaque local ID, model guess, or active unrelated tab. Reuses existing exact target, opens at most once per request, never sends, never creates a replacement reviewer or grants sharing. Inspect session status after uncertain outcome."""
+    if user_confirmed is not True:
+        raise ValueError("Explicit user authorization required")
+    path='/api/chats/'+ident(chat_id)+'/supervision/worker-connect'
+    try:
+        return await _reviewer_operation(path,dict(request_id=request_id,expected_url=expected_url,user_confirmed=True),60)
+    except LocalStateConflict as exc:
+        owner_required=str(exc)=="Explicit confirmation in the authenticated local application is required"
+        return dict(state="owner_confirmation_required" if owner_required else "blocked",status_code=409,
+                    error=str(exc),chat_id=chat_id,opened=False,binding_verified=False,remote_sent=False,
+                    execution_authorized=False,
+                    next_action=("Open the existing Simple Supervisor details in the authenticated local application, "
+                                 "select Confirm exact worker URL and connect, and confirm the displayed URL. "
+                                 "This connects only; no automatic sending permission is granted."
+                                 if owner_required else "Inspect existing session status and resolve the conflict; do not replay."))
+    except ValueError as exc:
+        return dict(state="connection_rejected",error=str(exc),chat_id=chat_id,
+                    opened=False,binding_verified=False,remote_sent=False,execution_authorized=False)
+
+
+@mcp.tool(annotations=WRITE)
+async def execution_supervision_simple_activate(
+    chat_id:str,expected_revision:int,expected_url:str,
+    expected_target_id:str|None=None,continue_remaining:bool=False,
+    user_confirmed:bool=False,
+)->dict:
+    """Atomically bind an exact Simple worker and enable its bounded automation grants.
+
+    The protected reusable Automation policy authorizes the operation; exact URL
+    and target checks still prove Identity. This never sends a message inline.
+    """
+    if user_confirmed is not True:
+        raise ValueError("Explicit user authorization required")
+    return await _reviewer_operation(
+        '/api/chats/'+ident(chat_id)+'/supervision/simple-activate',
+        dict(expected_revision=expected_revision,expected_url=expected_url,
+             expected_target_id=expected_target_id,
+             continue_remaining=continue_remaining,user_confirmed=True),90)
+
+
+@mcp.tool(annotations=WRITE)
+async def execution_supervisor_reviewer_observe(chat_id:str)->dict:
+    """Observe the exact reserved reviewer bootstrap and reply. No new message, no retry, no execution. Use when creation is awaiting observation."""
+    return await _reviewer_operation('/api/chats/'+ident(chat_id)+'/supervision/reviewer-observe',{},60)
+
+@mcp.tool(annotations=WRITE)
+async def execution_supervisor_remote_owner_request(chat_id:str,expected_revision:int,operation:Literal["share_review","confirm_review"])->dict:
+    """Prepare exact owner challenge only. Present full returned preview and HTTPS approval_url to the human. Owner enters authenticator code in that page, never in ChatGPT or MCP. Requires separately installed/enrolled protected owner verifier. No boolean, OAuth token or reviewer reply is owner approval; no sharing or execution in this call."""
+    fingerprint=auth.authenticated_connector_fingerprint(get_access_token())
+    if not fingerprint:raise ValueError("Authenticated connector required")
+    result=await local('/api/chats/'+ident(chat_id)+'/supervision/remote-owner-request',
+        dict(expected_revision=expected_revision,operation=operation,connector_fingerprint=fingerprint),25)
+    if result.get("ticket"):
+        if not PUBLIC.startswith('https://'):raise ValueError("Trusted HTTPS gateway required")
+        result["approval_url"]=PUBLIC+'/owner-review/'+result["ticket"]
+    return result
+
+@mcp.tool(annotations=WRITE)
+async def execution_supervisor_reviewer_send(chat_id:str,expected_revision:int)->dict:
+    """On explicit human request, share one exact preview with the observed reviewer only after a separately verified owner approval. The protected receipt is revalidated; no generic submission, execution or continuation. Never resend uncertain output."""
+    fingerprint=auth.authenticated_connector_fingerprint(get_access_token())
+    if not fingerprint:raise ValueError("Authenticated connector required")
+    return await _reviewer_operation('/api/chats/'+ident(chat_id)+'/supervision/reviewer-send',
+        dict(expected_revision=expected_revision,connector_fingerprint=fingerprint),100)
+
+@mcp.tool(annotations=WRITE)
+async def execution_supervisor_reviewer_collect(chat_id:str)->dict:
+    """On explicit human request, observe and stage the actual returned advisory from the exact reviewer and observed send receipt. No new send, no synthetic reply, no confirmation or execution grant. Returned review requires separate owner confirmation."""
+    return await _reviewer_operation('/api/chats/'+ident(chat_id)+'/supervision/reviewer-collect',{},60)

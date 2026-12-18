@@ -6,6 +6,7 @@ import pytest
 from hub.bridge_transcript import BridgeTranscript, mcp_conversation_url
 from hub.conversations import Conversations
 from hub.store import Store, Conflict
+from hub.agent_runtime_v2.supervisor_service import Supervisor
 
 URL="https://chatgpt.com/c/actual-test-conversation"
 
@@ -42,7 +43,7 @@ def test_sync_real_endpoint_and_gateway_binding(tmp_path,monkeypatch):
     project=chats.project(str(tmp_path))["id"]
     transcript=BridgeTranscript(store)
     monkeypatch.setattr(module,"store",store)
-    monkeypatch.setattr(module.app.state,"bridge",SimpleNamespace(transcript=transcript,state={}),raising=False)
+    monkeypatch.setattr(module.app.state,"bridge",SimpleNamespace(transcript=transcript,state={},supervisor=Supervisor(store)),raising=False)
     async def local(path,data=None,**kw):
         assert path=="/api/mcp/conversation-message"
         return await module.mcp_conversation_message(module.MCPConversationMessage(**data))
@@ -65,7 +66,7 @@ def test_opaque_key_no_guessed_url(tmp_path,monkeypatch):
     project=Conversations(store).project(str(tmp_path))["id"]
     transcript=BridgeTranscript(store)
     monkeypatch.setattr(module,"store",store)
-    monkeypatch.setattr(module.app.state,"bridge",SimpleNamespace(transcript=transcript,state={}),raising=False)
+    monkeypatch.setattr(module.app.state,"bridge",SimpleNamespace(transcript=transcript,state={},supervisor=Supervisor(store)),raising=False)
     result=asyncio.run(module.mcp_conversation_message(module.MCPConversationMessage(
         project_id=project,conversation_key="chatgpt:opaque-key",message_id="m1",text="Goal",speaker="user")))
     assert result["conversation_url"] is None

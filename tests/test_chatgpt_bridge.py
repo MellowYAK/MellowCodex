@@ -213,9 +213,9 @@ def test_saved_binding_restores_only_same_conversation(tmp_path):
   second.browser=SimpleNamespace(tabs=tabs,new_tab=new_tab)
   result=await second.connect()
   assert not result['connected'] and not second.tab_id
-  assert opened==['https://chatgpt.com/c/chosen']
+  assert opened==[]
   await second.connect()
-  assert len(opened)==1  # polling must not create a tab storm
+  assert opened==[]  # polling never opens a replacement tab
  asyncio.run(run())
 
 def test_recovery_does_not_bind_redirected_tab_or_discard_pending(tmp_path):
@@ -229,7 +229,7 @@ def test_recovery_does_not_bind_redirected_tab_or_discard_pending(tmp_path):
   async def read():return {'url':url,'composer':True}
   bridge.browser=SimpleNamespace(tabs=tabs,new_tab=new_tab,select_tab=select);bridge.read=read
   assert not (await bridge.connect())['connected']
-  assert opened==[url] and bridge.preferred_url==url
+  assert opened==[] and bridge.preferred_url==url
   inventory.append({'id':'restored','url':url})
   assert (await bridge.connect())['ready'] and bridge.tab_id=='restored'
   assert bridge.pending=={'text':'Uncertain send'}

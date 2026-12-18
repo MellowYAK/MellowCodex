@@ -21,8 +21,10 @@ if($Action -in @('Start','Restart','Reconcile')){
   }
 }
 $mutex = New-Object Threading.Mutex($false, 'Local\MellowCodexServiceReconcile')
-$lockWaitMs = if ($Action -eq 'Reconcile') { 0 } else { 30000 }
-if (!$mutex.WaitOne($lockWaitMs)) { $mutex.Dispose(); if ($Action -eq 'Reconcile') { exit 75 }; throw 'Another service operation is active' }
+$lockWaitMs = if ($Action -eq 'Reconcile') { 0 } elseif ($Action -eq 'Stop') { 250000 } else { 30000 }
+try { $lockAcquired = $mutex.WaitOne($lockWaitMs) }
+catch [System.Threading.AbandonedMutexException] { $lockAcquired = $true }
+if (!$lockAcquired) { $mutex.Dispose(); if ($Action -eq 'Reconcile') { exit 75 }; throw 'Another service operation is active; no services were changed' }
 try {
   $root = 'E:\AI'
   $guardRoot = 'C:\ProgramData\MellowGuard'
@@ -129,8 +131,12 @@ try {
     if (Listening $port) { throw "Port $port is occupied; receipt retained" }
     $receipt = Get-Content -Raw -LiteralPath $path | ConvertFrom-Json
     $process = Get-Process -Id $receipt.pid -ErrorAction SilentlyContinue
-    if ($process -and $process.StartTime.ToUniversalTime().Ticks -eq [long]$receipt.started_utc_ticks) {
-      throw "Recorded process still exists; refusing duplicate launch on $port"
+    if ($process -and $process.ProcessName -eq [IO.Path]::GetFileNameWithoutExtension([string]$receipt.executable)) {
+      try { $started = $process.StartTime } catch { $started = $null }
+      if ($null -eq $started) { throw "Cannot verify recorded process ownership on $port; receipt retained" }
+      if ($started.ToUniversalTime().Ticks -eq [long]$receipt.started_utc_ticks) {
+        throw "Recorded process still exists; refusing duplicate launch on $port"
+      }
     }
     Move-Item -LiteralPath $path -Destination ($path + '.stale-' + [guid]::NewGuid().ToString('N'))
   }

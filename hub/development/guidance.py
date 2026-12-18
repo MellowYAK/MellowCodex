@@ -18,7 +18,9 @@ class ContextRead(BaseModel):
 
     def call(self):
         name={'brief':'project_brief','overview':'project_context','search':'context_search','related':'context_related'}[self.operation]
-        fields={'brief':['query'],'overview':['offset','limit'],'search':['query','offset','limit'],'related':['path','ref']}[self.operation]
+        fields={'brief':['query'],'overview':['offset','limit'],'search':['query','limit'],'related':['path','ref']}[self.operation]
+        if self.operation=='search' and self.offset:
+            raise ValueError('Executor context_search does not support offset; use the MCP context_search pagination interface')
         return name,{key:getattr(self,key) for key in fields}
 
 class SourceRequirement(BaseModel):

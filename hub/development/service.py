@@ -125,8 +125,15 @@ class Development:
                     raise ValueError('Existing acceptance test was changed; cannot certify original test: '+rel)
         from .syntax import python_errors
         errors=python_errors({rel:safe_path(directory,rel).read_bytes() for rel in manifest['files'] if rel.endswith('.py')})
+        lock='requirements.lock.txt'
+        base=manifest.get('base_files',{})
+        current=manifest['files']
+        changed_lock=current.get(lock)!=base.get(lock)
+        if changed_lock and lock not in current:
+            raise ValueError('Candidate dependency lock removed')
+        options={'dependency_lock':lock} if changed_lock else {}
         result=({'exit_code':1,'output':'Python syntax preflight failed: '+json.dumps(errors),'timed_out':False,'truncated':False,'syntax_errors':errors}
-                if errors else await run_pytest(directory,tests,timeout))
+                if errors else await run_pytest(directory,tests,timeout,**options))
         result.update(candidate_id=identifier,revision=revision)
         with self._lock:
             current=self.inspect(task,identifier)

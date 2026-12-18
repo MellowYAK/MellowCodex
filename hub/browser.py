@@ -165,7 +165,7 @@ class Browser:
         pages=[p for context in self.connection.contexts for p in context.pages if not p.is_closed() and not p.url.startswith(UI_ORIGINS)]
         if not pages:
             if self.target_id:
-                await self.recover_target(self.target_id,'No live renderer');return await self.connect()
+                raise ObservationError('Selected browser renderer is unavailable; no automatic reload was performed')
             raise RuntimeError('No browser tab is open')
         if not self.page or self.page.is_closed():
             self.page=pages[0]
@@ -177,8 +177,7 @@ class Browser:
                     target=await self.target_for(candidate)
                     if target==active:self.page=candidate;self.target_id=target;found=True;break
                 if not found and any(t['id']==active for t in await self.targets()):
-                    await self.recover_target(active,'Native tab exists but its renderer is unavailable to automation')
-                    return await self.connect()
+                    raise ObservationError('Selected browser renderer is unavailable; no automatic reload was performed')
                 if not found and self.target_id:raise ObservationError('Selected tab was closed; choose another tab explicitly')
             except (OSError,json.JSONDecodeError,KeyError,StopIteration):pass
         self.page.set_default_timeout(8000)
@@ -186,7 +185,7 @@ class Browser:
         try:size=await asyncio.wait_for(self.page.evaluate('({width:innerWidth,height:innerHeight})'),6)
         except Exception as exc:
             if ('crash' in str(exc).lower() or isinstance(exc,TimeoutError)) and self.target_id:
-                await self.recover_target(self.target_id,type(exc).__name__+': '+str(exc));return await self.connect()
+                raise ObservationError('Selected browser renderer did not respond; no automatic reload was performed') from exc
             raise
         if not size['width'] or not size['height']:
             prepared=await self.prepare_hidden_target(self.target_id)
@@ -204,22 +203,96 @@ class Browser:
         if not result.get('prepared'):raise ObservationError(result.get('error','Native page was not prepared'))
         return result
 
+    async def identity_inventory(self):
+        """Browser-owned locators, independent of Playwright renderer readiness."""
+        from .browser_evidence import display_url,display_title
+        def endpoint():
+            info=json.loads((STATE/'browser-endpoint.json').read_text(encoding='utf-8'))
+            if info['url']!=f'http://127.0.0.1:{CDP_PORT}' or not psutil.pid_exists(info['pid']):
+                raise ObservationError('Internal browser unavailable')
+            return info
+        before=endpoint()
+        targets=await self.targets()
+        after=endpoint()
+        if (before['pid'],before['instance'])!=(after['pid'],after['instance']):
+            raise ObservationError('Browser instance changed during inventory')
+        return {'source':'embedded_browser_cdp','browser_instance':after['instance'],
+                'tabs':[{'id':t['id'],'url':display_url(t['url']),
+                         'title':display_title(t.get('title',''))} for t in targets]}
+
+    async def observe_linked_conversations(self,urls):
+        """Read exact existing embedded targets using the fixed DOM contract.
+
+        Independent of the selected tab and Playwright's shared renderer.
+        No supplied JavaScript, navigation, text entry or message submission.
+        """
+        import re
+        import websockets
+        from .bridge_transcript import is_conversation_url
+        from .chatgpt_bridge import STATE_JS
+        wanted={u for u in urls if is_conversation_url(u) and urlsplit(u).hostname=='chatgpt.com'}
+        if not wanted:return {}
+        result={u:None for u in wanted}
+        try:inventory=await self.identity_inventory()
+        except Exception:return result
+        instance=inventory['browser_instance']
+        async def sample(url):
+            matches=[t for t in inventory['tabs'] if t['url']==url]
+            if len(matches)!=1:return url,None
+            target=matches[0]['id']
+            if not re.fullmatch(r'[A-Za-z0-9_-]{1,128}',target):return url,None
+            try:
+                async with asyncio.timeout(1.8):
+                    async with websockets.connect(f'ws://127.0.0.1:{CDP_PORT}/devtools/page/'+target,
+                            open_timeout=1,max_size=8*1024*1024) as socket:
+                        await socket.send(json.dumps({'id':1,'method':'Runtime.evaluate',
+                            'params':{'expression':'('+STATE_JS+')()','returnByValue':True}}))
+                        while True:
+                            reply=json.loads(await socket.recv())
+                            if reply.get('id')==1:break
+                    if reply.get('error') or reply.get('result',{}).get('exceptionDetails'):return url,None
+                    value=reply.get('result',{}).get('result',{}).get('value')
+                    if not isinstance(value,dict) or value.get('url')!=url:return url,None
+                    return url,(target,value)
+            except Exception:return url,None
+        samples=dict(await asyncio.gather(*(sample(u) for u in wanted)))
+        try:after=await self.identity_inventory()
+        except Exception:return result
+        if after['browser_instance']!=instance:return result
+        for url,sample in samples.items():
+            if sample is None:continue
+            target,value=sample
+            matches=[t for t in after['tabs'] if t['url']==url]
+            if len(matches)==1 and matches[0]['id']==target:result[url]=value
+        return result
+
     async def tabs(self):
         from .browser_evidence import display_url,display_title
-        await self.connect(ready=False)
-        pages=[p for c in self.connection.contexts for p in c.pages if not p.is_closed() and not p.url.startswith(UI_ORIGINS)]
-        self.tab_refs={}
-        for page in pages:
-            target=await self.target_for(page)
-            self.tab_refs[target]=page
-        # Browser callbacks can contain one-time OAuth codes and state. Only
-        # reveal safe navigation coordinates/labels, never raw query secrets.
-        return {'source':'Local Agent embedded browser only','tabs':[{'id':t['id'],'url':display_url(t['url']),'title':display_title(t['title']),'available':t['id'] in self.tab_refs,'selected_by_agent':self.tab_refs.get(t['id']) is self.page} for t in await self.targets()]}
+        inventory=await self.identity_inventory()
+        refs={}
+        try:
+            await self.connect(ready=False)
+            if self.instance!=inventory['browser_instance']:
+                raise ObservationError('Browser instance changed during renderer attach')
+            pages=[p for c in self.connection.contexts for p in c.pages if not p.is_closed() and not p.url.startswith(UI_ORIGINS)]
+            async def map_page(page):
+                try:return await self.target_for(page),page
+                except Exception:return None
+            # One unavailable renderer must not suppress the other targets.
+            mapped=await asyncio.gather(*(map_page(p) for p in pages))
+            refs=dict(item for item in mapped if item)
+        except Exception:
+            refs={}
+        self.tab_refs=refs
+        return {**inventory,'source':'Local Agent embedded browser only',
+                'tabs':[{**t,'available':t['id'] in refs,
+                         'selected_by_agent':t['id'] in refs and refs[t['id']] is self.page}
+                        for t in inventory['tabs']]}
 
     async def select_tab(self,tab_id):
         inventory=await self.tabs()
         if tab_id not in self.tab_refs and any(t['id']==tab_id for t in inventory['tabs']):
-            await self.recover_target(tab_id,'Selected tab renderer unavailable');await self.tabs()
+            raise ObservationError('Selected tab renderer is unavailable; no automatic reload was performed')
         if tab_id not in self.tab_refs:raise ObservationError('Tab was closed or does not belong to this browser')
         self.page=self.tab_refs[tab_id];self.target_id=tab_id;self.observation=None
         # A hidden Qt tab can have a zero-sized viewport; validate the selected
@@ -242,9 +315,8 @@ class Browser:
 
     async def show_selected(self):
         import sys
-        page=await self.connect();session=await page.context.new_cdp_session(page)
-        try:target=(await session.send('Target.getTargetInfo'))['targetInfo']['targetId']
-        finally:await session.detach()
+        page=await self.connect()
+        target=await self.target_for(page)
         process=await asyncio.create_subprocess_exec(sys.executable,'-m','hub.browser_ipc','--select-target',target,stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.PIPE,creationflags=0x08000000)
         try:await asyncio.wait_for(process.communicate(),8)
         except TimeoutError:
@@ -255,7 +327,7 @@ class Browser:
     async def close_tabs(self,tab_ids):
         import sys
         if not tab_ids or len(set(tab_ids))!=len(tab_ids):raise ValueError('Provide unique observed tab IDs')
-        before=await self.tabs()
+        before=await self.identity_inventory()
         known={t['id'] for t in before['tabs']}
         if not set(tab_ids)<=known:raise ObservationError('Unknown tab ID; obtain a fresh browser_tabs inventory')
         process=await asyncio.create_subprocess_exec(sys.executable,'-m','hub.browser_ipc','--close-targets',json.dumps(tab_ids),stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.PIPE,creationflags=0x08000000)
@@ -267,21 +339,53 @@ class Browser:
         remaining=[]
         for _ in range(12):
             await asyncio.sleep(.25)
-            after=await self.tabs()
+            after=await self.identity_inventory()
             remaining=[t['id'] for t in after['tabs'] if t['id'] in tab_ids]
             if not remaining:break
         self.observation=None
         if self.target_id in tab_ids:self.page=None;self.target_id=None
         return {'closed_verified':not remaining,'closed_ids':[t for t in tab_ids if t not in remaining],'remaining_requested_ids':remaining,'tabs':after['tabs'],'note':'A blank start tab may remain. If requested tabs remain, inspect any unsaved-work prompt; no prompt was accepted automatically.'}
 
-    async def new_tab(self,url):
+    async def new_tab(self,url,*,background=False):
         import sys
-        if urlsplit(url).scheme not in ('http','https'):raise ValueError('Use an http(s) URL')
+        parts=urlsplit(url)
+        if parts.scheme not in ('http','https') or not parts.hostname or parts.username or parts.password:
+            raise ValueError('Use an http(s) URL without embedded credentials')
+        if background:
+            process=await asyncio.create_subprocess_exec(sys.executable,'-m','hub.browser_ipc',
+                '--open-target',url,'background',stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,creationflags=0x08000000)
+            try:out,err=await asyncio.wait_for(process.communicate(),9)
+            except TimeoutError:
+                process.kill();await process.wait()
+                raise ObservationError('Background tab-open outcome uncertain; inspect existing tabs before retrying')
+            if process.returncode or not out:
+                raise ObservationError('Background open was not acknowledged; inspect tabs and desktop version before retrying')
+            result=json.loads(out)
+            if not result.get('requested') or not result.get('target_id'):
+                raise ObservationError(result.get('error','Native background tab was not acknowledged'))
+            inventory=await self.identity_inventory()
+            matches=[t for t in inventory['tabs'] if t['id']==result['target_id']]
+            opened=len(matches)==1 and matches[0]['url']==url
+            return {**inventory,'opened_target_id':result['target_id'],
+                    'requested_url':url,'background':True,'opened_verified':opened,
+                    'verified':opened,'loading':not opened,
+                    'note':'Native target acknowledged; loading is not a completed navigation. Do not open a duplicate.'}
         process=await asyncio.create_subprocess_exec(sys.executable,'-m','hub.browser_ipc',url,stdout=asyncio.subprocess.PIPE,stderr=asyncio.subprocess.PIPE,creationflags=0x08000000)
-        out,err=await process.communicate()
+        try:out,err=await asyncio.wait_for(process.communicate(),8)
+        except TimeoutError:
+            process.kill();await process.wait()
+            raise ObservationError('Native tab-open acknowledgment timed out; inspect existing tabs before retrying')
         if process.returncode:raise RuntimeError('Unable to open a native browser tab')
+        # Qt has just changed the target set. The previous Playwright
+        # connection can retain an outdated renderer inventory. Disconnect the
+        # client only; leave every native tab, draft and conversation intact.
+        await self.disconnect()
+        self.tab_refs={}
         await asyncio.sleep(.7)
-        return await self.tabs()
+        try:return await asyncio.wait_for(self.tabs(),15)
+        except TimeoutError:
+            raise ObservationError('Native tab was opened; fresh CDP inventory timed out. Inspect existing tabs before retrying')
 
     async def disconnect(self):
         # Stopping the client transport leaves the user's embedded browser open.
@@ -622,6 +726,31 @@ class Browser:
                 .map(e=>(e.innerText||'').slice(0,1000))
         })"""),2)
 
+    async def settle_reload(self,page,before,target_id,instance,timeout=12):
+        """A different document generation at the same exact target proves reload,
+        even when page text is unchanged. Never issue a second reload."""
+        if not before or not isinstance(before.get("document_generation"),(int,float)):
+            return None
+        deadline=time.monotonic()+timeout
+        while time.monotonic()<deadline:
+            try:
+                inventory=await self.identity_inventory()
+                if inventory["browser_instance"]!=instance:return None
+                target=next((t for t in inventory["tabs"] if t["id"]==target_id),None)
+                if not target or target["url"]!=before["url"]:return None
+                current=await self.transition_state(page)
+                if (current.get("url")==before["url"]
+                        and isinstance(current.get("document_generation"),(int,float))
+                        and current["document_generation"]!=before["document_generation"]
+                        and current.get("ready") in ("interactive","complete")):
+                    return {"state":"observed_transition","kind":"reload",
+                            "target_id":target_id,"browser_instance":instance,
+                            "before_generation":before["document_generation"],
+                            "after_generation":current["document_generation"]}
+            except Exception:pass
+            await asyncio.sleep(.25)
+        return None
+
     async def settle_transition(self, page, before, pages_before, timeout=3.0):
         """Bounded cancellation-aware observation; never dispatches another input."""
         if before is None:
@@ -657,7 +786,7 @@ class Browser:
         if not obs or obs['id']!=args['observation_id'] or page is not obs['page'] or page.url!=obs['url']:
             return await not_dispatched('stale_observation','Browser observation expired or page changed. Use fresh evidence.')
         age=time.monotonic()-obs['at']
-        if action not in ('click','fill','press','select','check','scroll','back','forward'):
+        if action not in ('click','fill','press','select','check','scroll','back','forward','reload'):
             return await not_dispatched('unsupported_action','Unsupported browser action; no input was sent.')
         # A news page may refresh unrelated headlines every second. Revalidate
         # the exact originally observed anchor in this document, once and without
@@ -698,6 +827,14 @@ class Browser:
             target=page.locator(f'[data-local-agent-ref="{obs["id"]}-{ref}"]')
             if await target.count()!=1 or not await target.is_visible():
                 return await not_dispatched('target_changed','Element changed. Reselect from fresh evidence.')
+        if action=='reload' and urlsplit(page.url).hostname=='chatgpt.com':
+            from .chatgpt_bridge import STATE_JS
+            try:state=await asyncio.wait_for(page.evaluate(STATE_JS),4)
+            except Exception:return await not_dispatched('unknown_chat_state','Cannot confirm the chat is safe to reload.')
+            if (state.get('url')!=page.url or state.get('generating') is not False
+                    or state.get('draft','').strip() or any(state.get(k) for k in
+                    ('overlay','login_required','rate_limited','approval_required','policy_blocked','user_paused'))):
+                return await not_dispatched('chat_busy','Preserve the active chat, draft or protection prompt; no reload.')
         selected=next((e for e in obs.get('elements',[]) if e.get('ref')==ref),{})
         metadata={'requested':args.get('ref'),'resolved_ref':ref,'name':selected.get('name'),
                   'role':selected.get('role'),'observation_id':obs['id']}
@@ -706,6 +843,26 @@ class Browser:
             try:before=await self.transition_state(page)
             except Exception:pass
         pages_before=list(page.context.pages) if getattr(page,'context',None) else []
+        if action=="reload":
+            if not before or not isinstance(before.get("document_generation"),(int,float)) or not self.target_id or not self.instance:
+                return await not_dispatched("reload_baseline_missing","Exact document generation unavailable; no reload sent.")
+            target_id,instance=self.target_id,self.instance
+            self.observation=None
+            dispatch_error=None
+            try:await page.reload(wait_until="domcontentloaded",timeout=8000)
+            except asyncio.CancelledError:raise
+            except Exception as exc:dispatch_error=type(exc).__name__
+            transition=await self.settle_reload(page,before,target_id,instance)
+            if not transition:
+                return {"action":action,"input_sent":None if dispatch_error else True,
+                        "verified":False,"dispatch_state":"unknown_effect",
+                        "error":"Reload outcome is uncertain; inspect the exact target before another input.",
+                        "retry_allowed":False,"target":metadata,"exception_type":dispatch_error}
+            result={"action":action,"input_sent":True,"verified":True,
+                    "dispatch_state":"observed_transition","target":metadata,"transition":transition}
+            try:result["after"]=await self.observe(folder)
+            except Exception as exc:result["observation_error"]=type(exc).__name__
+            return result
         self.observation=None
         try:
             if action=='click':
