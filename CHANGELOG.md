@@ -1,3 +1,9 @@
+## Unreleased — task list no longer sorts whole rows (2026-12-29)
+
+- `Store.list` finds the 200 newest task ids first and reads only those rows. Before, every call sorted all tasks with their full messages through a SQLite temporary file. `watch_desktop` calls it every 3 seconds, which kept the system disk about 96 percent busy.
+- Validation: on the installed database (12,720 tasks), read-only, the 200 rows are identical and the call takes 0.16 s instead of 7.98 s. 38 tests passed (`test_action_routes.py`, `test_api.py`, `test_ssh_allow.py`).
+- Limit: the services were stopped at the owner's request, so the disk load of a running Hub with this change is not measured yet.
+
 ## Unreleased — MCP owner pairing (2026-12-17)
 
 - Added a short-lived browser pairing code, local approval field, tray notification and automatic OAuth return for MCP clients. Clients still require an independently reachable HTTPS endpoint for remote access.

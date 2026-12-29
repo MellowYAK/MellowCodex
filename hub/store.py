@@ -63,7 +63,8 @@ class Store:
 
     def list(self):
         with self.connect() as db:
-            return [self._decode(r) for r in db.execute('SELECT * FROM tasks ORDER BY created DESC LIMIT 200')]
+            # Find the newest ids first: sorting whole rows wrote every stored conversation to a temporary file at each call.
+            return [self._decode(r) for r in db.execute('SELECT * FROM tasks WHERE id IN (SELECT id FROM tasks ORDER BY created DESC LIMIT 200) ORDER BY created DESC')]
 
     def create(self, goal, workspace, mode, idem, criteria=None):
         with self.connect() as db:
